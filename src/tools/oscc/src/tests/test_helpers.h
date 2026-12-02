@@ -6,6 +6,8 @@
 #include <vector>
 #include <filesystem>
 #include <fstream>
+#include <random>
+#include <stdexcept>
 
 #include <oscc/frontend/lexer.h>
 #include <oscc/frontend/parser.h>
@@ -196,9 +198,44 @@ namespace test {
 
     // ==================== FILE HELPERS ====================
 
+    // Own an atomically created, private fixture directory per process. Never
+    // remove a fixed path from the user's working directory.
+    class TestDirectory {
+    public:
+        TestDirectory() {
+            namespace fs = std::filesystem;
+            std::random_device random;
+            const fs::path root = fs::temp_directory_path();
+            for (int attempt = 0; attempt < 128; ++attempt) {
+                fs::path candidate = root / ("oscc-tests-" + std::to_string(random()) +
+                    "-" + std::to_string(random()));
+                std::error_code ec;
+                if (fs::create_directory(candidate, ec)) {
+                    _path = candidate.string();
+                    return;
+                }
+                if (ec) throw fs::filesystem_error("cannot create test directory", candidate, ec);
+            }
+            throw std::runtime_error("cannot create a unique test directory");
+        }
+
+        ~TestDirectory() {
+            std::error_code ignored;
+            std::filesystem::remove_all(_path, ignored);
+        }
+
+        TestDirectory(const TestDirectory&) = delete;
+        TestDirectory& operator=(const TestDirectory&) = delete;
+
+        const std::string& path() const { return _path; }
+
+    private:
+        std::string _path;
+    };
+
     inline const std::string& test_dir() {
-        static const std::string value = "__test_tmp";
-        return value;
+        static TestDirectory directory;
+        return directory.path();
     }
 
     inline void write_test_file(const std::string& relative_path, const std::string& content) {
@@ -218,8 +255,9 @@ namespace test {
     inline void cleanup_test_dir() {
         namespace fs = std::filesystem;
 
-        std::error_code ec;
-        fs::remove_all(test_dir(), ec);
+        for (const auto& entry : fs::directory_iterator(test_dir())) {
+            fs::remove_all(entry.path());
+        }
     }
 
     inline std::string test_file_path(const std::string& relative_path) {

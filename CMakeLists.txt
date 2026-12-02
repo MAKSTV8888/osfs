@@ -33,6 +33,11 @@ if(BUILD_TESTING)
     set_tests_properties(compiler_frontend_regressions PROPERTIES TIMEOUT 30)
     add_test(NAME compiler_vm_suite COMMAND oscc --test --no-bench)
     set_tests_properties(compiler_vm_suite PROPERTIES TIMEOUT 120)
+    add_test(NAME harness_fixture_contract
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/harness_contract.py"
+            "$<TARGET_FILE:oscc>")
+    set_tests_properties(harness_fixture_contract PROPERTIES TIMEOUT 120)
 
     add_executable(target_64_tests tests/target_64.cpp)
     target_compile_features(target_64_tests PRIVATE cxx_std_20)
