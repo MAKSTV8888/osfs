@@ -75,23 +75,24 @@ C++20 / MSVC v143, x64.
   отдельный разбор `--sysroot` для этого режима в `main.cpp` отсутствует.
 - Исправлен возврат ошибок lexer/preprocessor через `process()` и зависание
   recovery на top-level `static`. Это проверено CLI-тестами; поддержка
-  top-level `static` ещё не реализована. Другие ошибки lexer/recovery остаются
-  возможны, в частности незакрытый block comment не диагностируется.
+  top-level `static` ещё не реализована. Незакрытые block comments теперь
+  диагностируются; директивы внутри комментариев игнорируются. Другие ошибки
+  lexer/recovery остаются возможны.
 - Исправлено размещение узких параметров (`char`, `short`) в текущем ABI.
-- `oscc --test --no-bench` на Linux с reference VM: 369 passed, 0 failed.
+- `oscc --test --no-bench` на Linux с reference VM: 377 passed, 0 failed.
   Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`.
   Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
 ### Linux compiler + reference VM, 2026-12-02
 
-CMake/CTest: 5 групп passed, включая существующий compile → VM → result
-harness (369 проверок) и отдельные frontend/reference VM tests. Повторно
-прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`. Reference VM
-предназначена для миграционных tests на текущем bytecode, а не для поддержки
-32-битных программ в целевой ОС. 64-битная модель ещё не реализована.
-Начаты целевая LLP64-таблица типов и проверяемые 64-битные операции
-доступа к linear memory.
+CMake/CTest: 6 групп passed, включая существующий compile → VM → result
+harness (377 проверок), frontend, старую reference VM и отдельный VM64 core.
+Повторно прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`.
+Старая reference VM предназначена только для миграционных tests на текущем
+bytecode. Есть экспериментальный отдельный 64-битный core с прямыми тестами,
+но compiler/image/MASM ещё не переведены; это не поддержка 64-битных C+
+программ. Подробности и незавершённые решения — в `VM64_EXPERIMENT.md`.
 
 ## 5. Что считать неизвестным
 

@@ -4,7 +4,8 @@ Status: ACTIVE
 Last updated: 2026-12-02
 Baseline commit: `26b93de`
 Verification: аудит baseline + Linux CMake/CTest и reference VM.
-Windows/MASM ещё не проверен. См. `BUILD.md`.
+Пользователь сообщил успешный Windows/MASM прогон на `8e6a9df`;
+текущие изменения там ещё не проверены. См. `BUILD.md`.
 
 ## 1. Цель
 
@@ -321,13 +322,14 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 ### Phase 0 — 64-битный фундамент и надёжные tests
 
 1. Восстановить checked-in Windows build (источники восстановлены;
-   Windows build ещё не проверен).
+   пользователь сообщил об успешной сборке, clean build не проверен).
 2. Зафиксировать MSVC x64 / LLP64 data model, 64-bit VM value/address model,
    instruction encoding и базовый calling convention. Таблица scalar types
    есть в коде и покрыта tests; encoding и calling convention ещё открыты.
 3. Добавить reference C++ VM backend и cross-platform CMake/CTest.
-   CMake и reference VM для текущего bytecode добавлены; перенос на целевую
-   64-битную модель и сравнение с MASM ещё впереди.
+   CMake и reference VM для текущего bytecode добавлены; отдельно начат
+   экспериментальный 64-битный core (`VM64_EXPERIMENT.md`), без compiler,
+   image или MASM integration. Полный перенос и сравнение ещё впереди.
    Проверка текущего bytecode допустима как временный тест миграции,
    но не означает поддержку 32-битных приложений в целевой ОС.
 4. Постепенно привести reference и MASM backend к одному 64-bit контракту;

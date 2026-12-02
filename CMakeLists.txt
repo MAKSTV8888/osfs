@@ -17,6 +17,11 @@ target_include_directories(oscc PRIVATE
     src/runtime/include
     src/shared/include)
 
+# Experimental target VM; no compiler or production MASM integration yet.
+add_library(runtime64_reference STATIC src/runtime/src/vm64.cpp)
+target_compile_features(runtime64_reference PRIVATE cxx_std_20)
+target_include_directories(runtime64_reference PUBLIC src/runtime/include)
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -34,6 +39,12 @@ if(BUILD_TESTING)
     target_include_directories(target_64_tests PRIVATE src/tools/oscc/include src/runtime/include)
     add_test(NAME target_64_foundation COMMAND target_64_tests)
     set_tests_properties(target_64_foundation PROPERTIES TIMEOUT 10)
+
+    add_executable(vm64_tests tests/vm64.cpp)
+    target_compile_features(vm64_tests PRIVATE cxx_std_20)
+    target_link_libraries(vm64_tests PRIVATE runtime64_reference)
+    add_test(NAME vm64_core COMMAND vm64_tests)
+    set_tests_properties(vm64_core PROPERTIES TIMEOUT 30)
 
     add_executable(reference_vm_tests tests/reference_vm.cpp)
     target_compile_features(reference_vm_tests PRIVATE cxx_std_20)
