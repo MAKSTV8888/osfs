@@ -74,6 +74,20 @@ int main() {
     };
     const auto f32 = [](float input) -> Value { return std::bit_cast<uint32_t>(input); };
     const auto f64 = [](double input) -> Value { return std::bit_cast<Value>(input); };
+    const auto float_binary = [&](Opcode op, Value a, Value b) {
+        return run({ ins(Opcode::PUSH_POOL64, 0), ins(Opcode::PUSH_POOL64, 1),
+            ins(op), ins(Opcode::RET) }, { a, b });
+    };
+    value("f32 add", float_binary(Opcode::ADD_F32, f32(1.5f), f32(2.25f)), f32(3.75f));
+    value("f32 subtract", float_binary(Opcode::SUB_F32, f32(1.5f), f32(2.25f)), f32(-0.75f));
+    value("f32 multiply", float_binary(Opcode::MUL_F32, f32(-1.5f), f32(2.0f)), f32(-3.0f));
+    value("f32 divide", float_binary(Opcode::DIV_F32, f32(3.0f), f32(2.0f)), f32(1.5f));
+    value("f32 division by zero is infinity", float_binary(Opcode::DIV_F32, f32(1.0f), f32(0.0f)), f32(std::numeric_limits<float>::infinity()));
+    value("f32 negative zero equals zero", float_binary(Opcode::CMP_EQ_F32, f32(-0.0f), f32(0.0f)), 1);
+    value("f32 nan inequality", float_binary(Opcode::CMP_NE_F32, f32(std::numeric_limits<float>::quiet_NaN()), f32(1.0f)), 1);
+    value("f32 nan less than", float_binary(Opcode::CMP_LT_F32, f32(std::numeric_limits<float>::quiet_NaN()), f32(1.0f)), 0);
+    value("f32 less or equal", float_binary(Opcode::CMP_LE_F32, f32(2.0f), f32(2.0f)), 1);
+    value("f32 operands ignore high bits", float_binary(Opcode::ADD_F32, f32(1.0f) | 0xffffffff00000000ULL, f32(2.0f)), f32(3.0f));
     value("i32 to f32", convert(Opcode::I32_TO_F32, 0xfffffffffffffffdULL), f32(-3.0f));
     value("u32 to f32", convert(Opcode::U32_TO_F32, 0xffffffff00000004ULL), f32(4.0f));
     value("i64 to f32", convert(Opcode::I64_TO_F32, static_cast<Value>(-4294967296LL)), f32(-4294967296.0f));
@@ -205,6 +219,26 @@ int main() {
         }
     }
     value("16384 exact conversion round trips (32768 conversions)", { Error::None, conversion_ok ? 1u : 0u }, 1);
+
+    // Malformed in-memory programs should fail safely or terminate within the
+    // limits. This is a deterministic stress test, not a bytecode verifier.
+    bool stress_ok = true;
+    for (int n = 0; n < 2048 && stress_ok; ++n) {
+        std::vector<Instruction> code = { ins(Opcode::PUSH_POOL64, 0),
+            ins(Opcode::PUSH_POOL64, 1), ins(Opcode::PUSH_POOL64, 2) };
+        std::vector<Value> constants;
+        for (int i = 0; i < 32; ++i) {
+            const auto op = static_cast<Opcode>(random() % (static_cast<unsigned>(Opcode::F64_TO_U64) + 1));
+            const int32_t operand = static_cast<int32_t>(random() % 40) - 4;
+            code.push_back(ins(op, operand));
+            constants.push_back(random());
+        }
+        Limits bounded{};
+        bounded.max_steps = 128; bounded.max_values = 32; bounded.max_frames = 4;
+        const Result result = run(code, constants, {}, 0, 0, 32, bounded);
+        stress_ok = result.success() || (result.error >= Error::InvalidProgram && result.error <= Error::StepLimit);
+    }
+    value("2048 bounded malformed programs", { Error::None, stress_ok ? 1u : 0u }, 1);
 
     // Reserve address space sparsely; only a single page above 4 GiB is made
     // accessible. A platform unable to reserve it reports a skip, not a pass.

@@ -145,6 +145,8 @@ namespace runtime::vm64 {
             case Opcode::DIV_I64: case Opcode::MOD_I64: case Opcode::DIV_U64: case Opcode::MOD_U64:
             case Opcode::CMP_EQ: case Opcode::CMP_NE: case Opcode::CMP_LT_I32: case Opcode::CMP_LT_U32:
             case Opcode::CMP_LT_I64: case Opcode::CMP_LT_U64:
+            case Opcode::ADD_F32: case Opcode::SUB_F32: case Opcode::MUL_F32: case Opcode::DIV_F32:
+            case Opcode::CMP_EQ_F32: case Opcode::CMP_NE_F32: case Opcode::CMP_LT_F32: case Opcode::CMP_LE_F32:
             case Opcode::ADD_F64: case Opcode::SUB_F64: case Opcode::MUL_F64: case Opcode::DIV_F64:
             case Opcode::CMP_EQ_F64: case Opcode::CMP_NE_F64: case Opcode::CMP_LT_F64: case Opcode::CMP_LE_F64: {
                 if (!need(2)) break;
@@ -187,6 +189,14 @@ namespace runtime::vm64 {
                 case Opcode::CMP_LT_U32: result = ua < ub; break;
                 case Opcode::CMP_LT_I64: result = signed64(a) < signed64(b); break;
                 case Opcode::CMP_LT_U64: result = a < b; break;
+                case Opcode::ADD_F32: result = std::bit_cast<uint32_t>(std::bit_cast<float>(ua) + std::bit_cast<float>(ub)); break;
+                case Opcode::SUB_F32: result = std::bit_cast<uint32_t>(std::bit_cast<float>(ua) - std::bit_cast<float>(ub)); break;
+                case Opcode::MUL_F32: result = std::bit_cast<uint32_t>(std::bit_cast<float>(ua) * std::bit_cast<float>(ub)); break;
+                case Opcode::DIV_F32: result = std::bit_cast<uint32_t>(std::bit_cast<float>(ua) / std::bit_cast<float>(ub)); break;
+                case Opcode::CMP_EQ_F32: result = std::bit_cast<float>(ua) == std::bit_cast<float>(ub); break;
+                case Opcode::CMP_NE_F32: result = std::bit_cast<float>(ua) != std::bit_cast<float>(ub); break;
+                case Opcode::CMP_LT_F32: result = std::bit_cast<float>(ua) < std::bit_cast<float>(ub); break;
+                case Opcode::CMP_LE_F32: result = std::bit_cast<float>(ua) <= std::bit_cast<float>(ub); break;
                 case Opcode::ADD_F64: result = std::bit_cast<Value>(std::bit_cast<double>(a) + std::bit_cast<double>(b)); break;
                 case Opcode::SUB_F64: result = std::bit_cast<Value>(std::bit_cast<double>(a) - std::bit_cast<double>(b)); break;
                 case Opcode::MUL_F64: result = std::bit_cast<Value>(std::bit_cast<double>(a) * std::bit_cast<double>(b)); break;
