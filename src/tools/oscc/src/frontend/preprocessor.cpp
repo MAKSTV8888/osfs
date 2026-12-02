@@ -86,7 +86,7 @@ namespace oscc::frontend {
             0
             });
 
-        return true;
+        return !has_errors();
     }
 
     const std::vector<Token>& Preprocessor::get_tokens() const {

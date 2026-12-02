@@ -1,0 +1,103 @@
+"""CLI regression tests; these do not execute VM images."""
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+OSCC = pathlib.Path(sys.argv[1]).resolve()
+SYSROOT = pathlib.Path(sys.argv[2]).resolve()
+sys.argv[1:] = []
+
+
+class CompilerFrontendTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = pathlib.Path(self.tmp.name)
+        self.source = self.root / "main.cp"
+        self.output = self.root / "output"
+
+    def run_compiler(self, *args):
+        return subprocess.run([str(OSCC), *map(str, args)], cwd=self.root,
+                              capture_output=True, text=True, timeout=5)
+
+    def assert_rejected_in_all_modes(self, source, expected):
+        self.source.write_text(source, encoding="utf-8")
+        for mode in ("check", "object", "app"):
+            with self.subTest(mode=mode):
+                if mode == "check":
+                    args = ("--check", self.source)
+                elif mode == "object":
+                    args = ("-c", self.source, "-o", self.output,
+                            "--sysroot", SYSROOT)
+                else:
+                    args = (self.source, "-o", self.output, "--sysroot", SYSROOT)
+                result = self.run_compiler(*args)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stdout)
+                self.assertFalse(self.output.exists())
+                if mode == "check":
+                    self.assertTrue(json.loads(result.stdout))
+
+    def test_valid_program_all_modes(self):
+        self.source.write_text("int main() { return 42; }\n", encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertGreater(self.output.stat().st_size, 0)
+
+    def test_invalid_token_is_not_silently_discarded(self):
+        self.assert_rejected_in_all_modes("int main() { return ~1; }\n", "invalid token")
+
+    def test_unknown_directive_is_not_ignored(self):
+        self.assert_rejected_in_all_modes("#unknown anything\nint main() { return 0; }\n",
+                                          "unknown preprocessor directive")
+
+    def test_invalid_macro_replacement(self):
+        self.assert_rejected_in_all_modes("#define X ~1\nint main() { return X; }\n",
+                                          "invalid macro replacement")
+
+    def test_included_file_error_is_propagated(self):
+        (self.root / "bad.hp").write_text("#unknown x\n", encoding="utf-8")
+        self.assert_rejected_in_all_modes('#include "bad.hp"\nint main() { return 0; }\n',
+                                          "unknown preprocessor directive")
+
+    def test_static_at_top_level_does_not_hang(self):
+        self.assert_rejected_in_all_modes("static int f() { return 1; }\n"
+                                          "int main() { return 0; }\n", "expected declaration")
+
+    def test_recovery_reaches_next_function(self):
+        self.source.write_text("static int f() { return 1; }\n"
+                               "int main() { int x = ; return 0; }\n", encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        errors = json.loads(result.stdout)
+        self.assertTrue(any(error["line"] == 1 for error in errors), errors)
+        self.assertTrue(any(error["line"] == 2 for error in errors), errors)
+
+    def test_preprocessor_reports_multiple_invalid_tokens(self):
+        self.source.write_text("int main() { return ~1 @ 2; }\n", encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertGreaterEqual(len(json.loads(result.stdout)), 2)
+
+    def test_valid_include(self):
+        (self.root / "ok.hp").write_text("#define ANSWER 42\n", encoding="utf-8")
+        self.source.write_text('#include "ok.hp"\nint main() { return ANSWER; }\n',
+                               encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.output.exists())
+
+    def test_vm_suite_not_reported_as_passing(self):
+        result = self.run_compiler("--test")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("VM tests are not available", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

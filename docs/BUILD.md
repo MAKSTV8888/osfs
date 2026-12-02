@@ -50,6 +50,30 @@ src/system/kernel/src/debug/trace.cpp
 в исключения `.gitignore`. Полная сборка solution после этого всё ещё
 требует отдельной Windows-проверки.
 
+## CMake: компилятор и frontend regression tests
+
+Нужны CMake 3.20+, C++20 compiler и Python 3 (для CTest). Из корня:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --parallel 2
+ctest --test-dir build --output-on-failure
+```
+
+На Windows с Visual Studio generator вместо первого вызова использовать
+`cmake -S . -B build -A x64`, а к двум следующим добавить `--config Debug`
+для сборки и `-C Debug` для CTest соответственно. Этот Windows-путь пока
+не проверен в данной среде.
+
+Это **compiler-only** target: он собирает frontend, codegen и linker, но не
+собирает VM или существующий `oscc --test`. Такой `oscc --test` сообщает об
+отсутствии VM-тестов и возвращает ошибку; он не имитирует успешный прогон.
+Для полноценного Windows `--test` по-прежнему используется `osfs.sln` с MASM.
+
+Проверено на Linux с GCC 12.2 и CMake (2026-12-02): обе CTest-группы
+успешны: 10 CLI regression cases и отдельный C++ test контракта
+препроцессора. VM, Windows и выполнение образов не проверялись.
+
 ## Compiler CLI
 
 Фактические режимы `oscc` по `main.cpp`:
@@ -87,7 +111,7 @@ oscc --test
 Запланированный путь по D-0004:
 
 1. Добавить portable C++ reference implementation `execute_internal`.
-2. Добавить cross-platform CMake target для compiler/runtime/tests.
+2. Расширить имеющийся compiler-only CMake target до runtime/tests.
 3. Запускать существующие tests на Linux без изменения их смысла.
 4. Сохранить MSVC/MASM build как speed backend.
 5. Добавить одинаковые прогоны для ASM и reference backend.

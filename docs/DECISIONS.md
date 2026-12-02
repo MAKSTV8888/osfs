@@ -159,7 +159,7 @@ compile/run tests, а не только успешного parser probe.
 
 ## D-0009 — 2026-12-02 — Только 64-битная система, без 32-bit compatibility
 
-Status: ACCEPTED AS REQUIREMENT; LP64 — WORKING PROPOSAL
+Status: ACCEPTED AS REQUIREMENT; LP64 PROPOSAL SUPERSEDED BY D-0012
 
 **Контекст.** Текущая VM, value stack, указатели и object/image structures
 преимущественно 32-битные. Владелец не хочет повторять Windows-подход
@@ -167,11 +167,11 @@ Status: ACCEPTED AS REQUIREMENT; LP64 — WORKING PROPOSAL
 
 **Решение.**
 
-- Рабочее предложение data model — LP64: `int` 32 бита; `long`, `long long`, указатели,
-  `size_t`, `intptr_t` — 64 бита; `double` — 64 бита.
+- Прежнее предложение LP64 отменено и заменено моделью MSVC x64 / LLP64
+  по D-0012; требование 64-битной системы остаётся в силе.
 - Никакого ILP32 mode, 32-bit syscall ABI или compatibility layer.
 - VM value stack, globals, адреса, object sizes, calling convention,
-  syscall ABI и форматы должны быть перепроектированы под LP64.
+  syscall ABI и форматы должны быть перепроектированы под целевую модель.
 - Reference VM и MASM backend должны в итоге соблюдать один 64-битный
   контракт. Временные тесты текущего bytecode допустимы для проверки
   миграции; это не обязательство поддерживать старый формат в продукте.
@@ -230,10 +230,33 @@ Status: ACCEPTED AS REQUIREMENT; GRAMMAR OPEN
 
 ---
 
+## D-0012 — 2026-12-02 — Типы как в MSVC x64
+
+Status: ACCEPTED AS REQUIREMENT
+Supersedes: LP64 proposal in D-0009
+
+**Контекст.** Владелец привык к MSVC и требует для типов C+ те же размеры
+и свойства, что у MSVC. Цель — x64, не 32-битная совместимость.
+
+**Решение.** MSVC x64 / LLP64 — эталон размеров, представления и поведения
+типов, включая signedness, alignment, conversions и layout применимых
+агрегатов. `long` — 32 бита, `long long` и указатели — 64 бита,
+`long double` соответствует `double`. Таблица — в `COMPILER_V1.md`.
+Там, где MSVC допускает опции (например `/J` или packing), исходный ориентир —
+значения по умолчанию; отдельно определить поддержку опций и специальных типов.
+
+**Последствия.** Взаимодействие с native Windows ABI, форматы, соглашение
+вызова VM и единый mangling проектируются отдельно: совпадение типов само
+по себе не означает бинарную совместимость. Нужны тесты на `sizeof`, alignment,
+layout, представление и поведение; MSVC x64 — сравнительный oracle. Текущая
+реализация ещё не соответствует таблице.
+
+---
+
 ## Открытые решения
 
 - Host/guest call ABI.
-- 64-bit instruction encoding и LP64 calling convention.
+- 64-bit instruction encoding и guest calling convention.
 - Точная grammar единого symbol mangling.
 - Поведение `defer` при `goto` наружу из scope.
 - Новый `.app` format и boot image format.

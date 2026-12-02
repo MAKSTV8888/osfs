@@ -3,8 +3,8 @@
 Status: ACTIVE
 Last updated: 2026-12-02
 Baseline commit: `26b93de`
-Verification: static inspection + targeted frontend/codegen probes.
-Runtime-прогоны на VM в этой сессии не выполнялись.
+Verification: аудит baseline + CMake frontend build и CTest regressions.
+Runtime-прогоны на VM в этой сессии не выполнялись. См. `BUILD.md`.
 
 ## 1. Цель
 
@@ -15,18 +15,28 @@ v1 не означает C++: классы, наследование, шабло
 exceptions и RAII в цель не входят. При этом `defer` — принятое собственное
 расширение C+ и в v1 входит.
 
-Предлагаемая формулировка target:
+Цель — практическая freestanding C-style разработка с **типами MSVC x64**
+по D-0012. Это 64-битная LLP64-модель, а не LP64: `long` остаётся
+32-битным, указатели и размеры объектов — 64-битными. Совместимость с
+32-битными программами не требуется. Расширения C+, включая `defer`,
+не должны быть обязательными для обычного C-style кода.
 
-> Практическая совместимость с freestanding C11 в **64-битной LP64-модели**:
-> `int` — 32 бита, `long` / `long long` / указатели / `size_t` — 64 бита,
-> `double` — 64 бита. 32-битного режима и 32-bit compatibility layer нет.
-> Расширения C+ (`bool`, `nullptr`, `enum class`, `defer`) могут оставаться,
-> но обычный C-style код не должен требовать их использования.
+Целевой размер и естественное выравнивание в байтах (MSVC x64, default):
 
-`int` остаётся 32-битным, потому что это нормальная модель LP64, принятая
-в 64-битных Unix-like системах. «64-битный язык» здесь означает 64-битные
-указатели, адреса, размеры объектов и соответствующую VM/OS, а не раздувание
-каждого `int` до 64 бит.
+| Тип | Размер | Выравнивание |
+|---|---:|---:|
+| `char`, `signed char`, `unsigned char`, `bool` | 1 | 1 |
+| `short`, `unsigned short`, `wchar_t` | 2 | 2 |
+| `int`, `unsigned int`, `long`, `unsigned long`, `float` | 4 | 4 |
+| `long long`, `unsigned long long`, `double`, `long double` | 8 | 8 |
+| обычные указатели, `size_t`, `intptr_t`, `uintptr_t` | 8 | 8 |
+
+`char` по умолчанию signed, `wchar_t` беззнаковый 16-битный, `long double`
+как `double`; целевые целые — two's complement, floating-point — MSVC x64
+представление. Речь о заданных свойствах типов, не об обещании совместимого
+native calling convention, Windows API или C++ ABI. Layout, promotions,
+преобразования и крайние случаи надо проверять сравнительными тестами с MSVC.
+Это target, а не описание уже реализованного поведения.
 
 Точный набор optional C11 features фиксируется отдельно. Atomics, threads,
 complex и wide-char library не должны незаметно блокировать v1, если они не
@@ -54,47 +64,28 @@ complex и wide-char library не должны незаметно блокиро
 
 ## 3. Критические ошибки корректности
 
-Эти проблемы надо чинить до расширения языка, иначе новые tests могут давать
-ложное «поддержка есть».
+### 3.1. Ошибки lexer/preprocessor терялись в pipeline — исправлено
 
-### 3.1. Lexer/preprocessor errors не всегда проваливают компиляцию
+В baseline `append_tokens_from_text()` записывал `ERROR_TOKEN`, но
+`process()` мог вернуть `true`. Это приводило, например, к молчаливому
+удалению `~` из программы. Теперь `process()` возвращает `false`, если
+записана хотя бы одна ошибка, включая ошибки в include и macro replacement.
+Для `--check`, `-c` и `.app` добавлены отрицательные CLI tests; `--check`
+должен выдавать JSON diagnostics. Это не реализация bitwise NOT.
 
-`Preprocessor::append_tokens_from_text()` добавляет ошибку на `ERROR_TOKEN`,
-но продолжает работу и возвращает `true`. `main.cpp` проверяет только
-результат `process()`, а не `has_errors()`.
+### 3.2. Top-level `static` мог подвешивать compiler — исправлено зависание
 
-Подтверждённый probe:
+Recovery раньше не потреблял `static` в начале итерации. Добавлена гарантия
+прогресса и tests с ограничением времени, включая проверку восстановления к
+следующей функции. **Само top-level `static` пока не реализовано** и вызывает
+диагностику, а не успешно компилируется.
 
-```c
-int main() {
-    int a = 6;
-    return ~a;
-}
-```
+### 3.3. Оставшиеся риски
 
-`~` превращается в `ERROR_TOKEN`, затем фактически исчезает, и компилятор
-успешно собирает `return a`. Это не поддержка bitwise NOT, а silent miscompile.
-
-Аналогично неизвестные directives `#if`, `#ifdef`, `#ifndef`, `#else`, `#endif`,
-`#undef` могут попасть в ошибки preprocessor, но не остановить pipeline.
-
-### 3.2. `static` на уровне функции может подвешивать compiler
-
-Probe:
-
-```c
-static int f() { return 1; }
-int main() { return f(); }
-```
-
-не завершился за 5 секунд и был убит ОС. Top-level `static` не разобран как
-штатное объявление; recovery в этом пути требует отдельного исправления.
-
-### 3.3. `--check` проверяет не все ошибки
-
-Все три режима `main.cpp` должны проверять `preprocessor.has_errors()` после
-`process()`, даже если `process()` вернул `true`. Нужны negative tests,
-которые гарантируют ненулевой exit code и JSON diagnostics.
+Эти tests не доказывают отсутствие других silent miscompile или зависаний.
+Например, lexer пока не диагностирует незакрытый block comment. Нужны
+дальнейшие негативные и runtime tests; существующий VM test suite ещё не
+запускался на Linux.
 
 ## 4. Gap matrix
 
@@ -142,7 +133,7 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 | Multiple declarators `int a, b;` | нет |
 | Function prototypes `int f(int);` без `extern` | нет |
 | Корректное сосуществование declaration + definition в одном TU | нет |
-| Top-level `static` functions/variables | нет; probe зависает |
+| Top-level `static` functions/variables | нет; ранее зависал, теперь диагностика |
 | `int f(void)` как пустой parameter list | нет; `void` трактуется как параметр |
 | Global arrays | нет |
 | Local arrays с literal size | есть |
@@ -160,10 +151,10 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 | Возможность | Состояние |
 |---|---|
-| `char`, `short`, `int`, `long`, `float`, `bool` | есть в текущей 32-bit VM; target — LP64 |
+| `char`, `short`, `int`, `long`, `float`, `bool` | есть в текущей 32-bit VM; target — MSVC x64 |
 | `unsigned` / `signed` | частично; порядок specifier ограничен |
 | `double`, `long double` | нет |
-| 64-bit `long`, `long long`, pointers, `size_t`, `intptr_t` | нет; target обязателен |
+| 64-bit `long long`, pointers, `size_t`, `intptr_t` | нет; target обязателен |
 | `_Bool` spelling | нет, есть только `bool` extension |
 | `void *` implicit conversions | нет |
 | Pointer ↔ integer casts | не подтверждены как C-compatible |
@@ -230,14 +221,14 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 ### 4.8. VM и executable limits
 
 Текущая value/address model VM — **32-битная**, а целевая — только 64-bit
-(рабочее предложение — LP64). Это не
+(типы MSVC x64 / LLP64). Это не
 локальная фича `long long`, а обязательная переработка основы:
 
 - value stack, globals и pointer-sized values должны стать 64-битными;
-- `long`, `size_t`, `intptr_t`, `uintptr_t`, адреса и object sizes — 64 бита;
-- `int` остаётся 32-битным, `long long` — 64-битным;
+- `size_t`, `intptr_t`, `uintptr_t`, адреса и object sizes — 64 бита;
+- `int` и `long` — 32-битные, `long long` — 64-битный;
 - stack slots, frame layout, calling convention, syscall ABI и structure layout
-  должны быть спроектированы под LP64;
+  должны быть спроектированы под MSVC x64 type model;
 - текущая инструкция `opcode:u8 + operand:i32` не вмещает 64-битный immediate:
   нужен новый encoding, constant pool или отдельная схема materialization;
 - image/object/app offsets и size fields нужно проверить на 64-битную
@@ -315,17 +306,21 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 
 ### Phase 0 — 64-битный фундамент и надёжные tests
 
-1. Восстановить checked-in Windows build.
-2. Зафиксировать LP64 data model, 64-bit VM value/address model,
+1. Восстановить checked-in Windows build (источники восстановлены;
+   Windows build ещё не проверен).
+2. Зафиксировать MSVC x64 / LLP64 data model, 64-bit VM value/address model,
    instruction encoding и базовый calling convention.
 3. Добавить reference C++ VM backend и cross-platform CMake/CTest.
+   Начальная compiler-only CMake/CTest сборка уже добавлена; VM ещё нет.
    Проверка текущего bytecode допустима как временный тест миграции,
    но не означает поддержку 32-битных приложений в целевой ОС.
 4. Постепенно привести reference и MASM backend к одному 64-bit контракту;
    не поддерживать отдельный ILP32 execution mode.
 5. Прогнать существующие tests на новой модели и записать реальный baseline.
-6. Исправить propagation lexer/preprocessor errors.
-7. Исправить top-level `static` hang и добавить negative/recovery tests.
+6. Исправить propagation lexer/preprocessor errors (выполнено для
+   зарегистрированных ошибок, требуются дополнительные lexer tests).
+7. Исправить top-level `static` hang и добавить negative/recovery tests
+   (выполнено для этого пути; сама поддержка `static` остаётся задачей).
 8. Завести feature matrix: positive compile/run, negative diagnostics,
    linker tests, ABI layout tests.
 
@@ -362,9 +357,9 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 
 1. Integer promotions и usual arithmetic conversions.
 2. Signed/unsigned-aware type identity и diagnostics.
-3. Завершить LP64 arithmetic/codegen для `long`, `long long`, pointers,
+3. Завершить MSVC x64 / LLP64 arithmetic/codegen для `long`, `long long`, pointers,
    `size_t`, `intptr_t` поверх 64-битной VM из Phase 0.
-4. `double`, `long double` policy, conversions и math support.
+4. MSVC x64 `double` / `long double`, conversions и math support.
 5. `_Alignof`, `_Static_assert`, `_Noreturn`, при необходимости `_Generic`.
 6. `const`/`volatile` correctness.
 
@@ -406,6 +401,6 @@ v1 можно считать достигнутым, когда:
 ## 8. Ближайший практический шаг
 
 После восстановления build baseline — **Phase 0 + первый вертикальный срез
-Phase 1**: зафиксировать 64-bit VM/LP64 contract, поднять reference VM/test
+Phase 1**: зафиксировать 64-bit VM / MSVC x64 type contract, поднять reference VM/test
 runner, затем добавить bitwise/shift operators со всеми слоями и tests.
 Это проверит весь pipeline, а не только parser.

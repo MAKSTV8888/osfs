@@ -2,8 +2,8 @@
 
 Status: ACTIVE
 Last verified: 2026-12-02
-Commit: `67a34a0` (документационный baseline начат с `26b93de`)
-Verification: static inspection + ограниченный Linux smoke build.
+Baseline: `26b93de`; актуальную ревизию и изменения см. в `git log`.
+Verification: static inspection + Linux CMake compiler build и frontend tests.
 Полная Windows-сборка и тесты в этой сессии не запускались.
 
 ## 1. Что это за снимок
@@ -30,7 +30,7 @@ C++20 / MSVC v143, x64.
   используются codegen, а не являются только планом.
 - VM исполняет bytecode через x64 MASM `src/runtime/src/execute.asm`.
   C++-части VM находятся в `src/runtime/src/vm.cpp`. Текущая value model
-  32-битная; целевая система — только 64-bit, LP64 предлагается в D-0009.
+  32-битная; целевая система — только 64-bit, типы как MSVC x64 (D-0012).
 - `oslsp` реализует JSON-RPC/LSP transport, full document sync и диагностику
   через `oscc --check`. Hover/completion/definition/semantic tokens в
   `initialize` не объявлены.
@@ -72,29 +72,22 @@ C++20 / MSVC v143, x64.
   solution после восстановления пока не запускалась.
 - `oscc --check` создаёт `Preprocessor` с жёстко заданным путём `sysroot`;
   отдельный разбор `--sysroot` для этого режима в `main.cpp` отсутствует.
-- Lexer/preprocessor errors не всегда проваливают компиляцию: `process()`
-  может вернуть `true`, а `main.cpp` не проверяет `has_errors()`. Из-за этого
-  `~` может быть молча потерян, а неизвестные директивы — проигнорированы.
-- Probe top-level `static int f() {...}` не завершился за 5 секунд и был убит;
-  требуется исправление parser/recovery.
+- Исправлен возврат ошибок lexer/preprocessor через `process()` и зависание
+  recovery на top-level `static`. Это проверено CLI-тестами; поддержка
+  top-level `static` ещё не реализована. Другие ошибки lexer/recovery остаются
+  возможны, в частности незакрытый block comment не диагностируется.
 - Актуального подтверждённого результата `oscc --test` нет. В test sources
   есть 367 вызовов `check(...)`, но это количество проверок, а не результат
   прогона. Старое `367 passed` без даты и коммита фактом не считается.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
-### Linux smoke build, 2026-12-02
+### Linux compiler-only build, 2026-12-02
 
-Временным `g++ 12.2` были собраны исходники `oscc` без каталога `tests`
-и с временной заглушкой `run_all_tests()`. Затем был скомпилирован небольшой
-C+-пример с циклом и `int`-локалами:
-
-- прямая сборка `.app` прошла;
-- `-c` и semantic/codegen прошли;
-- в verbose bytecode видны `LOAD_LOCAL_32` и другие новые local opcodes.
-
-Это **не** поддерживаемая build-система и не запуск тестового набора.
-Полный `oscc --test` на Linux сейчас упирается в отсутствие реализации
-`execute_internal`: она находится в Windows x64 MASM `execute.asm`.
+CMake собрал `oscc` без VM и запустил две CTest-группы: 10 CLI regression
+cases и test контракта препроцессора. Команды и ограничения — в `BUILD.md`.
+Это не запуск существующего compile → VM → result harness; полный `--test`
+на Linux всё ещё требует portable `execute_internal`. Текущая VM и backend
+пока не соответствуют целевым типам MSVC x64 / LLP64.
 
 ## 5. Что считать неизвестным
 

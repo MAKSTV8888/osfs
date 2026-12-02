@@ -345,20 +345,26 @@ namespace oscc::frontend {
     std::unique_ptr<Program> Parser::parse_program() {
         auto program = std::make_unique<Program>();
 
+        size_t iteration_start = _token_index;
+
         auto recover_top_level = [&]() {
             const size_t token_index_before = _token_index;
 
             synchronize();
 
+            // A storage-class token can be a recovery boundary but is not yet
+            // a valid top-level declaration. Always make progress in that case.
             if (_token_index == token_index_before &&
                 !check(TokenType::END_OF_FILE) &&
                 !check(TokenType::FILE_END) &&
-                !is_current_declaration_start()) {
+                (!is_current_declaration_start() || _token_index == iteration_start)) {
                 advance();
             }
             };
 
         while (!check(TokenType::END_OF_FILE)) {
+            iteration_start = _token_index;
+
             if (check(TokenType::FILE_END)) {
                 advance();
                 continue;

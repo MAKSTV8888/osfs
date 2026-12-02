@@ -15,7 +15,9 @@
 
 #include <shared/app_format.h>
 
+#ifndef OSCC_NO_VM_TESTS
 extern int run_all_tests();
+#endif
 
 namespace {
 
@@ -79,7 +81,12 @@ namespace {
 
 int main(int argc, char* argv[]) {
     if (argc > 1 && std::string(argv[1]) == "--test") {
+#ifdef OSCC_NO_VM_TESTS
+        std::cerr << "error: VM tests are not available in this build\n";
+        return 1;
+#else
         return run_all_tests();
+#endif
     }
 
     if (argc > 2 && std::string(argv[1]) == "--check") {
