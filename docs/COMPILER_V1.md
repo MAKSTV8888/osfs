@@ -229,7 +229,8 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 ### 4.8. VM и executable limits
 
-Текущая VM — **32-битная**, а целевая модель — только 64-bit LP64. Это не
+Текущая value/address model VM — **32-битная**, а целевая — только 64-bit
+(рабочее предложение — LP64). Это не
 локальная фича `long long`, а обязательная переработка основы:
 
 - value stack, globals и pointer-sized values должны стать 64-битными;
@@ -258,9 +259,9 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 `defer` входит в v1 как небольшое, но полезное расширение языка, а не как
 C++ feature.
 
-Базовая семантика:
+Предлагаемая базовая семантика (точный синтаксис и ограничения ещё открыты):
 
-- `defer statement;` привязан к ближайшему lexical scope;
+- `defer` со statement привязан к ближайшему lexical scope;
 - выполняется при выходе из scope: normal fallthrough, `return`, `break`,
   `continue`, если они покидают этот scope;
 - несколько `defer` выполняются в обратном порядке — LIFO;
@@ -271,7 +272,9 @@ C++ feature.
 - `errdefer`, exceptions и unwinding после VM trap в базовую версию не входят.
 
 Нужны parser/AST/codegen/tests и чёткие diagnostics для недопустимых мест.
-Взаимодействие с будущим `goto` фиксируется отдельно до реализации.
+Регистрация только при выполнении `defer`, условные ветви, допустимые
+deferred statements и взаимодействие с будущим `goto` должны быть точно
+определены до реализации.
 
 ### 4.10. Один symbol mangling / ABI
 
@@ -315,10 +318,11 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 1. Восстановить checked-in Windows build.
 2. Зафиксировать LP64 data model, 64-bit VM value/address model,
    instruction encoding и базовый calling convention.
-3. Добавить reference C++ VM backend сразу под 64-битную модель и
-   cross-platform CMake/CTest.
-4. Привести MASM backend к тому же 64-bit контракту; не поддерживать
-   отдельный ILP32 execution mode.
+3. Добавить reference C++ VM backend и cross-platform CMake/CTest.
+   Проверка текущего bytecode допустима как временный тест миграции,
+   но не означает поддержку 32-битных приложений в целевой ОС.
+4. Постепенно привести reference и MASM backend к одному 64-bit контракту;
+   не поддерживать отдельный ILP32 execution mode.
 5. Прогнать существующие tests на новой модели и записать реальный baseline.
 6. Исправить propagation lexer/preprocessor errors.
 7. Исправить top-level `static` hang и добавить negative/recovery tests.

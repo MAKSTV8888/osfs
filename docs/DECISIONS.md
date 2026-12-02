@@ -148,8 +148,8 @@ Status: ACCEPTED AS DIRECTION
 - Сначала закрываются correctness bugs, затем операторы/объявления,
   preprocessor, aggregate/variadic ABI и полная type system.
 - Конкретный gap analysis и порядок работ находятся в `COMPILER_V1.md`.
-- Предлагаемая целевая модель: ILP32, 64-битный `long long`, 64-битный
-  `double`; optional C11 library/language части фиксируются отдельно.
+- Прежнее предложение ILP32 отменено и заменено 64-битным направлением
+  по D-0009. Optional C11 части фиксируются отдельно.
 
 **Последствия.** IR, optimizer, OOP и декоративные IDE-фичи не должны
 обгонять базовую C-совместимость. Каждая новая возможность требует
@@ -157,9 +157,9 @@ compile/run tests, а не только успешного parser probe.
 
 ---
 
-## D-0009 — 2026-12-02 — Только 64-битная LP64, без 32-bit compatibility
+## D-0009 — 2026-12-02 — Только 64-битная система, без 32-bit compatibility
 
-Status: ACCEPTED
+Status: ACCEPTED AS REQUIREMENT; LP64 — WORKING PROPOSAL
 
 **Контекст.** Текущая VM, value stack, указатели и object/image structures
 преимущественно 32-битные. Владелец не хочет повторять Windows-подход
@@ -167,13 +167,14 @@ Status: ACCEPTED
 
 **Решение.**
 
-- Целевая data model — LP64: `int` 32 бита; `long`, `long long`, указатели,
+- Рабочее предложение data model — LP64: `int` 32 бита; `long`, `long long`, указатели,
   `size_t`, `intptr_t` — 64 бита; `double` — 64 бита.
 - Никакого ILP32 mode, 32-bit syscall ABI или compatibility layer.
 - VM value stack, globals, адреса, object sizes, calling convention,
   syscall ABI и форматы должны быть перепроектированы под LP64.
-- Reference VM пишется сразу под 64-битную модель; MASM backend приводится
-  к тому же контракту.
+- Reference VM и MASM backend должны в итоге соблюдать один 64-битный
+  контракт. Временные тесты текущего bytecode допустимы для проверки
+  миграции; это не обязательство поддерживать старый формат в продукте.
 - Совместимость со старыми 32-bit `.app`/`.cpo`/images не требуется.
 
 **Последствия.** Текущую 32-битную VM нельзя считать целевой основой.
@@ -184,14 +185,15 @@ Status: ACCEPTED
 
 ## D-0010 — 2026-12-02 — `defer` входит в язык C+
 
-Status: ACCEPTED
+Status: ACCEPTED AS REQUIREMENT; SEMANTICS PROPOSED
 
 **Контекст.** `defer` отсутствует в C, но полезен для явного освобождения
 ресурсов и не требует C++ RAII/exceptions.
 
 **Решение.**
 
-- Добавить `defer statement;` как собственное расширение C+.
+- Добавить `defer` как собственное расширение C+. Следующая семантика —
+  рабочее предложение, точный синтаксис и ограничения ещё надо утвердить.
 - Привязка к ближайшему lexical scope, выполнение LIFO при выходе из scope.
 - Работает при normal fallthrough, `return`, `break`, `continue`, если они
   покидают scope.
@@ -201,7 +203,8 @@ Status: ACCEPTED
 - `errdefer`, exceptions и VM-trap unwinding в базовую версию не входят.
 
 **Последствия.** Нужны parser/AST/codegen/tests. Поведение при `goto`,
-выходящем из scope, фиксируется до реализации `goto`.
+выходящем из scope, а также регистрация при условном выполнении,
+допустимые deferred statements и переходы внутрь scope фиксируются до реализации.
 
 ---
 

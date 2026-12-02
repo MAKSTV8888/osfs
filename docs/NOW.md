@@ -30,7 +30,7 @@ C++20 / MSVC v143, x64.
   используются codegen, а не являются только планом.
 - VM исполняет bytecode через x64 MASM `src/runtime/src/execute.asm`.
   C++-части VM находятся в `src/runtime/src/vm.cpp`. Текущая value model
-  32-битная; целевая модель — только 64-bit LP64 по D-0009.
+  32-битная; целевая система — только 64-bit, LP64 предлагается в D-0009.
 - `oslsp` реализует JSON-RPC/LSP transport, full document sync и диагностику
   через `oscc --check`. Hover/completion/definition/semantic tokens в
   `initialize` не объявлены.
