@@ -3,8 +3,8 @@
 Status: ACTIVE
 Last verified: 2026-12-02
 Baseline: `26b93de`; актуальную ревизию и изменения см. в `git log`.
-Verification: Linux CMake compiler + reference VM tests; Windows пока не проверен.
-Полная Windows-сборка и тесты в этой сессии не запускались.
+Verification: Linux CMake/reference VM; сборка и MASM tests на Windows
+сообщены пользователем, независимого лога сборки нет. См. `BUILD.md`.
 
 ## 1. Что это за снимок
 
@@ -69,8 +69,8 @@ C++20 / MSVC v143, x64.
 - В исходном снимке `kernel.vcxproj` ссылался на отсутствующие `log.cpp` и
   `trace.cpp`. Причина найдена: шаблонный `.gitignore` игнорировал любой
   каталог `debug/`, включая source directory. В `67a34a0` файлы восстановлены,
-  а для `src/system/kernel/src/debug/` добавлено исключение. Полная сборка
-  solution после восстановления пока не запускалась.
+  а для `src/system/kernel/src/debug/` добавлено исключение. Пользователь
+  сообщил о сборке solution на Windows; полный лог не предоставлен.
 - `oscc --check` создаёт `Preprocessor` с жёстко заданным путём `sysroot`;
   отдельный разбор `--sysroot` для этого режима в `main.cpp` отсутствует.
 - Исправлен возврат ошибок lexer/preprocessor через `process()` и зависание
@@ -79,7 +79,8 @@ C++20 / MSVC v143, x64.
   возможны, в частности незакрытый block comment не диагностируется.
 - Исправлено размещение узких параметров (`char`, `short`) в текущем ABI.
 - `oscc --test --no-bench` на Linux с reference VM: 369 passed, 0 failed.
-  Windows/MASM test и соответствие двух backend ещё не проверены.
+  Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`.
+  Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
 ### Linux compiler + reference VM, 2026-12-02
@@ -94,9 +95,8 @@ harness (369 проверок) и отдельные frontend/reference VM tests
 
 ## 5. Что считать неизвестным
 
-- Проходит ли сейчас полная сборка `osfs.sln` после восстановления
-  отсутствующих файлов.
-- Проходят ли эти тесты с Windows/MASM и совпадает ли поведение backend.
+- Подробности Windows-сборки (конфигурация, лог) и результат clean build.
+- Совпадает ли поведение backend за пределами прошедших проверок.
 - Работает ли загрузка ОС end-to-end на актуальном наборе бинарников.
 - Какой процент старой OS переживёт переход на новую архитектуру.
 

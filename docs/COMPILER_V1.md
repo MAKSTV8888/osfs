@@ -59,8 +59,8 @@ complex и wide-char library не должны незаметно блокиро
 - separate compilation `.cpo`, linker, `.app`;
 - LSP diagnostics и VS Code extension;
 - sysroot с 18 headers;
-- Linux/reference VM: 369 тестовых проверок прошли, 0 failed; Windows/MASM
-  пока не проверен. Бенчмарк был пропущен.
+- Linux/reference VM: 369 тестовых проверок прошли, 0 failed (без benchmark).
+  Пользователь сообщил 369/0 на Windows/MASM и benchmark; см. `BUILD.md`.
 
 ## 3. Критические ошибки корректности
 
