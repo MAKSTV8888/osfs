@@ -33,6 +33,11 @@ bld/
 [Ll]og/
 [Ll]ogs/
 
+# The kernel has a source directory named "debug". Keep it in git even though
+# the Visual Studio template ignores build output directories with this name.
+!src/system/kernel/src/debug/
+!src/system/kernel/src/debug/**
+
 # Visual Studio 2015/2017 cache/options directory
 .vs/
 # Uncomment if you have tasks that create the project's static files in wwwroot
