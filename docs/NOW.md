@@ -76,10 +76,11 @@ C++20 / MSVC v143, x64.
 - Исправлен возврат ошибок lexer/preprocessor через `process()` и зависание
   recovery на top-level `static`. Это проверено CLI-тестами; поддержка
   top-level `static` ещё не реализована. Незакрытые block comments теперь
-  диагностируются; директивы внутри комментариев игнорируются. Другие ошибки
-  lexer/recovery остаются возможны.
+  диагностируются; директивы внутри комментариев игнорируются. Незакрытые и
+  пересекающие физическую строку string literals отклоняются; backslash-newline
+  splicing пока не реализован. Другие ошибки lexer/recovery остаются возможны.
 - Исправлено размещение узких параметров (`char`, `short`) в текущем ABI.
-- `oscc --test --no-bench` на Linux с reference VM: 377 passed, 0 failed.
+- `oscc --test --no-bench` на Linux с reference VM: 379 passed, 0 failed.
   Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`;
   GitHub Actions сообщил success обновлённого MASM suite на `501c065`.
   Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
@@ -88,7 +89,7 @@ C++20 / MSVC v143, x64.
 ### Linux compiler + reference VM, 2026-12-02
 
 CMake/CTest: 8 групп passed, включая существующий compile → VM → result
-harness (377 проверок), изоляцию временных файлов, frontend, старую reference
+harness (379 проверок), изоляцию временных файлов, frontend, старую reference
 VM, отдельный VM64 core и тестовый сериализованный формат TV64.
 Повторно прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`.
 Старая reference VM предназначена только для миграционных tests на текущем

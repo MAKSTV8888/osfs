@@ -83,6 +83,15 @@ class CompilerFrontendTests(unittest.TestCase):
         result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_multiline_string_literal_is_rejected(self):
+        self.assert_rejected_in_all_modes('int main() { char* s = "first\nsecond"; return 0; }\n', "invalid token")
+
+    def test_unimplemented_backslash_newline_is_rejected(self):
+        self.assert_rejected_in_all_modes('int main() { char* s = "first\\\nsecond"; return 0; }\n', "invalid token")
+
+    def test_unterminated_string_at_eof_is_rejected(self):
+        self.assert_rejected_in_all_modes('int main() { char* s = "unfinished', "invalid token")
+
     def test_unknown_directive_is_not_ignored(self):
         self.assert_rejected_in_all_modes("#unknown anything\nint main() { return 0; }\n",
                                           "unknown preprocessor directive")

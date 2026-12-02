@@ -228,14 +228,14 @@ namespace oscc::frontend {
         std::string value;
         value.push_back(advance());
 
-        if (peek() == '\0' || peek() == '\n') {
+        if (peek() == '\0' || peek() == '\n' || peek() == '\r') {
             return make_error_token(std::move(value), start_line, start_column);
         }
 
         if (peek() == '\\') {
             value.push_back(advance());
 
-            if (peek() == '\0' || peek() == '\n') {
+            if (peek() == '\0' || peek() == '\n' || peek() == '\r') {
                 return make_error_token(std::move(value), start_line, start_column);
             }
 
@@ -261,11 +261,11 @@ namespace oscc::frontend {
         std::string value;
         value.push_back(advance());
 
-        while (peek() != '\0' && peek() != '"') {
+        while (peek() != '\0' && peek() != '\n' && peek() != '\r' && peek() != '"') {
             if (peek() == '\\') {
                 value.push_back(advance());
 
-                if (peek() == '\0') {
+                if (peek() == '\0' || peek() == '\n' || peek() == '\r') {
                     break;
                 }
 

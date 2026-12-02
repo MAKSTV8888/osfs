@@ -22,6 +22,12 @@ int run_basic_tests() {
     check("program may return the former semantic error sentinel",
         compile_and_run("int main() { return -9998; }") == -9998);
 
+    check("carriage return in character rejected by direct lexer",
+        compile_and_run("int main() { return '\r'; }").status == RunStatus::LexerError);
+
+    check("newline in string rejected by direct lexer",
+        compile_and_run("int main() { char* s = \"first\nsecond\"; return 0; }").status == RunStatus::LexerError);
+
     check("unterminated block comment rejected by direct lexer",
         compile_and_run("int main() { return 0; } /* unfinished").status == RunStatus::LexerError);
 
