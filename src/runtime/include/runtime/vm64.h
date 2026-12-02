@@ -27,7 +27,11 @@ namespace runtime::vm64 {
         LOAD_I8, LOAD_U8, LOAD_I16, LOAD_U16, LOAD_I32, LOAD_U32, LOAD_64,
         STORE_8, STORE_16, STORE_32, STORE_64,
         ADD_F64, SUB_F64, MUL_F64, DIV_F64,
-        CMP_EQ_F64, CMP_NE_F64, CMP_LT_F64, CMP_LE_F64
+        CMP_EQ_F64, CMP_NE_F64, CMP_LT_F64, CMP_LE_F64,
+        I32_TO_F32, U32_TO_F32, I64_TO_F32, U64_TO_F32,
+        I32_TO_F64, U32_TO_F64, I64_TO_F64, U64_TO_F64,
+        F32_TO_I32, F32_TO_U32, F32_TO_I64, F32_TO_U64,
+        F64_TO_I32, F64_TO_U32, F64_TO_I64, F64_TO_U64
     };
 
     struct Instruction {
@@ -59,6 +63,7 @@ namespace runtime::vm64 {
         InvalidMemory,
         DivisionByZero,
         DivisionOverflow,
+        InvalidConversion,
         StepLimit
     };
 

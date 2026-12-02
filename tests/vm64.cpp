@@ -2,9 +2,11 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -66,6 +68,48 @@ int main() {
     value("stack dup and swap", run({ ins(Opcode::PUSH_I32, 1), ins(Opcode::PUSH_I32, 2), ins(Opcode::SWAP), ins(Opcode::DUP), ins(Opcode::ADD_I64), ins(Opcode::ADD_I64), ins(Opcode::RET) }), 4);
     value("float64 add", run({ ins(Opcode::PUSH_POOL64, 0), ins(Opcode::PUSH_POOL64, 1), ins(Opcode::ADD_F64), ins(Opcode::RET) }, { std::bit_cast<Value>(1.5), std::bit_cast<Value>(2.25) }), std::bit_cast<Value>(3.75));
     value("NaN comparison", run({ ins(Opcode::PUSH_POOL64, 0), ins(Opcode::PUSH_POOL64, 1), ins(Opcode::CMP_LT_F64), ins(Opcode::RET) }, { 0x7ff8000000000000ULL, std::bit_cast<Value>(1.0) }), 0);
+    // Floating values use their IEEE bits, with f32 in the low 32 bits.
+    const auto convert = [&](Opcode op, Value input) {
+        return run({ ins(Opcode::PUSH_POOL64, 0), ins(op), ins(Opcode::RET) }, { input });
+    };
+    const auto f32 = [](float input) -> Value { return std::bit_cast<uint32_t>(input); };
+    const auto f64 = [](double input) -> Value { return std::bit_cast<Value>(input); };
+    value("i32 to f32", convert(Opcode::I32_TO_F32, 0xfffffffffffffffdULL), f32(-3.0f));
+    value("u32 to f32", convert(Opcode::U32_TO_F32, 0xffffffff00000004ULL), f32(4.0f));
+    value("i64 to f32", convert(Opcode::I64_TO_F32, static_cast<Value>(-4294967296LL)), f32(-4294967296.0f));
+    value("u64 to f32", convert(Opcode::U64_TO_F32, 0x100000000ULL), f32(4294967296.0f));
+    value("i32 to f64", convert(Opcode::I32_TO_F64, 0xfffffffffffffffdULL), f64(-3.0));
+    value("u32 to f64", convert(Opcode::U32_TO_F64, UINT64_MAX), f64(4294967295.0));
+    value("i64 to f64", convert(Opcode::I64_TO_F64, static_cast<Value>(-4294967296LL)), f64(-4294967296.0));
+    value("u64 to f64", convert(Opcode::U64_TO_F64, 0x100000000ULL), f64(4294967296.0));
+    value("f32 to i32 truncates", convert(Opcode::F32_TO_I32, f32(-3.9f)), static_cast<Value>(-3));
+    value("f32 to u32 truncates", convert(Opcode::F32_TO_U32, f32(3.9f)), 3);
+    value("f32 to i64", convert(Opcode::F32_TO_I64, f32(-4294967296.0f)), static_cast<Value>(-4294967296LL));
+    value("f32 to u64", convert(Opcode::F32_TO_U64, f32(4294967296.0f)), 0x100000000ULL);
+    value("f64 to i32 truncates", convert(Opcode::F64_TO_I32, f64(-3.9)), static_cast<Value>(-3));
+    value("f64 to u32 truncates", convert(Opcode::F64_TO_U32, f64(3.9)), 3);
+    value("f64 to i64", convert(Opcode::F64_TO_I64, f64(-4294967296.0)), static_cast<Value>(-4294967296LL));
+    value("f64 to u64", convert(Opcode::F64_TO_U64, f64(4294967296.0)), 0x100000000ULL);
+    value("unsigned conversion negative fraction", convert(Opcode::F64_TO_U64, f64(-0.75)), 0);
+    value("i32 lower edge after truncation", convert(Opcode::F64_TO_I32, f64(-2147483648.75)), static_cast<Value>(static_cast<int64_t>(INT32_MIN)));
+    value("u32 maximum", convert(Opcode::F64_TO_U32, f64(4294967295.0)), UINT32_MAX);
+    value("i64 minimum", convert(Opcode::F64_TO_I64, f64(-0x1p63)), 0x8000000000000000ULL);
+    value("largest representable f64 below u64 limit", convert(Opcode::F64_TO_U64, f64(std::nextafter(0x1p64, 0.0))), 0xfffffffffffff800ULL);
+    error("nan conversion", convert(Opcode::F64_TO_I64, 0x7ff8000000000000ULL), Error::InvalidConversion);
+    error("infinite conversion", convert(Opcode::F32_TO_U32, f32(std::numeric_limits<float>::infinity())), Error::InvalidConversion);
+    error("i32 positive overflow", convert(Opcode::F64_TO_I32, f64(0x1p31)), Error::InvalidConversion);
+    error("i32 negative overflow", convert(Opcode::F64_TO_I32, f64(-2147483649.0)), Error::InvalidConversion);
+    error("u32 overflow", convert(Opcode::F64_TO_U32, f64(0x1p32)), Error::InvalidConversion);
+    error("negative to unsigned overflow", convert(Opcode::F64_TO_U64, f64(-1.0)), Error::InvalidConversion);
+    error("i64 positive overflow", convert(Opcode::F64_TO_I64, f64(0x1p63)), Error::InvalidConversion);
+    error("i64 negative overflow", convert(Opcode::F64_TO_I64, f64(std::nextafter(-0x1p63, -std::numeric_limits<double>::infinity()))), Error::InvalidConversion);
+    error("u64 overflow", convert(Opcode::F64_TO_U64, f64(0x1p64)), Error::InvalidConversion);
+    value("f32 ignores high stack bits", convert(Opcode::F32_TO_I32, 0xffffffff00000000ULL | f32(42.0f)), 42);
+    error("f32 nan conversion", convert(Opcode::F32_TO_I64, f32(std::numeric_limits<float>::quiet_NaN())), Error::InvalidConversion);
+    error("f32 to u32 upper edge", convert(Opcode::F32_TO_U32, f32(0x1p32f)), Error::InvalidConversion);
+    error("f32 to i64 upper edge", convert(Opcode::F32_TO_I64, f32(0x1p63f)), Error::InvalidConversion);
+    error("f32 to u64 upper edge", convert(Opcode::F32_TO_U64, f32(0x1p64f)), Error::InvalidConversion);
+    error("conversion stack underflow", run({ ins(Opcode::F32_TO_I32), ins(Opcode::RET) }), Error::StackUnderflow);
     value("64-bit load/store", run({ ins(Opcode::PUSH_I32, 16), ins(Opcode::PUSH_POOL64, 0), ins(Opcode::STORE_64), ins(Opcode::PUSH_I32, 16), ins(Opcode::LOAD_64), ins(Opcode::RET) }, { 0xfedcba9876543210ULL }), 0xfedcba9876543210ULL);
     value("32-bit signed load", run({ ins(Opcode::PUSH_I32, 16), ins(Opcode::PUSH_U32, -1), ins(Opcode::STORE_32), ins(Opcode::PUSH_I32, 16), ins(Opcode::LOAD_I32), ins(Opcode::RET) }), UINT64_MAX);
     value("32-bit unsigned load", run({ ins(Opcode::PUSH_I32, 16), ins(Opcode::PUSH_U32, -1), ins(Opcode::STORE_32), ins(Opcode::PUSH_I32, 16), ins(Opcode::LOAD_U32), ins(Opcode::RET) }), UINT32_MAX);
@@ -138,6 +182,29 @@ int main() {
             compare64_result.success() && compare64_result.value == (a < b);
     }
     value("8192 arithmetic property checks", { Error::None, arithmetic_ok ? 1u : 0u }, 1);
+
+    bool conversion_ok = true;
+    for (int i = 0; i < 2048 && conversion_ok; ++i) {
+        const int32_t n = static_cast<int32_t>(random() & 0x1fffff) - 0x100000;
+        const uint32_t u = static_cast<uint32_t>(random() & 0x1fffff);
+        const Value signed_input = static_cast<Value>(static_cast<int64_t>(n));
+        const std::array<std::pair<Opcode, Value>, 8> cases = {{
+            { Opcode::I32_TO_F32, signed_input }, { Opcode::U32_TO_F32, u },
+            { Opcode::I64_TO_F32, signed_input }, { Opcode::U64_TO_F32, u },
+            { Opcode::I32_TO_F64, signed_input }, { Opcode::U32_TO_F64, u },
+            { Opcode::I64_TO_F64, signed_input }, { Opcode::U64_TO_F64, u }
+        }};
+        const std::array<Opcode, 8> inverse = {{ Opcode::F32_TO_I32, Opcode::F32_TO_U32,
+            Opcode::F32_TO_I64, Opcode::F32_TO_U64, Opcode::F64_TO_I32, Opcode::F64_TO_U32,
+            Opcode::F64_TO_I64, Opcode::F64_TO_U64 }};
+        for (size_t j = 0; j < cases.size(); ++j) {
+            const Result forward = convert(cases[j].first, cases[j].second);
+            if (!forward.success()) { conversion_ok = false; break; }
+            const Result back = convert(inverse[j], forward.value);
+            if (!back.success() || back.value != cases[j].second) { conversion_ok = false; break; }
+        }
+    }
+    value("16384 exact conversion round trips (32768 conversions)", { Error::None, conversion_ok ? 1u : 0u }, 1);
 
     // Reserve address space sparsely; only a single page above 4 GiB is made
     // accessible. A platform unable to reserve it reports a skip, not a pass.

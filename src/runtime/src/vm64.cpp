@@ -2,6 +2,7 @@
 #include <runtime/linear_memory.h>
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -9,6 +10,9 @@
 
 namespace runtime::vm64 {
     namespace {
+        static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
+        static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
+
         struct Frame {
             uint32_t function_index;
             uint64_t ip;
@@ -27,6 +31,21 @@ namespace runtime::vm64 {
 
         Value extend32(uint32_t value) {
             return static_cast<Value>(static_cast<int64_t>(std::bit_cast<int32_t>(value)));
+        }
+
+        // Check after truncation: e.g. -0.5 converts to unsigned zero. The
+        // exclusive power-of-two upper bound avoids rounding MAX to 2^N.
+        bool float_to_integer(double input, bool is_signed, unsigned bits, Value& result) {
+            if (!std::isfinite(input)) return false;
+            const double truncated = std::trunc(input);
+            const double limit = std::ldexp(1.0, static_cast<int>(bits - (is_signed ? 1 : 0)));
+            if (truncated < (is_signed ? -limit : 0.0) || truncated >= limit) return false;
+            if (is_signed) {
+                const int64_t signed_value = static_cast<int64_t>(truncated);
+                result = static_cast<Value>(signed_value);
+            }
+            else result = static_cast<Value>(truncated);
+            return true;
         }
     }
 
@@ -179,6 +198,43 @@ namespace runtime::vm64 {
                 default: fail(Error::InvalidInstruction); break;
                 }
                 stack.back() = result;
+                break;
+            }
+            case Opcode::I32_TO_F32: case Opcode::U32_TO_F32:
+            case Opcode::I64_TO_F32: case Opcode::U64_TO_F32:
+            case Opcode::I32_TO_F64: case Opcode::U32_TO_F64:
+            case Opcode::I64_TO_F64: case Opcode::U64_TO_F64: {
+                if (!need(1)) break;
+                const Value input = stack.back();
+                switch (op) {
+                case Opcode::I32_TO_F32: stack.back() = std::bit_cast<uint32_t>(static_cast<float>(signed32(input))); break;
+                case Opcode::U32_TO_F32: stack.back() = std::bit_cast<uint32_t>(static_cast<float>(static_cast<uint32_t>(input))); break;
+                case Opcode::I64_TO_F32: stack.back() = std::bit_cast<uint32_t>(static_cast<float>(signed64(input))); break;
+                case Opcode::U64_TO_F32: stack.back() = std::bit_cast<uint32_t>(static_cast<float>(input)); break;
+                case Opcode::I32_TO_F64: stack.back() = std::bit_cast<Value>(static_cast<double>(signed32(input))); break;
+                case Opcode::U32_TO_F64: stack.back() = std::bit_cast<Value>(static_cast<double>(static_cast<uint32_t>(input))); break;
+                case Opcode::I64_TO_F64: stack.back() = std::bit_cast<Value>(static_cast<double>(signed64(input))); break;
+                case Opcode::U64_TO_F64: stack.back() = std::bit_cast<Value>(static_cast<double>(input)); break;
+                default: fail(Error::InvalidInstruction); break;
+                }
+                break;
+            }
+            case Opcode::F32_TO_I32: case Opcode::F32_TO_U32:
+            case Opcode::F32_TO_I64: case Opcode::F32_TO_U64:
+            case Opcode::F64_TO_I32: case Opcode::F64_TO_U32:
+            case Opcode::F64_TO_I64: case Opcode::F64_TO_U64: {
+                if (!need(1)) break;
+                const bool f32 = op == Opcode::F32_TO_I32 || op == Opcode::F32_TO_U32 ||
+                    op == Opcode::F32_TO_I64 || op == Opcode::F32_TO_U64;
+                const bool is_signed = op == Opcode::F32_TO_I32 || op == Opcode::F32_TO_I64 ||
+                    op == Opcode::F64_TO_I32 || op == Opcode::F64_TO_I64;
+                const bool i32 = op == Opcode::F32_TO_I32 || op == Opcode::F32_TO_U32 ||
+                    op == Opcode::F64_TO_I32 || op == Opcode::F64_TO_U32;
+                const double input = f32 ? static_cast<double>(std::bit_cast<float>(static_cast<uint32_t>(stack.back())))
+                    : std::bit_cast<double>(stack.back());
+                Value converted = 0;
+                if (!float_to_integer(input, is_signed, i32 ? 32 : 64, converted)) fail(Error::InvalidConversion);
+                else stack.back() = converted;
                 break;
             }
             case Opcode::JMP: case Opcode::JMP_IF_FALSE: case Opcode::JMP_IF_TRUE: {
