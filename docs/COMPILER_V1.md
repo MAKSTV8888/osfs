@@ -3,8 +3,8 @@
 Status: ACTIVE
 Last updated: 2026-12-02
 Baseline commit: `26b93de`
-Verification: аудит baseline + CMake frontend build и CTest regressions.
-Runtime-прогоны на VM в этой сессии не выполнялись. См. `BUILD.md`.
+Verification: аудит baseline + Linux CMake/CTest и reference VM.
+Windows/MASM ещё не проверен. См. `BUILD.md`.
 
 ## 1. Цель
 
@@ -59,8 +59,8 @@ complex и wide-char library не должны незаметно блокиро
 - separate compilation `.cpo`, linker, `.app`;
 - LSP diagnostics и VS Code extension;
 - sysroot с 18 headers;
-- 367 вызовов `check(...)` в test sources. Это размер набора, **не** результат
-  последнего прогона.
+- Linux/reference VM: 367 тестовых проверок прошли, 0 failed; Windows/MASM
+  пока не проверен. Бенчмарк был пропущен.
 
 ## 3. Критические ошибки корректности
 
@@ -84,8 +84,11 @@ Recovery раньше не потреблял `static` в начале итер�
 
 Эти tests не доказывают отсутствие других silent miscompile или зависаний.
 Например, lexer пока не диагностирует незакрытый block comment. Нужны
-дальнейшие негативные и runtime tests; существующий VM test suite ещё не
-запускался на Linux.
+дальнейшие негативные tests и проверка расхождений между VM backend.
+Test harness использует значения-сентинелы для ошибок компиляции; кроме того,
+`run_image()` возвращает `-error_code` при ошибке VM, что может совпасть с
+настоящим exit code. Требуется разделить статус и значение результата, чтобы
+исключить ложный PASS. В текущем Linux-прогоне VM errors не напечатаны.
 
 ## 4. Gap matrix
 
@@ -239,11 +242,12 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 - нет bitwise/shift opcodes;
 - `MAX_GLOBALS = 256`, `MAX_FRAMES = 1024`, `MAX_STACK = 65536` — нужно
   решить, достаточно ли этого для целевой ОС, и как сообщать о превышении;
-- нужен reference C++ VM backend, иначе compiler v1 нельзя нормально
-  проверять в Linux/agent workflow.
+- текущий C++ reference VM позволяет проверять старый bytecode на Linux,
+  но ещё не реализует целевую 64-битную модель.
 
-Правильнее писать reference VM сразу под целевую 64-битную модель, а затем
-привести MASM backend к тому же контракту, а не закреплять ILP32 ещё раз.
+Reference VM сейчас является временным тестовым baseline для миграции.
+Оба backend должны перейти на единый целевой 64-битный контракт; поддержки
+старых 32-битных приложений в продукте не требуется.
 
 ### 4.9. `defer` — собственное расширение C+
 
@@ -311,7 +315,8 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 2. Зафиксировать MSVC x64 / LLP64 data model, 64-bit VM value/address model,
    instruction encoding и базовый calling convention.
 3. Добавить reference C++ VM backend и cross-platform CMake/CTest.
-   Начальная compiler-only CMake/CTest сборка уже добавлена; VM ещё нет.
+   CMake и reference VM для текущего bytecode добавлены; перенос на целевую
+   64-битную модель и сравнение с MASM ещё впереди.
    Проверка текущего bytecode допустима как временный тест миграции,
    но не означает поддержку 32-битных приложений в целевой ОС.
 4. Постепенно привести reference и MASM backend к одному 64-bit контракту;
@@ -401,6 +406,6 @@ v1 можно считать достигнутым, когда:
 ## 8. Ближайший практический шаг
 
 После восстановления build baseline — **Phase 0 + первый вертикальный срез
-Phase 1**: зафиксировать 64-bit VM / MSVC x64 type contract, поднять reference VM/test
-runner, затем добавить bitwise/shift operators со всеми слоями и tests.
+Phase 1**: определить 64-bit VM / MSVC x64 type contract, перенести reference
+и MASM VM на него, затем добавить bitwise/shift operators во всех слоях с tests.
 Это проверит весь pipeline, а не только parser.

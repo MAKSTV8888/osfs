@@ -93,10 +93,6 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertTrue(self.output.exists())
 
-    def test_vm_suite_not_reported_as_passing(self):
-        result = self.run_compiler("--test")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("VM tests are not available", result.stderr)
 
 
 if __name__ == "__main__":

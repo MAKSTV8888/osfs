@@ -3,7 +3,7 @@
 Status: ACTIVE
 Last verified: 2026-12-02
 Baseline: `26b93de`; актуальную ревизию и изменения см. в `git log`.
-Verification: static inspection + Linux CMake compiler build и frontend tests.
+Verification: Linux CMake compiler + reference VM tests; Windows пока не проверен.
 Полная Windows-сборка и тесты в этой сессии не запускались.
 
 ## 1. Что это за снимок
@@ -28,9 +28,10 @@ C++20 / MSVC v143, x64.
 - В `opcode.h` и MASM VM присутствуют 61 opcode (`0..60`), включая
   `LOAD_LOCAL_32`, `STORE_LOCAL_32`, `INC_LOCAL`. Эти три opcode уже
   используются codegen, а не являются только планом.
-- VM исполняет bytecode через x64 MASM `src/runtime/src/execute.asm`.
-  C++-части VM находятся в `src/runtime/src/vm.cpp`. Текущая value model
-  32-битная; целевая система — только 64-bit, типы как MSVC x64 (D-0012).
+- Windows VM использует x64 MASM `src/runtime/src/execute.asm`. Для CMake
+  tests добавлен C++ reference interpreter `src/runtime/src/execute_reference.cpp`.
+  Оба пока работают с текущей 32-битной value/address model; целевая система
+  — только 64-bit, типы как MSVC x64 (D-0012).
 - `oslsp` реализует JSON-RPC/LSP transport, full document sync и диагностику
   через `oscc --check`. Hover/completion/definition/semantic tokens в
   `initialize` не объявлены.
@@ -76,24 +77,23 @@ C++20 / MSVC v143, x64.
   recovery на top-level `static`. Это проверено CLI-тестами; поддержка
   top-level `static` ещё не реализована. Другие ошибки lexer/recovery остаются
   возможны, в частности незакрытый block comment не диагностируется.
-- Актуального подтверждённого результата `oscc --test` нет. В test sources
-  есть 367 вызовов `check(...)`, но это количество проверок, а не результат
-  прогона. Старое `367 passed` без даты и коммита фактом не считается.
+- `oscc --test --no-bench` на Linux с reference VM: 367 passed, 0 failed.
+  Windows/MASM test и соответствие двух backend ещё не проверены.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
-### Linux compiler-only build, 2026-12-02
+### Linux compiler + reference VM, 2026-12-02
 
-CMake собрал `oscc` без VM и запустил две CTest-группы: 10 CLI regression
-cases и test контракта препроцессора. Команды и ограничения — в `BUILD.md`.
-Это не запуск существующего compile → VM → result harness; полный `--test`
-на Linux всё ещё требует portable `execute_internal`. Текущая VM и backend
-пока не соответствуют целевым типам MSVC x64 / LLP64.
+CMake/CTest: 4 группы passed, включая существующий compile → VM → result
+harness (367 проверок) и отдельные frontend/reference VM tests. Повторно
+прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`. Reference VM
+предназначена для миграционных tests на текущем bytecode, а не для поддержки
+32-битных программ в целевой ОС. 64-битная модель ещё не реализована.
 
 ## 5. Что считать неизвестным
 
 - Проходит ли сейчас полная сборка `osfs.sln` после восстановления
   отсутствующих файлов.
-- Проходят ли все compiler/linker/VM tests.
+- Проходят ли эти тесты с Windows/MASM и совпадает ли поведение backend.
 - Работает ли загрузка ОС end-to-end на актуальном наборе бинарников.
 - Какой процент старой OS переживёт переход на новую архитектуру.
 

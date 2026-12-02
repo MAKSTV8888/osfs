@@ -2,10 +2,12 @@
 
 #include <cstdint>
 
-#ifdef RUNTIME_EXPORTS
+#if defined(_WIN32) && defined(RUNTIME_EXPORTS)
 #define RUNTIME_API __declspec(dllexport)
-#else
+#elif defined(_WIN32) && !defined(RUNTIME_STATIC)
 #define RUNTIME_API __declspec(dllimport)
+#else
+#define RUNTIME_API
 #endif
 
 namespace runtime {

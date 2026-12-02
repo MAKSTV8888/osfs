@@ -23,7 +23,7 @@ extern int run_long_tests();
 
 extern int run_speed_tests();
 
-int run_all_tests() {
+int run_all_tests(bool run_benchmarks) {
     run_basic_tests();
     run_comparisons_tests();
     run_loop_tests();
@@ -43,7 +43,9 @@ int run_all_tests() {
     run_function_pointer_tests();
     run_long_tests();
 
-    run_speed_tests();
+    if (run_benchmarks) {
+        run_speed_tests();
+    }
 
     // ---- Summary ----
     std::cout << "\n=========================\n";

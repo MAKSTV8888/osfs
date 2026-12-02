@@ -15,9 +15,7 @@
 
 #include <shared/app_format.h>
 
-#ifndef OSCC_NO_VM_TESTS
-extern int run_all_tests();
-#endif
+extern int run_all_tests(bool run_benchmarks);
 
 namespace {
 
@@ -81,12 +79,8 @@ namespace {
 
 int main(int argc, char* argv[]) {
     if (argc > 1 && std::string(argv[1]) == "--test") {
-#ifdef OSCC_NO_VM_TESTS
-        std::cerr << "error: VM tests are not available in this build\n";
-        return 1;
-#else
-        return run_all_tests();
-#endif
+        const bool run_benchmarks = argc <= 2 || std::string(argv[2]) != "--no-bench";
+        return run_all_tests(run_benchmarks);
     }
 
     if (argc > 2 && std::string(argv[1]) == "--check") {
@@ -367,7 +361,7 @@ int main(int argc, char* argv[]) {
         std::cout << "       oscc -c <input.cp> [-o output.cpo] [-v] [--sysroot path]\n";
         std::cout << "       oscc --link <input1.cpo> <input2.cpo> ... [-o output.app]\n";
         std::cout << "       oscc --check <input.cp>\n";
-        std::cout << "       oscc --test\n";
+        std::cout << "       oscc --test [--no-bench]\n";
         return 1;
     }
 

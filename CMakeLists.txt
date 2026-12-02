@@ -1,14 +1,17 @@
 cmake_minimum_required(VERSION 3.20)
 project(osfs_compiler LANGUAGES CXX)
 
-# This target builds the compiler without a VM. The production Visual Studio
-# solution and its MASM runtime are unchanged; VM tests need a reference backend.
+# Portable reference interpreter for the current bytecode, used for migration
+# tests only. The Windows production solution retains the MASM backend.
 file(GLOB_RECURSE OSCC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/oscc/src/*.cpp")
-list(FILTER OSCC_SOURCES EXCLUDE REGEX "/tests/")
 add_executable(oscc ${OSCC_SOURCES})
 target_compile_features(oscc PRIVATE cxx_std_20)
-target_compile_definitions(oscc PRIVATE OSCC_NO_VM_TESTS)
+add_library(runtime_reference STATIC src/runtime/src/vm.cpp src/runtime/src/execute_reference.cpp)
+target_compile_features(runtime_reference PRIVATE cxx_std_20)
+target_compile_definitions(runtime_reference PUBLIC RUNTIME_STATIC)
+target_include_directories(runtime_reference PUBLIC src/runtime/include src/shared/include)
+target_link_libraries(oscc PRIVATE runtime_reference)
 target_include_directories(oscc PRIVATE
     src/tools/oscc/include
     src/runtime/include
@@ -23,6 +26,14 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:oscc>"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sysroot")
     set_tests_properties(compiler_frontend_regressions PROPERTIES TIMEOUT 30)
+    add_test(NAME compiler_vm_suite COMMAND oscc --test --no-bench)
+    set_tests_properties(compiler_vm_suite PROPERTIES TIMEOUT 120)
+
+    add_executable(reference_vm_tests tests/reference_vm.cpp)
+    target_compile_features(reference_vm_tests PRIVATE cxx_std_20)
+    target_link_libraries(reference_vm_tests PRIVATE runtime_reference)
+    add_test(NAME reference_vm COMMAND reference_vm_tests)
+    set_tests_properties(reference_vm PROPERTIES TIMEOUT 10)
 
     add_executable(preprocessor_contract_tests
         tests/preprocessor_contract.cpp

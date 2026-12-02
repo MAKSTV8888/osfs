@@ -50,7 +50,7 @@ src/system/kernel/src/debug/trace.cpp
 в исключения `.gitignore`. Полная сборка solution после этого всё ещё
 требует отдельной Windows-проверки.
 
-## CMake: компилятор и frontend regression tests
+## CMake: compiler и reference VM tests
 
 Нужны CMake 3.20+, C++20 compiler и Python 3 (для CTest). Из корня:
 
@@ -65,14 +65,21 @@ ctest --test-dir build --output-on-failure
 для сборки и `-C Debug` для CTest соответственно. Этот Windows-путь пока
 не проверен в данной среде.
 
-Это **compiler-only** target: он собирает frontend, codegen и linker, но не
-собирает VM или существующий `oscc --test`. Такой `oscc --test` сообщает об
-отсутствии VM-тестов и возвращает ошибку; он не имитирует успешный прогон.
-Для полноценного Windows `--test` по-прежнему используется `osfs.sln` с MASM.
+CMake собирает `oscc` с переносимым C++ reference interpreter для текущего
+OSVM v2. Это временный инструмент миграции и тестирования, а не обещание
+поддерживать 32-битные приложения в будущей ОС. В Visual Studio solution
+по-прежнему используется MASM; `execute.asm` не менялся.
 
-Проверено на Linux с GCC 12.2 и CMake (2026-12-02): обе CTest-группы
-успешны: 10 CLI regression cases и отдельный C++ test контракта
-препроцессора. VM, Windows и выполнение образов не проверялись.
+Проверено 2026-12-02 на Linux, GCC 12.2: четыре CTest-группы прошли:
+существующий `oscc --test --no-bench` (**367 passed, 0 failed**), девять
+CLI regression cases, 18 проверок reference VM и тест контракта
+препроцессора. Эти же группы прошли под ASan/UBSan. Полная Windows-сборка,
+MASM и сравнительный прогон двух backend пока не проверялись.
+
+CTest пропускает speed benchmark; `oscc --test` без `--no-bench` сохраняет
+его. Встроенный harness создаёт и удаляет `__test_tmp` в рабочем каталоге —
+запускайте его в отдельном build/output-каталоге, а не там, где есть нужная
+папка с таким именем.
 
 ## Compiler CLI
 
@@ -83,7 +90,7 @@ oscc <input.cp> [-o output.app] [-v] [--sysroot path]
 oscc -c <input.cp> [-o output.cpo] [-v] [--sysroot path]
 oscc --link <a.cpo> <b.cpo> ... [-o output.app]
 oscc --check <input.cp>
-oscc --test
+oscc --test [--no-bench]
 ```
 
 Особенности:
@@ -103,25 +110,25 @@ oscc --test
 
 На Windows этот путь зависит от `runtime.dll` и MASM `execute.asm`.
 
-### Чего пока нет
+### Что ещё не сделано
 
-На 2026-12-02 нет поддерживаемой одной команды, которая на Linux собирает
-весь compiler + VM и запускает все тесты.
+- Reference VM сейчас следует старой 32-битной value/address model; новая
+  64-битная LLP64 модель, encoding и ABI ещё не реализованы.
+- MASM и reference backend не сравнивались на Windows по одинаковым тестам.
+  Reference намеренно ограничивает неверные memory/global accesses и
+  арифметическое переполнение деления, где MASM может аварийно завершиться;
+  это не утверждение о полном bit-for-bit совпадении для неверного bytecode.
+- Harness кодирует compile/VM errors целыми значениями, которые могут совпасть
+  с exit code программы. Нужно отделить статус от результата; в текущем
+  Linux-прогоне VM errors не напечатаны.
+- Нужны отдельные ABI/layout tests и перенос обоих backend на целевой контракт.
 
-Запланированный путь по D-0004:
-
-1. Добавить portable C++ reference implementation `execute_internal`.
-2. Расширить имеющийся compiler-only CMake target до runtime/tests.
-3. Запускать существующие tests на Linux без изменения их смысла.
-4. Сохранить MSVC/MASM build как speed backend.
-5. Добавить одинаковые прогоны для ASM и reference backend.
-
-Не заменять существующие tests на GoogleTest только ради моды; причина
-и критерии — в D-0005.
+Текущий тестовый baseline не заменяет Windows production build. GoogleTest
+ради миграции не вводится (D-0005).
 
 ## Smoke check, выполненный 2026-12-02
 
-Это временная проверка агента, не официальный build target:
+Это историческая временная проверка до появления CMake/reference VM:
 
 - `g++ 12.2`, `-std=c++20`;
 - собраны `src/tools/oscc/src`, кроме `tests/`;
@@ -129,8 +136,8 @@ oscc --test
 - небольшой `.cp` успешно собран в `.app`;
 - verbose codegen показал использование local opcodes.
 
-Не проверялись: MASM VM, `oscc --test`, linker end-to-end, OS boot,
-Windows DLL integration.
+В том smoke check не проверялись MASM VM, `oscc --test`, linker end-to-end,
+OS boot и Windows DLL integration. Более свежий результат — выше.
 
 ## Минимальный отчёт о проверке
 
