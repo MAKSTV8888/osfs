@@ -86,9 +86,9 @@ C++20 / MSVC v143, x64.
 
 ### Linux compiler + reference VM, 2026-12-02
 
-CMake/CTest: 7 групп passed, включая существующий compile → VM → result
+CMake/CTest: 8 групп passed, включая существующий compile → VM → result
 harness (377 проверок), изоляцию временных файлов, frontend, старую reference
-VM и отдельный VM64 core.
+VM, отдельный VM64 core и тестовый сериализованный формат TV64.
 Повторно прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`.
 Старая reference VM предназначена только для миграционных tests на текущем
 bytecode. Есть экспериментальный отдельный 64-битный core с прямыми тестами,

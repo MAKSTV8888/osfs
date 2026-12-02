@@ -5,9 +5,10 @@ Last updated: 2026-12-02
 
 Это прототип для прямых тестов 64-битных значений, памяти и вызовов, а не
 спецификация bytecode, ABI или готовая VM для C+ программ. Исходники:
-`src/runtime/include/runtime/vm64.h`, `src/runtime/src/vm64.cpp` и
-`tests/vm64.cpp`; CMake targets `runtime64_reference`, `vm64_tests`.
-Он не подключён к compiler/codegen, linker, image format, syscalls,
+`src/runtime/include/runtime/vm64.h`, `src/runtime/src/vm64.cpp`,
+`vm64_image.h`/`.cpp` и tests `vm64.cpp`, `vm64_image.cpp`; CMake targets
+`runtime64_reference`, `vm64_tests`, `vm64_image_tests`.
+Он не подключён к compiler/codegen, linker, production image format, syscalls,
 Windows solution или `execute.asm`. Существующие C+ тесты по-прежнему
 исполняются старым OSVM v2: это только миграционный тест, не обещание
 поддержки 32-битных программ в целевой ОС.
@@ -42,12 +43,38 @@ Windows solution или `execute.asm`. Существующие C+ тесты п
   утверждение о поведении MSVC при undefined behavior). Для сборки требуются
   IEEE-754 host float и double; округление, NaN и floating-point environment
   между платформами ещё не установлены сравнительными тестами.
-- Формат инструкций — массив C++ структур с индексами, не сериализация.
+- Основное API использует массив C++ структур с индексами. Отдельный тестовый
+  сериализатор описан ниже; это не production image и не окончательная ABI.
   Поддерживается только подмножество операций; нет, например, полной системы
   conversions, bitwise/shift, syscall и aggregate ABI.
 - `Limits` ограничивает шаги, кадры и значения. Это тестовый интерпретатор,
   не security boundary и не завершённый verifier недоверенного bytecode.
   Ошибка не откатывает уже изменённую память.
+
+## Тестовый сериализованный формат TV64
+
+Для проверки полного пути encode → decode → execute сделан отдельный формат
+`TV64` версии 1, не используемый компилятором и не обещающий совместимости
+будущих программ. Он намеренно отличается от `.app` и OSVM v2. Он пригоден
+для эксперимента с настоящими байтами, но ещё не решает загрузку глобальных
+данных, relocation, import/export, syscall, entry ABI или production security.
+Нельзя считать его согласованным форматом целевой ОС.
+
+Числа хранятся little-endian. Заголовок — 32 байта: magic `TV64`, версия u32,
+число функций u32, число констант u32, entry index u32, нулевой reserved u32,
+суммарное число инструкций u64. Затем идут 64-битные константы; для каждой
+функции — frame size u64, parameter count u32, instruction count u32 и её
+инструкции по 8 байт: wire opcode u8, три нулевых байта, operand i32.
+Таблица wire IDs зафиксирована отдельно от C++ enum; изменение таблицы
+требует новой версии даже в эксперименте.
+
+Decoder до выделения памяти проверяет размер и лимиты, далее — структуру,
+reserved поля, indices функций/констант/jumps, frame и неиспользуемые operand;
+невалидный результат не заменяет output. Проверка структурная, не контроль
+типов стека или всех путей исполнения и не sandbox. Execution limits задаются
+отдельно, состояние гостевой памяти при runtime error не откатывается.
+Есть golden bytes, round trip, все варианты усечения и 5000 мутаций; тесты
+не доказывают отсутствия ошибок и не делают формат production-ready.
 
 ## Проверки и следующий этап
 
@@ -60,7 +87,7 @@ CTest `vm64_core` запускает handcrafted программы, рекур�
 На Linux 2026-12-02 большой mapping выполнен; в ограниченных окружениях,
 включая sanitizer, его результат следует проверять отдельно.
 
-До завершения Phase 0 нужно спроектировать и зафиксировать сериализованный
+До завершения Phase 0 нужно спроектировать и зафиксировать production
 64-битный image/encoding, полные операции и ABI, интегрировать compiler,
 linker и runtime, перенести MASM, добавить единые тесты одних image для обоих
 backend, негативные/ABI/layout tests, а также проверку на Windows. Нельзя

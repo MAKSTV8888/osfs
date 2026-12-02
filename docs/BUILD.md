@@ -80,11 +80,12 @@ OSVM v2. Это временный инструмент миграции и те
 поддерживать 32-битные приложения в будущей ОС. В Visual Studio solution
 по-прежнему используется MASM; `execute.asm` не менялся.
 
-Проверено 2026-12-02 на Linux, GCC 12.2, Debug и Release: семь CTest-групп;
+Проверено 2026-12-02 на Linux, GCC 12.2, Debug и Release: восемь CTest-групп;
 `oscc --test --no-bench` — **377 passed, 0 failed**, 14 CLI regressions,
 18 проверок старой reference VM, контракт препроцессора, проверки LLP64/memory
 helpers и отдельный экспериментальный VM64 core (**97 проверок**, включая
-8192 арифметических property checks и 16384 conversion round trips). Семь групп также прошли ASan/UBSan.
+8192 арифметических property checks и 16384 conversion round trips),
+а также 29 проверок тестового формата TV64, включая 5000 мутаций. Восемь групп также прошли ASan/UBSan.
 На Linux реально выделен sparse mapping и проверен доступ выше 4 ГиБ;
 тест явно печатает SKIP, если в данном окружении mapping недоступен.
 Подробности VM64 — `VM64_EXPERIMENT.md`. Новые изменения не проверены на

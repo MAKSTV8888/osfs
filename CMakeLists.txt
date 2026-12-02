@@ -18,7 +18,7 @@ target_include_directories(oscc PRIVATE
     src/shared/include)
 
 # Experimental target VM; no compiler or production MASM integration yet.
-add_library(runtime64_reference STATIC src/runtime/src/vm64.cpp)
+add_library(runtime64_reference STATIC src/runtime/src/vm64.cpp src/runtime/src/vm64_image.cpp)
 target_compile_features(runtime64_reference PRIVATE cxx_std_20)
 target_include_directories(runtime64_reference PUBLIC src/runtime/include)
 
@@ -50,6 +50,12 @@ if(BUILD_TESTING)
     target_link_libraries(vm64_tests PRIVATE runtime64_reference)
     add_test(NAME vm64_core COMMAND vm64_tests)
     set_tests_properties(vm64_core PROPERTIES TIMEOUT 30)
+
+    add_executable(vm64_image_tests tests/vm64_image.cpp)
+    target_compile_features(vm64_image_tests PRIVATE cxx_std_20)
+    target_link_libraries(vm64_image_tests PRIVATE runtime64_reference)
+    add_test(NAME vm64_test_image COMMAND vm64_image_tests)
+    set_tests_properties(vm64_test_image PROPERTIES TIMEOUT 30)
 
     add_executable(reference_vm_tests tests/reference_vm.cpp)
     target_compile_features(reference_vm_tests PRIVATE cxx_std_20)
