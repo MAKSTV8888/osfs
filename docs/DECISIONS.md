@@ -157,9 +157,82 @@ compile/run tests, а не только успешного parser probe.
 
 ---
 
+## D-0009 — 2026-12-02 — Только 64-битная LP64, без 32-bit compatibility
+
+Status: ACCEPTED
+
+**Контекст.** Текущая VM, value stack, указатели и object/image structures
+преимущественно 32-битные. Владелец не хочет повторять Windows-подход
+с поддержкой 32-битного legacy.
+
+**Решение.**
+
+- Целевая data model — LP64: `int` 32 бита; `long`, `long long`, указатели,
+  `size_t`, `intptr_t` — 64 бита; `double` — 64 бита.
+- Никакого ILP32 mode, 32-bit syscall ABI или compatibility layer.
+- VM value stack, globals, адреса, object sizes, calling convention,
+  syscall ABI и форматы должны быть перепроектированы под LP64.
+- Reference VM пишется сразу под 64-битную модель; MASM backend приводится
+  к тому же контракту.
+- Совместимость со старыми 32-bit `.app`/`.cpo`/images не требуется.
+
+**Последствия.** Текущую 32-битную VM нельзя считать целевой основой.
+Это крупное архитектурное изменение Phase 0, а не поздняя добавка
+`long long`.
+
+---
+
+## D-0010 — 2026-12-02 — `defer` входит в язык C+
+
+Status: ACCEPTED
+
+**Контекст.** `defer` отсутствует в C, но полезен для явного освобождения
+ресурсов и не требует C++ RAII/exceptions.
+
+**Решение.**
+
+- Добавить `defer statement;` как собственное расширение C+.
+- Привязка к ближайшему lexical scope, выполнение LIFO при выходе из scope.
+- Работает при normal fallthrough, `return`, `break`, `continue`, если они
+  покидают scope.
+- `return expression` вычисляется до выполнения defer'ов.
+- Выражения deferred statement вычисляются в момент выхода из scope.
+- В loop body defer выполняется на каждой итерации.
+- `errdefer`, exceptions и VM-trap unwinding в базовую версию не входят.
+
+**Последствия.** Нужны parser/AST/codegen/tests. Поведение при `goto`,
+выходящем из scope, фиксируется до реализации `goto`.
+
+---
+
+## D-0011 — 2026-12-02 — Один канонический symbol mangling
+
+Status: ACCEPTED AS REQUIREMENT; GRAMMAR OPEN
+
+**Контекст.** В текущем `.cpo` используются plain symbol names. Владелец не
+хочет получить два параллельных мира C mangling и C++ mangling, как это
+сложилось в Windows/C++ toolchain.
+
+**Решение.**
+
+- У C+ будет одна версионируемая symbol/mangling scheme для compiler,
+  linker, debugger и runtime.
+- Никакого отдельного C-mode mangling рядом с C++-mode mangling.
+- Схема должна исключать коллизии между translation units/internal symbols,
+  быть детерминированной и пригодной для diagnostics.
+- Точная grammar, участие type signature и правила export/import
+  утверждаются отдельным решением до object/app format vNext.
+
+**Последствия.** Текущие plain names не считаются стабильным ABI.
+
+---
+
 ## Открытые решения
 
 - Host/guest call ABI.
+- 64-bit instruction encoding и LP64 calling convention.
+- Точная grammar единого symbol mangling.
+- Поведение `defer` при `goto` наружу из scope.
 - Новый `.app` format и boot image format.
 - Boot chain и memory map.
 - Disk/partition format.

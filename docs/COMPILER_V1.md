@@ -12,14 +12,21 @@ Runtime-прогоны на VM в этой сессии не выполняли�
 до практической замены C для написания stdlib и ОС**.
 
 v1 не означает C++: классы, наследование, шаблоны, перегрузки, references,
-exceptions, RAII и `defer` в цель не входят.
+exceptions и RAII в цель не входят. При этом `defer` — принятое собственное
+расширение C+ и в v1 входит.
 
 Предлагаемая формулировка target:
 
-> Практическая совместимость с freestanding C11 на 32-битной VM:
-> pointer/long — 32 бита, `long long` — 64 бита, `double` — 64 бита.
-> Расширения C+ (`bool`, `nullptr`, `enum class`) могут оставаться,
+> Практическая совместимость с freestanding C11 в **64-битной LP64-модели**:
+> `int` — 32 бита, `long` / `long long` / указатели / `size_t` — 64 бита,
+> `double` — 64 бита. 32-битного режима и 32-bit compatibility layer нет.
+> Расширения C+ (`bool`, `nullptr`, `enum class`, `defer`) могут оставаться,
 > но обычный C-style код не должен требовать их использования.
+
+`int` остаётся 32-битным, потому что это нормальная модель LP64, принятая
+в 64-битных Unix-like системах. «64-битный язык» здесь означает 64-битные
+указатели, адреса, размеры объектов и соответствующую VM/OS, а не раздувание
+каждого `int` до 64 бит.
 
 Точный набор optional C11 features фиксируется отдельно. Atomics, threads,
 complex и wide-char library не должны незаметно блокировать v1, если они не
@@ -153,10 +160,10 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 | Возможность | Состояние |
 |---|---|
-| `char`, `short`, `int`, `long`, `float`, `bool` | есть, 32-bit VM model |
+| `char`, `short`, `int`, `long`, `float`, `bool` | есть в текущей 32-bit VM; target — LP64 |
 | `unsigned` / `signed` | частично; порядок specifier ограничен |
 | `double`, `long double` | нет |
-| `long long` и 64-bit integer ops | нет |
+| 64-bit `long`, `long long`, pointers, `size_t`, `intptr_t` | нет; target обязателен |
 | `_Bool` spelling | нет, есть только `bool` extension |
 | `void *` implicit conversions | нет |
 | Pointer ↔ integer casts | не подтверждены как C-compatible |
@@ -222,18 +229,70 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 ### 4.8. VM и executable limits
 
-- Stack slots и большинство операций 32-битные.
-- Для `long long` нужен pair/memory representation и операции над ним.
-- Для `double` нужны 64-битные load/store, arithmetic/compare/conversions.
-- Нет bitwise/shift opcodes.
+Текущая VM — **32-битная**, а целевая модель — только 64-bit LP64. Это не
+локальная фича `long long`, а обязательная переработка основы:
+
+- value stack, globals и pointer-sized values должны стать 64-битными;
+- `long`, `size_t`, `intptr_t`, `uintptr_t`, адреса и object sizes — 64 бита;
+- `int` остаётся 32-битным, `long long` — 64-битным;
+- stack slots, frame layout, calling convention, syscall ABI и structure layout
+  должны быть спроектированы под LP64;
+- текущая инструкция `opcode:u8 + operand:i32` не вмещает 64-битный immediate:
+  нужен новый encoding, constant pool или отдельная схема materialization;
+- image/object/app offsets и size fields нужно проверить на 64-битную
+  пригодность, а не оставлять случайно 32-битными;
+- 32-битный режим, запуск старых 32-bit images и compatibility layer
+  не требуются;
+- для `double` нужны 64-битные load/store, arithmetic/compare/conversions;
+- нет bitwise/shift opcodes;
 - `MAX_GLOBALS = 256`, `MAX_FRAMES = 1024`, `MAX_STACK = 65536` — нужно
-  решить, достаточно ли этого для целевой ОС, и как сообщать о превышении.
-- Новый `.app` format всё равно планируется; нельзя случайно закрепить
-  текущий ad-hoc ABI как окончательный.
-- Нужна reference C++ VM implementation, иначе compiler v1 нельзя нормально
+  решить, достаточно ли этого для целевой ОС, и как сообщать о превышении;
+- нужен reference C++ VM backend, иначе compiler v1 нельзя нормально
   проверять в Linux/agent workflow.
 
-### 4.9. Stdlib и toolchain
+Правильнее писать reference VM сразу под целевую 64-битную модель, а затем
+привести MASM backend к тому же контракту, а не закреплять ILP32 ещё раз.
+
+### 4.9. `defer` — собственное расширение C+
+
+`defer` входит в v1 как небольшое, но полезное расширение языка, а не как
+C++ feature.
+
+Базовая семантика:
+
+- `defer statement;` привязан к ближайшему lexical scope;
+- выполняется при выходе из scope: normal fallthrough, `return`, `break`,
+  `continue`, если они покидают этот scope;
+- несколько `defer` выполняются в обратном порядке — LIFO;
+- `return expression` сначала вычисляет expression, затем выполняет defer'ы,
+  затем возвращает значение;
+- выражения внутри deferred statement вычисляются в момент выхода из scope;
+- в loop body defer срабатывает на каждой итерации;
+- `errdefer`, exceptions и unwinding после VM trap в базовую версию не входят.
+
+Нужны parser/AST/codegen/tests и чёткие diagnostics для недопустимых мест.
+Взаимодействие с будущим `goto` фиксируется отдельно до реализации.
+
+### 4.10. Один symbol mangling / ABI
+
+В текущем `.cpo` символы хранятся как обычные имена; отдельной продуманной
+mangling-схемы нет. Для v1 нужен **один канонический C+ symbol format**,
+а не два мира «C mangling» и «C++ mangling».
+
+Требования:
+
+- одна схема для functions/globals/internal symbols во всех object files;
+- никакого параллельного C-vs-C++ режима;
+- детерминированность и версионируемый prefix;
+- отсутствие коллизий между translation units/static/internal symbols;
+- пригодность для linker diagnostics и будущего module/namespace design;
+- type/signature information — если она включается, правила должны быть
+  одинаковыми для compiler, linker и debugger;
+- точная grammar фиксируется до `.cpo`/`.app` vNext, а не после.
+
+До утверждения grammar текущие plain names нельзя считать стабильным ABI.
+
+### 4.11. Stdlib и toolchain
 
 Текущий sysroot полезен, но это не завершённая C standard library:
 
@@ -251,14 +310,19 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 ## 5. Предлагаемый порядок работ
 
-### Phase 0 — надёжный фундамент
+### Phase 0 — 64-битный фундамент и надёжные tests
 
 1. Восстановить checked-in Windows build.
-2. Добавить reference C++ VM backend и cross-platform CMake/CTest.
-3. Прогнать существующие tests и записать реальный baseline.
-4. Исправить propagation lexer/preprocessor errors.
-5. Исправить top-level `static` hang и добавить negative/recovery tests.
-6. Завести feature matrix: positive compile/run, negative diagnostics,
+2. Зафиксировать LP64 data model, 64-bit VM value/address model,
+   instruction encoding и базовый calling convention.
+3. Добавить reference C++ VM backend сразу под 64-битную модель и
+   cross-platform CMake/CTest.
+4. Привести MASM backend к тому же 64-bit контракту; не поддерживать
+   отдельный ILP32 execution mode.
+5. Прогнать существующие tests на новой модели и записать реальный baseline.
+6. Исправить propagation lexer/preprocessor errors.
+7. Исправить top-level `static` hang и добавить negative/recovery tests.
+8. Завести feature matrix: positive compile/run, negative diagnostics,
    linker tests, ABI layout tests.
 
 ### Phase 1 — базовый C syntax, необходимый каждый день
@@ -270,6 +334,7 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 5. Global/local arrays, initializer lists, multidimensional arrays.
 6. `void *`, pointer conversions, `size_t`/`intptr_t` support.
 7. `goto`/labels, `volatile`, `inline`, `restrict` parsing/semantics.
+8. `defer` с LIFO/scope semantics и tests на все способы выхода из scope.
 
 ### Phase 2 — preprocessor для реальных библиотек
 
@@ -293,7 +358,8 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 1. Integer promotions и usual arithmetic conversions.
 2. Signed/unsigned-aware type identity и diagnostics.
-3. `long long`, 64-bit arithmetic/codegen.
+3. Завершить LP64 arithmetic/codegen для `long`, `long long`, pointers,
+   `size_t`, `intptr_t` поверх 64-битной VM из Phase 0.
 4. `double`, `long double` policy, conversions и math support.
 5. `_Alignof`, `_Static_assert`, `_Noreturn`, при необходимости `_Generic`.
 6. `const`/`volatile` correctness.
@@ -303,10 +369,11 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 1. Собрать stdlib как отдельную библиотеку, а не только header-only набор.
 2. Довести freestanding headers и C-compatible names.
 3. Добавить compiler intrinsics/builtins и документированный syscall ABI.
-4. Добавить archive/library linking для больших проектов.
-5. Написать на C+ нетривиальную stdlib/OS userland часть и использовать её
+4. Утвердить единый C+ symbol mangling до фиксации object/app format vNext.
+5. Добавить archive/library linking для больших проектов.
+6. Написать на C+ нетривиальную stdlib/OS userland часть и использовать её
    как integration test.
-6. Обновить LSP diagnostics под новый syntax.
+7. Обновить LSP diagnostics под новый syntax.
 
 ## 6. Definition of Done для compiler v1
 
@@ -335,6 +402,6 @@ v1 можно считать достигнутым, когда:
 ## 8. Ближайший практический шаг
 
 После восстановления build baseline — **Phase 0 + первый вертикальный срез
-Phase 1**: reference VM/test runner, затем bitwise/shift operators со всеми
-слоями и tests. Это даст быстрый видимый результат и проверит весь pipeline,
-а не только parser.
+Phase 1**: зафиксировать 64-bit VM/LP64 contract, поднять reference VM/test
+runner, затем добавить bitwise/shift operators со всеми слоями и tests.
+Это проверит весь pipeline, а не только parser.
