@@ -1,0 +1,242 @@
+#include "test_helpers.h"
+
+using namespace test;
+
+int run_function_pointer_tests() {
+    std::cout << "\n=== Function Pointer Tests ===\n\n";
+
+    cleanup_test_dir();
+    write_test_file("dummy", "");
+
+    // ---- Function Pointer ----
+    std::cout << "\n-- Function Pointer --\n";
+
+    check("global function pointer initializer and call",
+        compile_and_run(R"(
+            int helper() {
+                return 7;
+            }
+
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int (*fn)(int) = add_one;
+
+            int main() {
+                return fn(41);
+            }
+        )") == 42);
+
+    check("global function pointer assignment and call",
+        compile_and_run(R"(
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int (*fn)(int);
+
+            int main() {
+                fn = add_one;
+                return fn(41);
+            }
+        )") == 42);
+
+    check("local function pointer initializer and call",
+        compile_and_run(R"(
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int main() {
+                int (*fn)(int) = add_one;
+                return fn(41);
+            }
+        )") == 42);
+
+    check("local function pointer assignment and call",
+        compile_and_run(R"(
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int main() {
+                int (*fn)(int);
+                fn = add_one;
+                return fn(41);
+            }
+        )") == 42);
+
+    check("function pointer reassignment",
+        compile_and_run(R"(
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int add_two(int x) {
+                return x + 2;
+            }
+
+            int main() {
+                int (*fn)(int) = add_one;
+                fn = add_two;
+                return fn(40);
+            }
+        )") == 42);
+
+    check("function pointer with multiple arguments",
+        compile_and_run(R"(
+            int add(int a, int b) {
+                return a + b;
+            }
+
+            int main() {
+                int (*fn)(int, int) = add;
+                return fn(20, 22);
+            }
+        )") == 42);
+
+    check("void function pointer call",
+        compile_and_run(R"(
+            int value = 0;
+
+            void set_value(int x) {
+                value = x;
+            }
+
+            int main() {
+                void (*fn)(int) = set_value;
+                fn(42);
+                return value;
+            }
+        )") == 42);
+
+    check("function pointer initialized with nullptr then reassigned",
+        compile_and_run(R"(
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int main() {
+                int (*fn)(int) = nullptr;
+                fn = add_one;
+                return fn(41);
+            }
+        )") == 42);
+
+    check("typedef function pointer local init and call",
+        compile_and_run(R"(
+            typedef int (*UnaryFn)(int);
+
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            int main() {
+                UnaryFn fn = add_one;
+                return fn(41);
+            }
+        )") == 42);
+
+    check("typedef function pointer global init and call",
+        compile_and_run(R"(
+            typedef int (*UnaryFn)(int);
+
+            int add_one(int x) {
+                return x + 1;
+            }
+
+            UnaryFn fn = add_one;
+
+            int main() {
+                return fn(41);
+            }
+        )") == 42);
+
+    // ---- Function Pointer Errors ----
+    std::cout << "\n-- Function Pointer Errors --\n";
+
+    check("incompatible signature init rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                int add(int a, int b) {
+                    return a + b;
+                }
+
+                int main() {
+                    int (*fn)(int) = add;
+                    return 0;
+                }
+            )");
+            return code == -9998;
+        }());
+
+    check("incompatible signature assignment rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                int add(int a, int b) {
+                    return a + b;
+                }
+
+                int main() {
+                    int (*fn)(int);
+                    fn = add;
+                    return 0;
+                }
+            )");
+            return code == -9998;
+        }());
+
+    check("incompatible return type rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                float get_value() {
+                    return 1.0;
+                }
+
+                int main() {
+                    int (*fn)() = get_value;
+                    return 0;
+                }
+            )");
+            return code == -9998;
+        }());
+
+    check("wrong argument count rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                int add_one(int x) {
+                    return x + 1;
+                }
+
+                int main() {
+                    int (*fn)(int) = add_one;
+                    return fn(1, 2);
+                }
+            )");
+            return code == -9998;
+        }());
+
+    check("wrong argument type rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                struct Vec2 { int x; int y; };
+
+                int process(int x) {
+                    return x;
+                }
+
+                int main() {
+                    int (*fn)(int) = process;
+                    Vec2 v;
+                    v.x = 1;
+                    return fn(v);
+                }
+            )");
+            return code == -9998;
+        }());
+
+    cleanup_test_dir();
+
+    return 0;
+}

@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\codegen\writers\app_writer.cpp" />
+    <ClCompile Include="src\codegen\bytecode_generator.cpp" />
+    <ClCompile Include="src\codegen\codegen_expressions.cpp" />
+    <ClCompile Include="src\codegen\codegen_helpers.cpp" />
+    <ClCompile Include="src\codegen\codegen_statements.cpp" />
+    <ClCompile Include="src\codegen\codegen_symbols.cpp" />
+    <ClCompile Include="src\codegen\writers\image_writer.cpp" />
+    <ClCompile Include="src\codegen\writers\object_writer.cpp" />
+    <ClCompile Include="src\frontend\ast_printer.cpp" />
+    <ClCompile Include="src\frontend\lexer.cpp" />
+    <ClCompile Include="src\frontend\parser.cpp" />
+    <ClCompile Include="src\frontend\parser_declaration.cpp" />
+    <ClCompile Include="src\frontend\parser_expression.cpp" />
+    <ClCompile Include="src\frontend\parser_statement.cpp" />
+    <ClCompile Include="src\frontend\preprocessor.cpp" />
+    <ClCompile Include="src\linker\linker.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\semantic\analyzer.cpp" />
+    <ClCompile Include="src\semantic\expressions.cpp" />
+    <ClCompile Include="src\semantic\statements.cpp" />
+    <ClCompile Include="src\semantic\symbols.cpp" />
+    <ClCompile Include="src\semantic\types.cpp" />
+    <ClCompile Include="src\tests\all_tests.cpp" />
+    <ClCompile Include="src\tests\array_tests.cpp" />
+    <ClCompile Include="src\tests\comparison_tests.cpp" />
+    <ClCompile Include="src\tests\control_tests.cpp" />
+    <ClCompile Include="src\tests\enum_tests.cpp" />
+    <ClCompile Include="src\tests\extern_tests.cpp" />
+    <ClCompile Include="src\tests\function_pointer_tests.cpp" />
+    <ClCompile Include="src\tests\function_tests.cpp" />
+    <ClCompile Include="src\tests\global_tests.cpp" />
+    <ClCompile Include="src\tests\linker_tests.cpp" />
+    <ClCompile Include="src\tests\basic_tests.cpp" />
+    <ClCompile Include="src\tests\long_tests.cpp" />
+    <ClCompile Include="src\tests\loop_tests.cpp" />
+    <ClCompile Include="src\tests\parser_tests.cpp" />
+    <ClCompile Include="src\tests\pointer_tests.cpp" />
+    <ClCompile Include="src\tests\preprocessor_tests.cpp" />
+    <ClCompile Include="src\tests\speed_tests.cpp" />
+    <ClCompile Include="src\tests\string_tests.cpp" />
+    <ClCompile Include="src\tests\struct_tests.cpp" />
+    <ClCompile Include="src\tests\type_tests.cpp" />
+    <ClCompile Include="src\vm\bytecode_module.cpp" />
+    <ClCompile Include="src\vm\instruction.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\oscc\codegen\app_writer.h" />
+    <ClInclude Include="include\oscc\codegen\bytecode_generator.h" />
+    <ClInclude Include="include\oscc\codegen\image_writer.h" />
+    <ClInclude Include="include\oscc\codegen\object_format.h" />
+    <ClInclude Include="include\oscc\codegen\object_writer.h" />
+    <ClInclude Include="include\oscc\frontend\ast_printer.h" />
+    <ClInclude Include="include\oscc\frontend\error.h" />
+    <ClInclude Include="include\oscc\frontend\preprocessor.h" />
+    <ClInclude Include="include\oscc\frontend\token.h" />
+    <ClInclude Include="include\oscc\frontend\lexer.h" />
+    <ClInclude Include="include\oscc\frontend\parser.h" />
+    <ClInclude Include="include\oscc\frontend\ast.h" />
+    <ClInclude Include="include\oscc\linker\linker.h" />
+    <ClInclude Include="include\oscc\semantic\semantic_analyzer.h" />
+    <ClInclude Include="include\oscc\vm\bytecode_module.h" />
+    <ClInclude Include="include\oscc\vm\instruction.h" />
+    <ClInclude Include="src\tests\test_helpers.h" />
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{2366EDE1-0B85-476F-9686-717EE609692D}</ProjectGuid>
+    <RootNamespace>oscc</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Label="Shared" />
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <OutDir>$(SolutionDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)bin\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
+    <TargetName>oscc</TargetName>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <OutDir>$(SolutionDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(SolutionDir)bin\intermediate\$(ProjectName)\$(Configuration)\</IntDir>
+    <TargetName>oscc</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(ProjectDir)include;$(SolutionDir)src\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>$(SolutionDir)bin\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>runtime.lib;$(CoreLibraryDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(SolutionDir)src\tools\vscode-cplus\server\" mkdir "$(SolutionDir)src\tools\vscode-cplus\server\"
+xcopy /Y /D "$(TargetPath)" "$(SolutionDir)src\tools\vscode-cplus\server\"
+xcopy /E /Y /I "$(SolutionDir)src\sysroot" "$(OutDir)sysroot"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <Optimization>MaxSpeed</Optimization>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(ProjectDir)include;$(SolutionDir)src\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Console</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <OptimizeReferences>true</OptimizeReferences>
+      <AdditionalLibraryDirectories>$(SolutionDir)bin\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>runtime.lib;$(CoreLibraryDependencies);%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+    <PostBuildEvent>
+      <Command>if not exist "$(SolutionDir)src\tools\vscode-cplus\server\" mkdir "$(SolutionDir)src\tools\vscode-cplus\server\"
+xcopy /Y /D "$(TargetPath)" "$(SolutionDir)src\tools\vscode-cplus\server\"
+xcopy /E /Y /I "$(SolutionDir)src\sysroot" "$(OutDir)sysroot"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets" />
+</Project>

@@ -1,0 +1,291 @@
+#include <oscc/codegen/bytecode_generator.h>
+
+#include <cstring>
+
+namespace oscc::codegen {
+
+    void BytecodeGenerator::emit(shared::vm::Opcode opcode) {
+        if (_current_function == nullptr) {
+            return;
+        }
+
+        _current_function->instructions.push_back(oscc::vm::make_instruction(opcode));
+    }
+
+    void BytecodeGenerator::emit(shared::vm::Opcode opcode, int32_t operand) {
+        if (_current_function == nullptr) {
+            return;
+        }
+
+        _current_function->instructions.push_back(oscc::vm::make_instruction(opcode, operand));
+    }
+
+    size_t BytecodeGenerator::emit_jump(shared::vm::Opcode opcode) {
+        if (_current_function == nullptr) {
+            return 0;
+        }
+
+        const size_t index = _current_function->instructions.size();
+        _current_function->instructions.push_back(oscc::vm::make_instruction(opcode, -1));
+        return index;
+    }
+
+    void BytecodeGenerator::patch_jump(size_t instruction_index, int32_t target) {
+        if (_current_function == nullptr) {
+            return;
+        }
+
+        if (instruction_index >= _current_function->instructions.size()) {
+            return;
+        }
+
+        _current_function->instructions[instruction_index].operand = target;
+    }
+
+    int32_t BytecodeGenerator::current_offset() const {
+        if (_current_function == nullptr) {
+            return 0;
+        }
+
+        return static_cast<int32_t>(_current_function->instructions.size());
+    }
+
+    void BytecodeGenerator::emit_float_const(float value) {
+        int32_t bits = 0;
+        std::memcpy(&bits, &value, sizeof(float));
+        emit(shared::vm::Opcode::PUSH_CONST, bits);
+    }
+
+    // Scalar float/int conversions are emitted explicitly so the VM can keep
+    // using raw 32-bit stack slots for both integer values and float bit patterns.
+    void BytecodeGenerator::emit_implicit_conversion(
+        oscc::frontend::Type source_type,
+        oscc::frontend::Type target_type
+    ) {
+        if (source_type.pointer_depth > 0 || target_type.pointer_depth > 0) {
+            return;
+        }
+
+        if (source_type.kind == target_type.kind) {
+            return;
+        }
+
+        if (target_type.kind == oscc::frontend::TypeKind::BOOL) {
+            if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
+                emit_float_const(0.0f);
+                emit(shared::vm::Opcode::FCMP_NE);
+            }
+            else {
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+                emit(shared::vm::Opcode::CMP_NE);
+            }
+
+            return;
+        }
+
+        if (target_type.kind == oscc::frontend::TypeKind::FLOAT) {
+            emit(shared::vm::Opcode::I2F);
+            return;
+        }
+
+        if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
+            emit(shared::vm::Opcode::F2I);
+        }
+    }
+
+    uint32_t BytecodeGenerator::declare_local(const std::string& name, oscc::frontend::Type type) {
+        if (_scopes.empty()) {
+            push_scope();
+        }
+
+        auto& scope = _scopes.back();
+
+        auto found = scope.find(name);
+        if (found != scope.end()) {
+            return found->second.bp_offset;
+        }
+
+        const uint32_t size = get_type_size(type);
+        const uint32_t alignment = (size >= 4) ? 4u : 1u;
+        const uint32_t offset = (_local_memory_top + alignment - 1) & ~(alignment - 1);
+
+        _local_memory_top = offset + size;
+
+        LocalVar local_var{};
+        local_var.bp_offset = offset;
+        local_var.type = type;
+        local_var.is_array = false;
+        local_var.array_size = 0;
+
+        scope.emplace(name, std::move(local_var));
+
+        return offset;
+    }
+
+    bool BytecodeGenerator::lookup_local(const std::string& name, LocalVar& out_var) const {
+        for (auto it = _scopes.rbegin(); it != _scopes.rend(); ++it) {
+            auto found = it->find(name);
+            if (found != it->end()) {
+                out_var = found->second;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool BytecodeGenerator::lookup_function_index(const std::string& name, int32_t& out_index) const {
+        auto found = _function_indices.find(name);
+        if (found == _function_indices.end()) {
+            return false;
+        }
+
+        out_index = found->second;
+        return true;
+    }
+
+    uint32_t BytecodeGenerator::get_type_size(oscc::frontend::Type type) const {
+        if (type.pointer_depth > 0) {
+            return 4;
+        }
+
+        switch (type.kind) {
+        case oscc::frontend::TypeKind::CHAR:
+            return 1;
+
+        case oscc::frontend::TypeKind::BOOL:
+            return 1;
+
+        case oscc::frontend::TypeKind::SHORT:
+            return 2;
+
+        case oscc::frontend::TypeKind::LONG:
+            return 4;
+
+        case oscc::frontend::TypeKind::INT:
+            return 4;
+
+        case oscc::frontend::TypeKind::FLOAT:
+            return 4;
+
+        case oscc::frontend::TypeKind::FUNCTION_POINTER:
+            return 4;
+
+        case oscc::frontend::TypeKind::STRUCT: {
+            StructLayout layout{};
+            if (lookup_struct(type.struct_name, layout)) {
+                return layout.total_size;
+            }
+            return 0;
+        }
+
+        case oscc::frontend::TypeKind::ENUM:
+            return 4;
+
+        case oscc::frontend::TypeKind::UNION: {
+            StructLayout layout{};
+            if (lookup_struct(type.struct_name, layout) ||
+                _union_layouts.count(type.struct_name) > 0) {
+                if (_union_layouts.count(type.struct_name) > 0) {
+                    return _union_layouts.at(type.struct_name).total_size;
+                }
+            }
+            return 0;
+        }
+
+        default:
+            return 4;
+        }
+    }
+
+    shared::vm::Opcode BytecodeGenerator::get_load_opcode(oscc::frontend::Type type) const {
+        if (type.pointer_depth > 0) {
+            return shared::vm::Opcode::LOAD_32;
+        }
+
+        switch (type.kind) {
+        case oscc::frontend::TypeKind::CHAR:
+            return type.is_unsigned ? shared::vm::Opcode::LOAD_U8 : shared::vm::Opcode::LOAD_I8;
+
+        case oscc::frontend::TypeKind::BOOL:
+            return shared::vm::Opcode::LOAD_U8;
+
+        case oscc::frontend::TypeKind::SHORT:
+            return type.is_unsigned ? shared::vm::Opcode::LOAD_U16 : shared::vm::Opcode::LOAD_I16;
+
+        default:
+            return shared::vm::Opcode::LOAD_32;
+        }
+    }
+
+    shared::vm::Opcode BytecodeGenerator::get_store_opcode(oscc::frontend::Type type) const {
+        if (type.pointer_depth > 0) {
+            return shared::vm::Opcode::STORE_32;
+        }
+
+        switch (type.kind) {
+        case oscc::frontend::TypeKind::CHAR:
+        case oscc::frontend::TypeKind::BOOL:
+            return shared::vm::Opcode::STORE_8;
+
+        case oscc::frontend::TypeKind::SHORT:
+            return shared::vm::Opcode::STORE_16;
+
+        default:
+            return shared::vm::Opcode::STORE_32;
+        }
+    }
+
+    bool BytecodeGenerator::is_aggregate_type(oscc::frontend::Type type) const {
+        return type.pointer_depth == 0 &&
+            (type.kind == oscc::frontend::TypeKind::STRUCT ||
+                type.kind == oscc::frontend::TypeKind::UNION);
+    }
+
+    uint32_t BytecodeGenerator::get_index_element_size(const oscc::frontend::Expression& expression) const {
+        using namespace oscc::frontend;
+
+        if (expression.kind == ExprKind::IDENTIFIER) {
+            const auto& node = static_cast<const IdentifierExpr&>(expression);
+
+            LocalVar local_var{};
+            if (lookup_local(node.name, local_var)) {
+                if (local_var.is_array) {
+                    return get_type_size(local_var.type);
+                }
+
+                if (local_var.type.pointer_depth > 0) {
+                    Type pointee_type = local_var.type;
+                    --pointee_type.pointer_depth;
+                    return get_type_size(pointee_type);
+                }
+            }
+
+            auto global_found = _global_vars.find(node.name);
+            if (global_found != _global_vars.end()) {
+                if (global_found->second.is_array) {
+                    return get_type_size(global_found->second.type);
+                }
+
+                if (global_found->second.type.pointer_depth > 0) {
+                    Type pointee_type = global_found->second.type;
+                    --pointee_type.pointer_depth;
+                    return get_type_size(pointee_type);
+                }
+            }
+        }
+
+        return 4;
+    }
+
+    void BytecodeGenerator::push_scope() {
+        _scopes.emplace_back();
+    }
+
+    void BytecodeGenerator::pop_scope() {
+        if (!_scopes.empty()) {
+            _scopes.pop_back();
+        }
+    }
+
+} // namespace oscc::codegen

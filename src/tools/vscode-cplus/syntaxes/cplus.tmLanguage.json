@@ -1,0 +1,127 @@
+{
+    "name": "C+",
+    "scopeName": "source.cplus",
+    "patterns": [
+        { "include": "#comments" },
+        { "include": "#preprocessor" },
+        { "include": "#strings" },
+        { "include": "#characters" },
+        { "include": "#numbers" },
+        { "include": "#keywords" },
+        { "include": "#constants" },
+        { "include": "#operators" }
+    ],
+    "repository": {
+        "comments": {
+            "patterns": [
+                {
+                    "name": "comment.line.double-slash.cplus",
+                    "match": "//.*$"
+                },
+                {
+                    "name": "comment.block.cplus",
+                    "begin": "/\\*",
+                    "end": "\\*/"
+                }
+            ]
+        },
+        "preprocessor": {
+            "patterns": [
+                {
+                    "name": "meta.preprocessor.cplus",
+                    "match": "^\\s*#\\s*(include|pragma|define)\\b.*$"
+                }
+            ]
+        },
+        "strings": {
+            "patterns": [
+                {
+                    "name": "string.quoted.double.cplus",
+                    "begin": "\"",
+                    "end": "\"",
+                    "patterns": [
+                        {
+                            "name": "constant.character.escape.cplus",
+                            "match": "\\\\."
+                        }
+                    ]
+                }
+            ]
+        },
+        "characters": {
+            "patterns": [
+                {
+                    "name": "string.quoted.single.cplus",
+                    "begin": "'",
+                    "end": "'",
+                    "patterns": [
+                        {
+                            "name": "constant.character.escape.cplus",
+                            "match": "\\\\."
+                        }
+                    ]
+                }
+            ]
+        },
+        "numbers": {
+            "patterns": [
+                {
+                    "name": "constant.numeric.float.cplus",
+                    "match": "\\b[0-9]+\\.[0-9]*\\b|\\b\\.[0-9]+\\b"
+                },
+                {
+                    "name": "constant.numeric.integer.cplus",
+                    "match": "\\b[0-9]+\\b"
+                }
+            ]
+        },
+        "keywords": {
+            "patterns": [
+                {
+                    "name": "keyword.control.cplus",
+                    "match": "\\b(if|else|while|do|for|break|continue|return|switch|case|default)\\b"
+                },
+                {
+                    "name": "storage.type.cplus",
+                    "match": "\\b(int|char|void|bool|float|short|struct|enum|union|class)\\b"
+                },
+                {
+                    "name": "storage.modifier.cplus",
+                    "match": "\\b(const|static|unsigned|signed|extern)\\b"
+                },
+                {
+                    "name": "keyword.other.cplus",
+                    "match": "\\b(sizeof|typedef)\\b"
+                }
+            ]
+        },
+        "constants": {
+            "patterns": [
+                {
+                    "name": "constant.language.cplus",
+                    "match": "\\b(true|false|nullptr)\\b"
+                },
+                {
+                    "name": "support.function.builtin.cplus",
+                    "match": "\\b__syscall\\b"
+                }
+            ]
+        },
+        "operators": {
+            "patterns": [
+                {
+                    "name": "keyword.operator.arrow.cplus",
+                    "match": "->"
+                },
+                {
+                    "name": "keyword.operator.scope.cplus",
+                    "match": "::"
+                },
+                {
+                    "name": "keyword.operator.cplus",
+                    "match": "(\\+\\+|--|\\+=|-=|\\*=|/=|%=|&&|\\|\\||==|!=|<=|>=|[+\\-*/%=<>!&|^~?:])"
+                }
+            ]
+        }
+    }
+}

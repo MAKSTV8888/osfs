@@ -1,0 +1,144 @@
+#include "test_helpers.h"
+
+using namespace test;
+
+int run_basic_tests() {
+    std::cout << "\n=== Basic Tests ===\n\n";
+
+    cleanup_test_dir();
+    write_test_file("dummy", "");
+
+    // ---- Return ----
+    std::cout << "-- Return --\n";
+
+    check("return 0",
+        compile_and_run("int main() { return 0; }") == 0);
+
+    check("return 42",
+        compile_and_run("int main() { return 42; }") == 42);
+
+    check("return negative",
+        compile_and_run("int main() { return -1; }") == -1);
+
+    // ---- Arithmetic ----
+    std::cout << "\n-- Arithmetic --\n";
+
+    check("add",
+        compile_and_run("int main() { return 2 + 3; }") == 5);
+
+    check("sub",
+        compile_and_run("int main() { return 10 - 3; }") == 7);
+
+    check("mul",
+        compile_and_run("int main() { return 4 * 5; }") == 20);
+
+    check("div",
+        compile_and_run("int main() { return 10 / 3; }") == 3);
+
+    check("mod",
+        compile_and_run("int main() { return 10 % 3; }") == 1);
+
+    check("complex expr",
+        compile_and_run("int main() { return 2 + 3 * 4; }") == 14);
+
+    check("parens",
+        compile_and_run("int main() { return (2 + 3) * 4; }") == 20);
+
+    // ---- Variables ----
+    std::cout << "\n-- Variables --\n";
+
+    check("var decl and return",
+        compile_and_run("int main() { int x = 10; return x; }") == 10);
+
+    check("var assign",
+        compile_and_run("int main() { int x = 5; x = 20; return x; }") == 20);
+
+    check("multiple vars",
+        compile_and_run("int main() { int a = 3; int b = 7; return a + b; }") == 10);
+
+    check("char var",
+        compile_and_run("int main() { char c = 'A'; return c; }") == 65);
+
+    // ---- If / Else ----
+    std::cout << "\n-- If / Else --\n";
+
+    check("if true",
+        compile_and_run("int main() { if (1) { return 10; } return 20; }") == 10);
+
+    check("if false",
+        compile_and_run("int main() { if (0) { return 10; } return 20; }") == 20);
+
+    check("if else true",
+        compile_and_run("int main() { if (1) { return 10; } else { return 20; } }") == 10);
+
+    check("if else false",
+        compile_and_run("int main() { if (0) { return 10; } else { return 20; } }") == 20);
+
+    check("if with comparison",
+        compile_and_run("int main() { int x = 5; if (x > 3) { return 1; } return 0; }") == 1);
+
+    // ---- Compound Assignment ----
+    std::cout << "\n-- Compound Assignment --\n";
+
+    check("plus assign",
+        compile_and_run(R"(
+        int main() {
+            int a = 10;
+            a += 5;
+            return a;
+        }
+    )") == 15);
+
+    check("minus assign",
+        compile_and_run(R"(
+        int main() {
+            int a = 10;
+            a -= 3;
+            return a;
+        }
+    )") == 7);
+
+    check("star assign",
+        compile_and_run(R"(
+        int main() {
+            int a = 4;
+            a *= 3;
+            return a;
+        }
+    )") == 12);
+
+    check("slash assign",
+        compile_and_run(R"(
+        int main() {
+            int a = 10;
+            a /= 2;
+            return a;
+        }
+    )") == 5);
+
+    check("percent assign",
+        compile_and_run(R"(
+        int main() {
+            int a = 10;
+            a %= 3;
+            return a;
+        }
+    )") == 1);
+
+    check("compound chain",
+        compile_and_run(R"(
+        int main() {
+            int a = 10;
+            a += 5;
+            a -= 3;
+            a *= 2;
+            a /= 4;
+            a %= 3;
+            return a;
+        }
+    )") == 0);
+
+    cleanup_test_dir();
+
+    return 0;
+}

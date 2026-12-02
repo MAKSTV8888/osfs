@@ -1,0 +1,20 @@
+#pragma once
+
+// Header-only mode: include in exactly ONE .cp translation unit per image.
+// Separate compilation: clients include <std/api.hp>, link src/stdlib.cp once.
+#include "stddef.hp"
+#include "stdint.hp"
+#include "limits.hp"
+#include "errors.hp"
+#include "config.hp"
+#include "types.hp"
+#include "errno.hp"
+#include "ctype.hp"
+#include "string.hp"
+#include "stdlib.hp"
+#include "stdio.hp"
+#include "math.hp"
+#include "algorithm.hp"
+#include "arena.hp"
+#include "vector.hp"
+#include "builder.hp"

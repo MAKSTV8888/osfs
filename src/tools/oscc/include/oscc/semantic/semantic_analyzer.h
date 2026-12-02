@@ -1,0 +1,180 @@
+#pragma once
+
+#include <oscc/frontend/ast.h>
+#include <oscc/frontend/error.h>
+
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace oscc::semantic {
+
+    // Performs semantic validation for the parsed program
+    class SemanticAnalyzer {
+    public:
+        // Analyzes the program and collects semantic errors
+        bool analyze(const oscc::frontend::Program& program, const std::string& file);
+
+        // Returns all collected semantic errors
+        const std::vector<oscc::frontend::CompileError>& get_errors() const;
+
+    private:
+        // ==================== SYMBOLS ====================
+
+        // Stores function signature information
+        struct FunctionSymbol {
+            oscc::frontend::Type return_type;
+            std::vector<oscc::frontend::Type> parameter_types;
+        };
+
+        // Stores variable type information
+        struct VariableSymbol {
+            oscc::frontend::Type type;
+            bool is_array;
+            uint32_t array_size;
+        };
+
+        // Stores struct layout information
+        struct StructSymbol {
+            std::string name;
+            std::vector<oscc::frontend::StructField> fields;
+            uint32_t total_size;
+        };
+
+        // Stores enum type information
+        struct EnumSymbol {
+            std::string name;
+            bool is_class;
+            std::unordered_map<std::string, int64_t> values;
+        };
+
+        // Stores union layout information
+        struct UnionSymbol {
+            std::string name;
+            std::vector<oscc::frontend::StructField> fields;
+            uint32_t total_size;
+        };
+
+        // ==================== COLLECTION ====================
+
+        // Registers all functions before full analysis
+        bool collect_functions(const oscc::frontend::Program& program);
+
+        // Registers all struct definitions
+        void collect_structs(const oscc::frontend::Program& program);
+
+        // Registers all enum definitions
+        void collect_enums(const oscc::frontend::Program& program);
+
+        // Registers all union definitions
+        void collect_unions(const oscc::frontend::Program& program);
+
+        // ==================== LOOKUP ====================
+
+        // Declares a variable in the current scope
+        bool declare_variable(
+            const std::string& name,
+            oscc::frontend::Type type,
+            bool is_array = false,
+            uint32_t array_size = 0
+        );
+
+        // Looks up a variable symbol with full info
+        bool lookup_variable_symbol(const std::string& name, VariableSymbol& out_symbol) const;
+
+        // Looks up a variable type (arrays become pointers)
+        bool lookup_variable(const std::string& name, oscc::frontend::Type& out_type) const;
+
+        // Looks up a function signature by name
+        bool lookup_function(const std::string& name, FunctionSymbol& out_symbol) const;
+
+        // Looks up a struct definition by name
+        bool lookup_struct(const std::string& name, StructSymbol& out_symbol) const;
+
+        // Looks up an enum definition by name
+        bool lookup_enum(const std::string& name, EnumSymbol& out_symbol) const;
+
+        // Looks up a union definition by name
+        bool lookup_union(const std::string& name, UnionSymbol& out_symbol) const;
+
+        // ==================== ANALYSIS ====================
+
+        // Clears previous analysis state
+        void reset();
+
+        // Reports a semantic error
+        void report_error(const std::string& message, uint32_t line, uint32_t column);
+
+        // Analyzes a single function body
+        void analyze_function(const oscc::frontend::Function& function);
+
+        // Analyzes a block statement with its own scope
+        void analyze_block(const oscc::frontend::BlockStmt& block);
+
+        // Analyzes a statement node
+        void analyze_statement(const oscc::frontend::Statement& statement);
+
+        // Analyzes an expression and returns its type
+        oscc::frontend::Type analyze_expression(const oscc::frontend::Expression& expression);
+
+        // Internal implementation of expression analysis
+        oscc::frontend::Type analyze_expression_impl(const oscc::frontend::Expression& expression);
+
+        // ==================== SCOPE ====================
+
+        // Pushes a new variable scope
+        void push_scope();
+
+        // Pops the current variable scope
+        void pop_scope();
+
+        // ==================== TYPE HELPERS ====================
+
+        // Computes the storage size of a type in bytes
+        uint32_t compute_type_size(oscc::frontend::Type type) const;
+
+        // Returns whether two types are the same
+        bool is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const;
+
+        // Returns whether a value type is assignable to a target type
+        bool is_assignable(oscc::frontend::Type target, oscc::frontend::Type value) const;
+
+        // Returns whether a type can be used as a condition
+        bool is_condition_type(oscc::frontend::Type type) const;
+
+        // Returns whether a type is numeric (int, char, short, bool, float, plain enum)
+        bool is_numeric_type(oscc::frontend::Type type) const;
+
+        // Returns whether a type is void
+        bool is_void_type(oscc::frontend::Type type) const;
+
+        // Returns whether the type is an integer-like scalar
+        bool is_integer_like(oscc::frontend::Type type) const;
+
+        // Returns whether the type is an aggregate (struct or union)
+        bool is_aggregate_type(oscc::frontend::Type type) const;
+
+        // Returns true if the named enum is an enum class
+        bool is_enum_class(const std::string& name) const;
+
+        // ==================== STATE ====================
+
+    private:
+        std::string _current_file;
+
+        std::vector<oscc::frontend::CompileError> _errors;
+
+        oscc::frontend::Type _current_return_type;
+        bool _has_current_function;
+        uint32_t _loop_depth;
+
+        std::unordered_map<std::string, FunctionSymbol> _functions;
+        std::vector<std::unordered_map<std::string, VariableSymbol>> _scopes;
+
+        std::unordered_map<std::string, VariableSymbol> _globals;
+        std::unordered_map<std::string, StructSymbol> _structs;
+        std::unordered_map<std::string, EnumSymbol> _enums;
+        std::unordered_map<std::string, UnionSymbol> _unions;
+    };
+
+} // namespace oscc::semantic

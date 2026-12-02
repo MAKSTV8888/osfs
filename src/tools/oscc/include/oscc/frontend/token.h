@@ -1,0 +1,127 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+namespace oscc::frontend {
+
+    // Represents all token kinds supported by the current language version
+    enum class TokenType {
+        // Type keywords
+        VOID,
+        BOOL,
+        CHAR,
+        SHORT,
+        INT,
+        LONG,
+        FLOAT,
+        UNSIGNED,
+        SIGNED,
+
+        // Type qualifiers and storage
+        CONST,
+        STATIC,
+        EXTERN,
+        TYPEDEF,
+
+        // Composite types
+        STRUCT,
+        UNION,
+        ENUM,
+        CLASS,
+
+        // Control flow
+        IF,
+        ELSE,
+        WHILE,
+        DO,
+        FOR,
+        BREAK,
+        CONTINUE,
+        RETURN,
+        SWITCH,
+        CASE,
+        DEFAULT,
+
+        // Literals
+        TRUE,
+        FALSE,
+        NULLPTR,
+        SIZEOF,
+
+        // Identifiers and literal values
+        IDENTIFIER,
+        INT_LITERAL,
+        FLOAT_LITERAL,
+        CHAR_LITERAL,
+        STRING_LITERAL,
+
+        // Arithmetic operators
+        PLUS,
+        PLUS_ASSIGN,
+        PLUS_PLUS,
+        MINUS,
+        MINUS_ASSIGN,
+        MINUS_MINUS,
+        STAR,
+        STAR_ASSIGN,
+        SLASH,
+        SLASH_ASSIGN,
+        PERCENT,
+        PERCENT_ASSIGN,
+
+        // Assignment and comparison
+        ASSIGN,
+        EQ,
+        NEQ,
+        LT,
+        GT,
+        LTE,
+        GTE,
+
+        // Logical operators
+        AND_AND,
+        OR_OR,
+        BANG,
+        AMPERSAND,
+
+        // Punctuation
+        LPAREN,
+        RPAREN,
+        LBRACE,
+        RBRACE,
+        LBRACKET,
+        RBRACKET,
+        SEMICOLON,
+        COMMA,
+        DOT,
+        ARROW,
+        COLON_COLON,
+        COLON,
+        QUESTION,
+
+        // Special
+        FILE_END,
+        END_OF_FILE,
+        ERROR_TOKEN
+    };
+
+    // Represents a single token extracted from source code
+    struct Token {
+        // Token kind
+        TokenType type;
+
+        // Raw token text
+        std::string value;
+
+        // Source file path
+        std::string file;
+
+        // 1-based source line
+        uint32_t line;
+
+        // 1-based source column
+        uint32_t column;
+    };
+
+} // namespace oscc::frontend

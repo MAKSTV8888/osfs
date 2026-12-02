@@ -1,0 +1,503 @@
+#include <oscc/codegen/bytecode_generator.h>
+
+namespace oscc::codegen {
+
+    void BytecodeGenerator::generate_statement(const oscc::frontend::Statement& statement) {
+        using namespace oscc::frontend;
+
+        switch (statement.kind) {
+        case StmtKind::BLOCK: {
+            const auto& node = static_cast<const BlockStmt&>(statement);
+
+            push_scope();
+
+            for (const auto& child : node.statements) {
+                if (child) {
+                    generate_statement(*child);
+                }
+            }
+
+            pop_scope();
+            break;
+        }
+
+        case StmtKind::VAR_DECL: {
+            const auto& node = static_cast<const VarDeclStmt&>(statement);
+
+            if (node.is_static) {
+                const int32_t global_index = _next_global_index;
+                ++_next_global_index;
+
+                const int32_t init_index = _next_global_index;
+                ++_next_global_index;
+
+                const std::string static_name =
+                    _current_function->name + "::" + node.name;
+
+                GlobalVarInfo info{};
+                info.index = global_index;
+                info.type = node.type;
+                info.is_array = false;
+                info.array_size = 0;
+
+                _global_vars[static_name] = info;
+
+                const std::string init_name = static_name + "::__init";
+
+                GlobalVarInfo init_info{};
+                init_info.index = init_index;
+                init_info.type = oscc::frontend::Type{ oscc::frontend::TypeKind::INT, 0 };
+                init_info.is_array = false;
+                init_info.array_size = 0;
+
+                _global_vars[init_name] = init_info;
+
+                if (_scopes.empty()) {
+                    push_scope();
+                }
+
+                LocalVar local_var{};
+                local_var.bp_offset = 0;
+                local_var.type = node.type;
+                local_var.is_array = false;
+                local_var.array_size = 0;
+
+                _scopes.back()[node.name] = local_var;
+
+                // Mark as global-backed so IDENTIFIER uses LOAD_GLOBAL
+                _scopes.back().erase(node.name);
+                _global_vars[node.name] = info;
+
+                if (node.initializer) {
+                    // Static initialization must use a dedicated hidden flag.
+                    // The value slot itself may legitimately become 0 later.
+                    emit(shared::vm::Opcode::LOAD_GLOBAL, init_index);
+                    const size_t skip_jump = emit_jump(shared::vm::Opcode::JMP_IF_TRUE);
+
+                    generate_expression_as(*node.initializer, node.type);
+                    emit(shared::vm::Opcode::STORE_GLOBAL, global_index);
+
+                    emit(shared::vm::Opcode::PUSH_CONST, 1);
+                    emit(shared::vm::Opcode::STORE_GLOBAL, init_index);
+
+                    patch_jump(skip_jump, current_offset());
+                }
+
+                break;
+            }
+
+            if (node.array_size > 0) {
+                const uint32_t offset = declare_local(node.name, node.type);
+                auto& scope = _scopes.back();
+                scope[node.name].is_array = true;
+                scope[node.name].array_size = node.array_size;
+                scope[node.name].bp_offset = offset;
+                _local_memory_top += (get_type_size(node.type) * node.array_size) - get_type_size(node.type);
+                break;
+            }
+
+            if (is_aggregate_type(node.type)) {
+                declare_local(node.name, node.type);
+                break;
+            }
+
+            const uint32_t offset = declare_local(node.name, node.type);
+
+            if (node.initializer) {
+                generate_expression_as(*node.initializer, node.type);
+
+                if (get_store_opcode(node.type) == shared::vm::Opcode::STORE_32) {
+                    emit(shared::vm::Opcode::STORE_LOCAL_32, static_cast<int32_t>(offset));
+                }
+                else {
+                    emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(offset));
+                    emit(shared::vm::Opcode::SWAP);
+                    emit(get_store_opcode(node.type));
+                }
+            }
+            break;
+        }
+
+        case StmtKind::EXPR_STMT: {
+            const auto& node = static_cast<const ExprStmt&>(statement);
+
+            if (!node.expression) {
+                break;
+            }
+
+            if (node.expression->kind == ExprKind::ASSIGNMENT) {
+                const auto& assignment =
+                    static_cast<const AssignmentExpr&>(*node.expression);
+
+                if (!assignment.value || !assignment.target) {
+                    break;
+                }
+
+                const oscc::frontend::Type target_type =
+                    assignment.target->resolved_type;
+
+                if (assignment.target->kind == ExprKind::IDENTIFIER) {
+                    const auto& identifier =
+                        static_cast<const IdentifierExpr&>(*assignment.target);
+
+                    auto global_found = _global_vars.find(identifier.name);
+                    if (global_found != _global_vars.end()) {
+                        generate_expression_as(*assignment.value, target_type);
+                        emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
+                        break;
+                    }
+
+                    LocalVar local_var{};
+                    if (lookup_local(identifier.name, local_var) &&
+                        get_store_opcode(target_type) == shared::vm::Opcode::STORE_32) {
+                        generate_expression_as(*assignment.value, target_type);
+                        emit(shared::vm::Opcode::STORE_LOCAL_32, static_cast<int32_t>(local_var.bp_offset));
+                        break;
+                    }
+                }
+
+                generate_expression_as(*assignment.value, target_type);
+
+                if (!generate_address(*assignment.target)) {
+                    emit(shared::vm::Opcode::POP);
+                    break;
+                }
+
+                emit(shared::vm::Opcode::SWAP);
+                emit(get_store_opcode(target_type));
+                break;
+            }
+
+            if (node.expression->kind == ExprKind::UPDATE) {
+                const auto& update = static_cast<const UpdateExpr&>(*node.expression);
+
+                if (update.target && update.target->kind == ExprKind::IDENTIFIER) {
+                    const auto& identifier =
+                        static_cast<const IdentifierExpr&>(*update.target);
+
+                    const bool is_increment =
+                        update.op == UpdateOp::PRE_INCREMENT ||
+                        update.op == UpdateOp::POST_INCREMENT;
+
+                    LocalVar local_var{};
+                    if (is_increment &&
+                        lookup_local(identifier.name, local_var) &&
+                        local_var.type.pointer_depth == 0 &&
+                        local_var.type.kind != TypeKind::FLOAT &&
+                        get_load_opcode(local_var.type) == shared::vm::Opcode::LOAD_32) {
+                        emit(shared::vm::Opcode::INC_LOCAL, static_cast<int32_t>(local_var.bp_offset));
+                        emit(shared::vm::Opcode::POP);
+                        break;
+                    }
+                }
+            }
+
+            generate_expression(*node.expression);
+            emit(shared::vm::Opcode::POP);
+            break;
+        }
+
+        case StmtKind::IF: {
+            const auto& node = static_cast<const IfStmt&>(statement);
+
+            if (!node.condition || !node.then_branch) {
+                break;
+            }
+
+            generate_condition(*node.condition);
+            const size_t false_jump = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
+
+            generate_statement(*node.then_branch);
+
+            if (node.else_branch) {
+                const size_t end_jump = emit_jump(shared::vm::Opcode::JMP);
+                patch_jump(false_jump, current_offset());
+                generate_statement(*node.else_branch);
+                patch_jump(end_jump, current_offset());
+            }
+            else {
+                patch_jump(false_jump, current_offset());
+            }
+
+            break;
+        }
+
+        case StmtKind::WHILE: {
+            const auto& node = static_cast<const WhileStmt&>(statement);
+
+            if (!node.condition || !node.body) {
+                break;
+            }
+
+            const int32_t loop_start = current_offset();
+
+            generate_condition(*node.condition);
+            const size_t exit_jump = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
+
+            LoopContext loop{};
+            loop.continue_target = loop_start;
+            _loops.push_back(std::move(loop));
+
+            generate_statement(*node.body);
+            emit(shared::vm::Opcode::JMP, loop_start);
+
+            const int32_t loop_end = current_offset();
+
+            patch_jump(exit_jump, loop_end);
+
+            for (size_t break_jump : _loops.back().break_jumps) {
+                patch_jump(break_jump, loop_end);
+            }
+
+            _loops.pop_back();
+            break;
+        }
+
+        case StmtKind::DO_WHILE: {
+            const auto& node = static_cast<const DoWhileStmt&>(statement);
+
+            if (!node.condition || !node.body) {
+                break;
+            }
+
+            const int32_t loop_start = current_offset();
+
+            LoopContext loop{};
+            loop.continue_target = -1;
+            _loops.push_back(std::move(loop));
+
+            generate_statement(*node.body);
+
+            const int32_t condition_start = current_offset();
+
+            for (size_t continue_jump : _loops.back().continue_jumps) {
+                patch_jump(continue_jump, condition_start);
+            }
+
+            generate_condition(*node.condition);
+            emit(shared::vm::Opcode::JMP_IF_TRUE, loop_start);
+
+            const int32_t loop_end = current_offset();
+
+            for (size_t break_jump : _loops.back().break_jumps) {
+                patch_jump(break_jump, loop_end);
+            }
+
+            _loops.pop_back();
+            break;
+        }
+
+        case StmtKind::BREAK: {
+            if (_loops.empty()) {
+                break;
+            }
+
+            const size_t jump_index = emit_jump(shared::vm::Opcode::JMP);
+            _loops.back().break_jumps.push_back(jump_index);
+            break;
+        }
+
+        case StmtKind::CONTINUE: {
+            if (_loops.empty()) {
+                break;
+            }
+
+            if (_loops.back().continue_target >= 0) {
+                emit(shared::vm::Opcode::JMP, _loops.back().continue_target);
+            }
+            else {
+                const size_t jump_index = emit_jump(shared::vm::Opcode::JMP);
+                _loops.back().continue_jumps.push_back(jump_index);
+            }
+
+            break;
+        }
+
+        case StmtKind::FOR: {
+            const auto& node = static_cast<const ForStmt&>(statement);
+
+            if (node.init) {
+                generate_statement(*node.init);
+            }
+
+            const int32_t loop_start = current_offset();
+
+            size_t exit_jump = 0;
+            bool has_condition = false;
+
+            if (node.condition) {
+                generate_condition(*node.condition);
+                exit_jump = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
+                has_condition = true;
+            }
+
+            LoopContext loop{};
+            loop.continue_target = -1;
+            _loops.push_back(std::move(loop));
+
+            if (node.body) {
+                generate_statement(*node.body);
+            }
+
+            const int32_t update_start = current_offset();
+
+            for (size_t continue_jump : _loops.back().continue_jumps) {
+                patch_jump(continue_jump, update_start);
+            }
+
+            if (node.update) {
+                if (node.update->kind == ExprKind::UPDATE) {
+                    const auto& update = static_cast<const UpdateExpr&>(*node.update);
+
+                    if (update.target && update.target->kind == ExprKind::IDENTIFIER) {
+                        const auto& identifier =
+                            static_cast<const IdentifierExpr&>(*update.target);
+
+                        const bool is_increment =
+                            update.op == UpdateOp::PRE_INCREMENT ||
+                            update.op == UpdateOp::POST_INCREMENT;
+
+                        LocalVar local_var{};
+                        if (is_increment &&
+                            lookup_local(identifier.name, local_var) &&
+                            local_var.type.pointer_depth == 0 &&
+                            local_var.type.kind != TypeKind::FLOAT &&
+                            get_load_opcode(local_var.type) == shared::vm::Opcode::LOAD_32) {
+                            emit(shared::vm::Opcode::INC_LOCAL, static_cast<int32_t>(local_var.bp_offset));
+                            emit(shared::vm::Opcode::POP);
+                        }
+                        else {
+                            generate_expression(*node.update);
+                            emit(shared::vm::Opcode::POP);
+                        }
+                    }
+                    else {
+                        generate_expression(*node.update);
+                        emit(shared::vm::Opcode::POP);
+                    }
+                }
+                else {
+                    generate_expression(*node.update);
+                    emit(shared::vm::Opcode::POP);
+                }
+            }
+
+            emit(shared::vm::Opcode::JMP, loop_start);
+
+            const int32_t loop_end = current_offset();
+
+            if (has_condition) {
+                patch_jump(exit_jump, loop_end);
+            }
+
+            for (size_t break_jump : _loops.back().break_jumps) {
+                patch_jump(break_jump, loop_end);
+            }
+
+            _loops.pop_back();
+            break;
+        }
+
+        case StmtKind::RETURN: {
+            const auto& node = static_cast<const ReturnStmt&>(statement);
+
+            if (node.value) {
+                generate_expression_as(*node.value, _current_return_type);
+            }
+            else {
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+            }
+
+            emit(shared::vm::Opcode::RET);
+            break;
+        }
+
+        case StmtKind::SWITCH: {
+            const auto& node = static_cast<const SwitchStmt&>(statement);
+
+            if (!node.condition) {
+                break;
+            }
+
+            generate_expression(*node.condition);
+
+            const int32_t cond_local = static_cast<int32_t>(_local_memory_top);
+            _local_memory_top += 4;
+
+            emit(shared::vm::Opcode::STORE_LOCAL_32, cond_local);
+
+            LoopContext loop{};
+            loop.continue_target = -1;
+            _loops.push_back(std::move(loop));
+
+            std::vector<size_t> case_end_jumps;
+
+            for (const auto& clause : node.cases) {
+                if (!clause.value) {
+                    continue;
+                }
+
+                emit(shared::vm::Opcode::LOAD_LOCAL_32, cond_local);
+
+                generate_expression(*clause.value);
+                emit(shared::vm::Opcode::CMP_EQ);
+
+                const size_t skip_jump = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
+
+                const int32_t body_start = current_offset();
+
+                for (const auto& stmt : clause.body) {
+                    if (stmt) {
+                        generate_statement(*stmt);
+                    }
+                }
+
+                bool needs_end_jump = true;
+
+                if (_current_function != nullptr &&
+                    !_current_function->instructions.empty() &&
+                    current_offset() > body_start) {
+                    const shared::vm::Opcode last_opcode =
+                        _current_function->instructions.back().opcode;
+
+                    if (last_opcode == shared::vm::Opcode::RET ||
+                        last_opcode == shared::vm::Opcode::JMP) {
+                        needs_end_jump = false;
+                    }
+                }
+
+                if (needs_end_jump) {
+                    case_end_jumps.push_back(emit_jump(shared::vm::Opcode::JMP));
+                }
+
+                patch_jump(skip_jump, current_offset());
+            }
+
+            if (node.default_clause) {
+                for (const auto& stmt : node.default_clause->body) {
+                    if (stmt) {
+                        generate_statement(*stmt);
+                    }
+                }
+            }
+
+            const int32_t switch_end = current_offset();
+
+            for (size_t jump : case_end_jumps) {
+                patch_jump(jump, switch_end);
+            }
+
+            for (size_t break_jump : _loops.back().break_jumps) {
+                patch_jump(break_jump, switch_end);
+            }
+
+            _loops.pop_back();
+            break;
+        }
+
+        default:
+            break;
+        }
+    }
+
+} // namespace oscc::codegen

@@ -1,0 +1,93 @@
+#pragma once
+#include "types.hp"
+#include "errno.hp"
+#include "string.hp"
+#include "stdlib.hp"
+
+bool cp_internal_builder_valid(const StringBuilder* builder) {
+    if (builder == nullptr) {
+        return false;
+    }
+    return builder->data != nullptr && builder->capacity > 0 && builder->length < builder->capacity;
+}
+
+// capacity includes the NUL byte. At least one byte is required.
+// Initialization starts a new, empty string; it does not import old content.
+bool builder_init(StringBuilder* builder, char* buffer, size_t capacity) {
+    if (builder == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    builder->data = nullptr;
+    builder->capacity = 0;
+    builder->length = 0;
+    if (buffer == nullptr || capacity == 0) {
+        errno = EINVAL;
+        return false;
+    }
+    builder->data = buffer;
+    builder->capacity = capacity;
+    buffer[0] = 0;
+    return true;
+}
+
+// Append is all-or-nothing. Self-append / append from inside the buffer works.
+bool builder_append(StringBuilder* builder, const char* text) {
+    if (!cp_internal_builder_valid(builder) || text == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    size_t length = strlen(text);
+    if (length > builder->capacity - builder->length - 1) {
+        errno = ERANGE;
+        return false;
+    }
+    memmove(builder->data + builder->length, text, length + 1);
+    builder->length = builder->length + length;
+    return true;
+}
+
+bool builder_append_char(StringBuilder* builder, int c) {
+    if (!cp_internal_builder_valid(builder)) {
+        errno = EINVAL;
+        return false;
+    }
+    if ((unsigned char)c == 0) {
+        errno = EINVAL;
+        return false;
+    }
+    if (builder->capacity - builder->length <= 1) {
+        errno = ERANGE;
+        return false;
+    }
+    builder->data[builder->length] = (char)c;
+    builder->length++;
+    builder->data[builder->length] = 0;
+    return true;
+}
+
+bool builder_append_int(StringBuilder* builder, int value) {
+    char buffer[12];
+    if (itoa(value, buffer, 12, 10) < 0) {
+        return false;
+    }
+    return builder_append(builder, buffer);
+}
+
+bool builder_truncate(StringBuilder* builder, size_t length) {
+    if (!cp_internal_builder_valid(builder)) {
+        errno = EINVAL;
+        return false;
+    }
+    if (length > builder->length) {
+        errno = ERANGE;
+        return false;
+    }
+    builder->length = length;
+    builder->data[length] = 0;
+    return true;
+}
+
+void builder_clear(StringBuilder* builder) {
+    builder_truncate(builder, 0);
+}

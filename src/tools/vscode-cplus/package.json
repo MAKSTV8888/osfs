@@ -1,0 +1,52 @@
+{
+    "name": "cplus-lang",
+    "displayName": "C+ Language",
+    "description": "Language support for C+ (.cp, .hp)",
+    "version": "0.0.1",
+    "publisher": "osfs",
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.80.0"
+    },
+    "categories": [
+        "Programming Languages"
+    ],
+    "main": "./out/extension.js",
+    "activationEvents": [
+        "onLanguage:cplus"
+    ],
+    "contributes": {
+        "languages": [
+            {
+                "id": "cplus",
+                "aliases": [
+                    "C+",
+                    "cplus"
+                ],
+                "extensions": [
+                    ".cp",
+                    ".hp"
+                ],
+                "configuration": "./language-configuration.json"
+            }
+        ],
+        "grammars": [
+            {
+                "language": "cplus",
+                "scopeName": "source.cplus",
+                "path": "./syntaxes/cplus.tmLanguage.json"
+            }
+        ]
+    },
+    "scripts": {
+        "compile": "tsc -p ./"
+    },
+    "dependencies": {
+        "vscode-languageclient": "^9.0.1"
+    },
+    "devDependencies": {
+        "@types/node": "^22.0.0",
+        "@types/vscode": "^1.80.0",
+        "typescript": "^5.0.0"
+    }
+}

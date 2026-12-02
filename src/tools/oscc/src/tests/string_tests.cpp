@@ -1,0 +1,156 @@
+#include "test_helpers.h"
+
+using namespace test;
+
+int run_string_tests() {
+    std::cout << "\n=== String Tests ===\n\n";
+
+    cleanup_test_dir();
+    write_test_file("dummy", "");
+
+    // ---- Strings ----
+    std::cout << "\n-- Strings --\n";
+
+    check("print string",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "Hello");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "Hello";
+        }());
+
+    check("print two strings",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "Hello ");
+                    __syscall(1, "World");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "Hello World";
+        }());
+
+    check("print string and int",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "x=");
+                    __syscall(1, "42");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "x=42";
+        }());
+
+    check("print string with newline",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "line1\nline2");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "line1\nline2";
+        }());
+
+    check("multiple unique strings",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "aaa");
+                    __syscall(1, "bbb");
+                    __syscall(1, "ccc");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "aaabbbccc";
+        }());
+
+    // ---- Strings as char* ----
+    std::cout << "\n-- Strings as char* --\n";
+
+    check("string literal in syscall",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "Hello");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "Hello";
+        }());
+
+    check("multiple strings",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "abc");
+                    __syscall(1, "def");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "abcdef";
+        }());
+
+    check("string with int output",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "val=");
+                    __syscall(1, "99");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "val=99";
+        }());
+
+    check("string after array ops",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    int arr[3];
+                    arr[0] = 1;
+                    arr[1] = 2;
+                    arr[2] = 3;
+                    __syscall(1, "sum");
+                    return arr[0] + arr[1] + arr[2];
+                }
+            )");
+            return code == 6 && get_output() == "sum";
+        }());
+
+    check("string in function",
+        [&]() {
+            int code = compile_and_run(R"(
+                void greet() {
+                    __syscall(1, "hi");
+                }
+
+                int main() {
+                    greet();
+                    greet();
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "hihi";
+        }());
+
+    check("string escape newline",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    __syscall(1, "a\nb");
+                    return 0;
+                }
+            )");
+            return code == 0 && get_output() == "a\nb";
+        }());
+
+    cleanup_test_dir();
+
+    return 0;
+}

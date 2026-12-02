@@ -1,0 +1,590 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace oscc::frontend {
+
+    // Forward declarations
+    struct Expression;
+    struct Statement;
+
+    // Unique pointers for tree ownership
+    using ExprPtr = std::unique_ptr<Expression>;
+    using StmtPtr = std::unique_ptr<Statement>;
+
+    // ==================== TYPES ====================
+
+    // Represents a type in the language
+    enum class TypeKind {
+        VOID,
+        INT,
+        CHAR,
+        BOOL,
+        FLOAT,
+        STRUCT,
+        ENUM,
+        SHORT,
+        LONG,
+        UNION,
+        FUNCTION_POINTER
+    };
+
+    struct Type {
+        TypeKind kind;
+        uint32_t pointer_depth;
+        std::string struct_name;
+        bool is_unsigned;
+        bool is_const;
+        bool is_pointee_const;
+
+        // Function pointer fields (used when kind == FUNCTION_POINTER)
+        // Return type of the pointed-to function
+        std::shared_ptr<Type> fn_return_type;
+
+        // Parameter types of the pointed-to function
+        std::vector<Type> fn_param_types;
+    };
+
+    // ==================== EXPRESSIONS ====================
+
+    // Base expression kinds
+    enum class ExprKind {
+        ASSIGNMENT,
+        INT_LITERAL,
+        FLOAT_LITERAL,
+        BOOL_LITERAL,
+        CHAR_LITERAL,
+        STRING_LITERAL,
+        NULLPTR_LITERAL,
+        SIZEOF_EXPR,
+        IDENTIFIER,
+        BINARY,
+        UNARY,
+        INDEX,
+        MEMBER_ACCESS,
+        UPDATE,
+        CALL,
+        SCOPE_ACCESS,
+        CAST,
+        TERNARY
+    };
+
+    // Base expression node
+    struct Expression {
+        ExprKind kind;
+        uint32_t line;
+        uint32_t column;
+        Type resolved_type;
+
+        explicit Expression(ExprKind k, uint32_t ln, uint32_t col)
+            : kind(k), line(ln), column(col),
+            resolved_type{ TypeKind::INT, 0 } {
+        }
+
+        virtual ~Expression() = default;
+    };
+
+    // Integer literal: 42
+    struct IntLiteralExpr : Expression {
+        int64_t value;
+
+        IntLiteralExpr(int64_t val, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::INT_LITERAL, ln, col), value(val) {
+        }
+    };
+
+    // Boolean literal: true, false
+    struct BoolLiteralExpr : Expression {
+        bool value;
+
+        BoolLiteralExpr(bool val, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::BOOL_LITERAL, ln, col), value(val) {
+        }
+    };
+
+    // Null pointer literal: nullptr
+    struct NullptrLiteralExpr : Expression {
+        NullptrLiteralExpr(uint32_t ln, uint32_t col)
+            : Expression(ExprKind::NULLPTR_LITERAL, ln, col) {
+        }
+    };
+
+    // Sizeof expression: sizeof(int), sizeof(x)
+    struct SizeofExpr : Expression {
+        Type target_type;
+        ExprPtr target_expr;
+
+        SizeofExpr(Type t, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::SIZEOF_EXPR, ln, col),
+            target_type(t),
+            target_expr(nullptr) {
+        }
+
+        SizeofExpr(ExprPtr e, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::SIZEOF_EXPR, ln, col),
+            target_type{ TypeKind::VOID, 0 },
+            target_expr(std::move(e)) {
+        }
+    };
+
+    // Character literal: 'a'
+    struct CharLiteralExpr : Expression {
+        char value;
+
+        CharLiteralExpr(char val, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::CHAR_LITERAL, ln, col), value(val) {
+        }
+    };
+
+    // Float literal: 3.14
+    struct FloatLiteralExpr : Expression {
+        float value;
+
+        FloatLiteralExpr(float val, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::FLOAT_LITERAL, ln, col), value(val) {
+        }
+    };
+
+    // String literal: "hello"
+    struct StringLiteralExpr : Expression {
+        std::string value;
+
+        StringLiteralExpr(std::string val, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::STRING_LITERAL, ln, col),
+            value(std::move(val)) {
+        }
+    };
+
+    // Identifier: x, foo, counter
+    struct IdentifierExpr : Expression {
+        std::string name;
+
+        IdentifierExpr(std::string n, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::IDENTIFIER, ln, col), name(std::move(n)) {
+        }
+    };
+
+    // Assignment expression: x = value
+    struct AssignmentExpr : Expression {
+        ExprPtr target;
+        ExprPtr value;
+
+        AssignmentExpr(ExprPtr t, ExprPtr v, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::ASSIGNMENT, ln, col),
+            target(std::move(t)),
+            value(std::move(v)) {
+        }
+    };
+
+    // Binary operators
+    enum class BinaryOp {
+        ADD,
+        SUB,
+        MUL,
+        DIV,
+        MOD,
+        EQ,
+        NEQ,
+        LT,
+        GT,
+        LTE,
+        GTE,
+        AND,
+        OR
+    };
+
+    // Binary expression: a + b
+    struct BinaryExpr : Expression {
+        BinaryOp op;
+        ExprPtr left;
+        ExprPtr right;
+
+        BinaryExpr(BinaryOp o, ExprPtr l, ExprPtr r, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::BINARY, ln, col),
+            op(o),
+            left(std::move(l)),
+            right(std::move(r)) {
+        }
+    };
+
+    // Unary operators
+    enum class UnaryOp {
+        NEGATE,
+        NOT,
+        ADDRESS_OF,
+        DEREFERENCE
+    };
+
+    // Unary expression: -x, !flag
+    struct UnaryExpr : Expression {
+        UnaryOp op;
+        ExprPtr operand;
+
+        UnaryExpr(UnaryOp o, ExprPtr expr, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::UNARY, ln, col),
+            op(o),
+            operand(std::move(expr)) {
+        }
+    };
+
+    // Index expression: base[index]
+    struct IndexExpr : Expression {
+        ExprPtr base;
+        ExprPtr index;
+
+        IndexExpr(ExprPtr b, ExprPtr i, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::INDEX, ln, col),
+            base(std::move(b)),
+            index(std::move(i)) {
+        }
+    };
+
+    // Member access expression: obj.field
+    struct MemberAccessExpr : Expression {
+        ExprPtr object;
+        std::string member;
+
+        MemberAccessExpr(ExprPtr obj, std::string m, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::MEMBER_ACCESS, ln, col),
+            object(std::move(obj)),
+            member(std::move(m)) {
+        }
+    };
+
+    // Update operators
+    enum class UpdateOp {
+        PRE_INCREMENT,
+        PRE_DECREMENT,
+        POST_INCREMENT,
+        POST_DECREMENT
+    };
+
+    // Update expression: ++x, --x, x++, x--
+    struct UpdateExpr : Expression {
+        UpdateOp op;
+        ExprPtr target;
+
+        UpdateExpr(UpdateOp o, ExprPtr t, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::UPDATE, ln, col),
+            op(o),
+            target(std::move(t)) {
+        }
+    };
+
+    // Function call: foo(a, b) or fn_ptr(a, b)
+    struct CallExpr : Expression {
+        // Name of callee for direct calls (empty for indirect calls)
+        std::string callee;
+
+        // Callee expression for indirect calls through function pointer (nullptr for direct calls)
+        ExprPtr callee_expr;
+
+        std::vector<ExprPtr> arguments;
+
+        // Constructor for direct call: foo(args)
+        CallExpr(std::string name, std::vector<ExprPtr> args, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::CALL, ln, col),
+            callee(std::move(name)),
+            callee_expr(nullptr),
+            arguments(std::move(args)) {
+        }
+
+        // Constructor for indirect call: fn_ptr(args)
+        CallExpr(ExprPtr callee_e, std::vector<ExprPtr> args, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::CALL, ln, col),
+            callee_expr(std::move(callee_e)),
+            arguments(std::move(args)) {
+        }
+    };
+
+    // Scoped access expression: EnumName::VALUE
+    struct ScopeAccessExpr : Expression {
+        std::string scope_name;
+        std::string member_name;
+
+        ScopeAccessExpr(std::string scope, std::string member, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::SCOPE_ACCESS, ln, col),
+            scope_name(std::move(scope)),
+            member_name(std::move(member)) {
+        }
+    };
+
+    // Type cast expression: (int)x
+    struct CastExpr : Expression {
+        Type target_type;
+        ExprPtr operand;
+
+        CastExpr(Type t, ExprPtr expr, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::CAST, ln, col),
+            target_type(t),
+            operand(std::move(expr)) {
+        }
+    };
+
+    // Ternary expression: cond ? then_expr : else_expr
+    struct TernaryExpr : Expression {
+        ExprPtr condition;
+        ExprPtr then_expr;
+        ExprPtr else_expr;
+
+        TernaryExpr(ExprPtr cond, ExprPtr then_e, ExprPtr else_e, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::TERNARY, ln, col),
+            condition(std::move(cond)),
+            then_expr(std::move(then_e)),
+            else_expr(std::move(else_e)) {
+        }
+    };
+
+    // ==================== STATEMENTS ====================
+
+    // Statement kinds
+    enum class StmtKind {
+        BLOCK,
+        VAR_DECL,
+        EXPR_STMT,
+        IF,
+        WHILE,
+        DO_WHILE,
+        BREAK,
+        CONTINUE,
+        FOR,
+        RETURN,
+        SWITCH
+    };
+
+    // Base statement node
+    struct Statement {
+        StmtKind kind;
+        uint32_t line;
+        uint32_t column;
+
+        explicit Statement(StmtKind k, uint32_t ln, uint32_t col)
+            : kind(k), line(ln), column(col) {
+        }
+
+        virtual ~Statement() = default;
+    };
+
+    // Block: { stmt1; stmt2; }
+    struct BlockStmt : Statement {
+        std::vector<StmtPtr> statements;
+
+        BlockStmt(std::vector<StmtPtr> stmts, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::BLOCK, ln, col),
+            statements(std::move(stmts)) {
+        }
+    };
+
+    // Variable declaration: int x = 10;
+    struct VarDeclStmt : Statement {
+        Type type;
+        std::string name;
+        uint32_t array_size;
+        bool is_static;
+        ExprPtr initializer;
+
+        VarDeclStmt(Type t, std::string n, uint32_t arr_size, bool stat, ExprPtr init, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::VAR_DECL, ln, col),
+            type(t),
+            name(std::move(n)),
+            array_size(arr_size),
+            is_static(stat),
+            initializer(std::move(init)) {
+        }
+    };
+
+    // Expression statement: x = 5;
+    struct ExprStmt : Statement {
+        ExprPtr expression;
+
+        ExprStmt(ExprPtr expr, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::EXPR_STMT, ln, col),
+            expression(std::move(expr)) {
+        }
+    };
+
+    // If statement: if (cond) { ... } else { ... }
+    struct IfStmt : Statement {
+        ExprPtr condition;
+        StmtPtr then_branch;
+        StmtPtr else_branch;
+
+        IfStmt(ExprPtr cond, StmtPtr then_b, StmtPtr else_b, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::IF, ln, col),
+            condition(std::move(cond)),
+            then_branch(std::move(then_b)),
+            else_branch(std::move(else_b)) {
+        }
+    };
+
+    // While statement: while (cond) { ... }
+    struct WhileStmt : Statement {
+        ExprPtr condition;
+        StmtPtr body;
+
+        WhileStmt(ExprPtr cond, StmtPtr b, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::WHILE, ln, col),
+            condition(std::move(cond)),
+            body(std::move(b)) {
+        }
+    };
+
+    // Do-while statement: do { ... } while (cond);
+    struct DoWhileStmt : Statement {
+        StmtPtr body;
+        ExprPtr condition;
+
+        DoWhileStmt(StmtPtr b, ExprPtr cond, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::DO_WHILE, ln, col),
+            body(std::move(b)),
+            condition(std::move(cond)) {
+        }
+    };
+
+    // Break statement: break;
+    struct BreakStmt : Statement {
+        BreakStmt(uint32_t ln, uint32_t col)
+            : Statement(StmtKind::BREAK, ln, col) {
+        }
+    };
+
+    // Continue statement: continue;
+    struct ContinueStmt : Statement {
+        ContinueStmt(uint32_t ln, uint32_t col)
+            : Statement(StmtKind::CONTINUE, ln, col) {
+        }
+    };
+
+    // For statement: for (init; condition; update) { body }
+    struct ForStmt : Statement {
+        StmtPtr init;
+        ExprPtr condition;
+        ExprPtr update;
+        StmtPtr body;
+
+        ForStmt(StmtPtr i, ExprPtr c, ExprPtr u, StmtPtr b, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::FOR, ln, col),
+            init(std::move(i)),
+            condition(std::move(c)),
+            update(std::move(u)),
+            body(std::move(b)) {
+        }
+    };
+
+    // Return statement: return expr;
+    struct ReturnStmt : Statement {
+        ExprPtr value;
+
+        ReturnStmt(ExprPtr val, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::RETURN, ln, col),
+            value(std::move(val)) {
+        }
+    };
+
+    // Single case clause in a switch statement
+    struct CaseClause {
+        ExprPtr value;
+        std::vector<StmtPtr> body;
+        uint32_t line;
+        uint32_t column;
+    };
+
+    // Switch statement: switch (expr) { case ...: ... }
+    struct SwitchStmt : Statement {
+        ExprPtr condition;
+        std::vector<CaseClause> cases;
+        std::unique_ptr<CaseClause> default_clause;
+
+        SwitchStmt(
+            ExprPtr cond,
+            std::vector<CaseClause> c,
+            std::unique_ptr<CaseClause> def,
+            uint32_t ln,
+            uint32_t col
+        )
+            : Statement(StmtKind::SWITCH, ln, col),
+            condition(std::move(cond)),
+            cases(std::move(c)),
+            default_clause(std::move(def)) {
+        }
+    };
+
+    // ==================== TOP LEVEL ====================
+
+    // Function parameter
+    struct Parameter {
+        Type type;
+        std::string name;
+    };
+
+    // Function definition or extern declaration
+    struct Function {
+        Type return_type;
+        std::string name;
+        std::vector<Parameter> parameters;
+        std::unique_ptr<BlockStmt> body;
+        bool is_extern;
+        uint32_t line;
+        uint32_t column;
+    };
+
+    // Global variable definition or extern declaration
+    struct GlobalVar {
+        Type type;
+        std::string name;
+        ExprPtr initializer;
+        bool is_extern;
+        uint32_t line;
+        uint32_t column;
+    };
+
+    // Struct field definition
+    struct StructField {
+        Type type;
+        std::string name;
+    };
+
+    // Struct type definition
+    struct StructDef {
+        std::string name;
+        std::vector<StructField> fields;
+        uint32_t line;
+        uint32_t column;
+    };
+
+    // Enum value definition
+    struct EnumValue {
+        std::string name;
+        int64_t value;
+    };
+
+    // Enum type definition
+    struct EnumDef {
+        std::string name;
+        bool is_class;
+        std::vector<EnumValue> values;
+        uint32_t line;
+        uint32_t column;
+    };
+
+    // Union type definition
+    struct UnionDef {
+        std::string name;
+        std::vector<StructField> fields;
+        uint32_t line;
+        uint32_t column;
+    };
+
+    // Entire program (translation unit)
+    struct Program {
+        std::vector<std::unique_ptr<StructDef>> structs;
+        std::vector<std::unique_ptr<EnumDef>> enums;
+        std::vector<std::unique_ptr<UnionDef>> unions;
+        std::vector<std::unique_ptr<GlobalVar>> globals;
+        std::vector<std::unique_ptr<Function>> functions;
+    };
+
+} // namespace oscc::frontend

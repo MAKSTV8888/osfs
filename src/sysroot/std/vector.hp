@@ -1,0 +1,128 @@
+#pragma once
+#include "types.hp"
+#include "errno.hp"
+
+// Fixed-capacity int vector. Storage lifetime/ownership belongs to the caller.
+bool int_vector_init(IntVector* vector, int* storage, int capacity) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    vector->data = nullptr;
+    vector->size = 0;
+    vector->capacity = 0;
+    if (capacity < 0 || (storage == nullptr && capacity > 0)) {
+        errno = EINVAL;
+        return false;
+    }
+    vector->data = storage;
+    vector->capacity = capacity;
+    return true;
+}
+
+bool int_vector_push(IntVector* vector, int value) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (vector->size == vector->capacity) {
+        errno = ENOMEM;
+        return false;
+    }
+    vector->data[vector->size] = value;
+    vector->size++;
+    return true;
+}
+
+// out may be null to discard the removed element.
+bool int_vector_pop(IntVector* vector, int* out) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (vector->size == 0) {
+        errno = ERANGE;
+        return false;
+    }
+    int value = vector->data[vector->size - 1];
+    vector->size--;
+    if (out != nullptr) {
+        *out = value;
+    }
+    return true;
+}
+
+bool int_vector_get(const IntVector* vector, int index, int* out) {
+    if (vector == nullptr || out == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (index < 0 || index >= vector->size) {
+        errno = ERANGE;
+        return false;
+    }
+    *out = vector->data[index];
+    return true;
+}
+
+bool int_vector_set(IntVector* vector, int index, int value) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (index < 0 || index >= vector->size) {
+        errno = ERANGE;
+        return false;
+    }
+    vector->data[index] = value;
+    return true;
+}
+
+bool int_vector_insert(IntVector* vector, int index, int value) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (index < 0 || index > vector->size) {
+        errno = ERANGE;
+        return false;
+    }
+    if (vector->size == vector->capacity) {
+        errno = ENOMEM;
+        return false;
+    }
+    int i = vector->size;
+    while (i > index) {
+        vector->data[i] = vector->data[i - 1];
+        i--;
+    }
+    vector->data[index] = value;
+    vector->size++;
+    return true;
+}
+
+bool int_vector_erase(IntVector* vector, int index) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (index < 0 || index >= vector->size) {
+        errno = ERANGE;
+        return false;
+    }
+    int i = index;
+    while (i < vector->size - 1) {
+        vector->data[i] = vector->data[i + 1];
+        i++;
+    }
+    vector->size--;
+    return true;
+}
+
+void int_vector_clear(IntVector* vector) {
+    if (vector == nullptr) {
+        errno = EINVAL;
+        return;
+    }
+    vector->size = 0;
+}

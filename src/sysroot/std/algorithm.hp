@@ -1,0 +1,138 @@
+#pragma once
+#include "errno.hp"
+
+int min_int(int a, int b) {
+    return a < b ? a : b;
+}
+
+int max_int(int a, int b) {
+    return a > b ? a : b;
+}
+
+int clamp_int(int value, int low, int high) {
+    if (low > high) {
+        errno = EINVAL;
+        return value;
+    }
+    if (value < low) {
+        return low;
+    }
+    if (value > high) {
+        return high;
+    }
+    return value;
+}
+
+bool reverse_int(int* data, int count) {
+    if (count < 0 || (data == nullptr && count > 0)) {
+        errno = EINVAL;
+        return false;
+    }
+    int left = 0;
+    int right = count - 1;
+    while (left < right) {
+        int temp = data[left];
+        data[left] = data[right];
+        data[right] = temp;
+        left++;
+        right--;
+    }
+    return true;
+}
+
+void cp_internal_sift_down(int* data, int root, int count) {
+    // A node has a child iff root <= (count - 2)/2, for count >= 2.
+    // Check before computing root*2+1 to avoid signed integer overflow.
+    if (count < 2) {
+        return;
+    }
+    while (root <= (count - 2) / 2) {
+        int child = root * 2 + 1;
+        if (child + 1 < count) {
+            if (data[child] < data[child + 1]) {
+                child++;
+            }
+        }
+        if (data[root] >= data[child]) {
+            return;
+        }
+        int temp = data[root];
+        data[root] = data[child];
+        data[child] = temp;
+        root = child;
+    }
+}
+
+// In-place heapsort: O(n log n), O(1) auxiliary space, not stable.
+bool sort_int(int* data, int count) {
+    if (count < 0 || (data == nullptr && count > 0)) {
+        errno = EINVAL;
+        return false;
+    }
+    int start = count / 2;
+    while (start > 0) {
+        start--;
+        cp_internal_sift_down(data, start, count);
+    }
+    int end = count;
+    while (end > 1) {
+        end--;
+        int temp = data[0];
+        data[0] = data[end];
+        data[end] = temp;
+        cp_internal_sift_down(data, 0, end);
+    }
+    return true;
+}
+
+// Search requires ascending sorted input. Bounds return insertion index [0,n].
+// Invalid arguments return -1 + EINVAL. No subtraction-based comparisons.
+int lower_bound_int(const int* data, int count, int key) {
+    if (count < 0 || (data == nullptr && count > 0)) {
+        errno = EINVAL;
+        return -1;
+    }
+    int left = 0;
+    int right = count;
+    while (left < right) {
+        int mid = left + (right - left) / 2;
+        if (data[mid] < key) {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
+    }
+    return left;
+}
+
+int upper_bound_int(const int* data, int count, int key) {
+    if (count < 0 || (data == nullptr && count > 0)) {
+        errno = EINVAL;
+        return -1;
+    }
+    int left = 0;
+    int right = count;
+    while (left < right) {
+        int mid = left + (right - left) / 2;
+        if (data[mid] <= key) {
+            left = mid + 1;
+        } else {
+            right = mid;
+        }
+    }
+    return left;
+}
+
+// First matching index, or -1 if absent. Absence does not change errno.
+int binary_search_int(const int* data, int count, int key) {
+    int index = lower_bound_int(data, count, key);
+    if (index < 0) {
+        return -1;
+    }
+    if (index < count) {
+        if (data[index] == key) {
+            return index;
+        }
+    }
+    return -1;
+}

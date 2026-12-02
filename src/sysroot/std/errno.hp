@@ -1,0 +1,5 @@
+#pragma once
+#include "errors.hp"
+
+// One definition per image; multi-object programs use <std/api.hp> instead.
+int errno = 0;

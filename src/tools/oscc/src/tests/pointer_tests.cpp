@@ -1,0 +1,416 @@
+#include "test_helpers.h"
+
+using namespace test;
+
+int run_pointer_tests() {
+    std::cout << "\n=== Pointer Tests ===\n\n";
+
+    cleanup_test_dir();
+    write_test_file("dummy", "");
+
+    // ---- Pointer Arithmetic ----
+    std::cout << "\n-- Pointer Arithmetic --\n";
+
+    check("pointer add on int array",
+        compile_and_run(R"(
+            int read_second(int* p) {
+                p = p + 1;
+                return p[0];
+            }
+
+            int main() {
+                int arr[3];
+                arr[0] = 10;
+                arr[1] = 20;
+                arr[2] = 30;
+                return read_second(arr);
+            }
+        )") == 20);
+
+    check("pointer sub on int array",
+        compile_and_run(R"(
+            int main() {
+                int arr[3];
+                int* p = arr;
+                arr[0] = 10;
+                arr[1] = 20;
+                arr[2] = 30;
+                p = p + 2;
+                p = p - 1;
+                return p[0];
+            }
+        )") == 20);
+
+    check("numeric plus pointer",
+        compile_and_run(R"(
+            int main() {
+                int arr[3];
+                int* p = arr;
+                arr[0] = 10;
+                arr[1] = 20;
+                arr[2] = 30;
+                p = 2 + p;
+                return p[0];
+            }
+        )") == 30);
+
+    check("char pointer arithmetic",
+        compile_and_run(R"(
+            int main() {
+                char arr[3];
+                char* p = arr;
+                arr[0] = 'A';
+                arr[1] = 'B';
+                arr[2] = 'C';
+                p = p + 1;
+                return p[0];
+            }
+        )") == 66);
+
+    // ---- Bool and Nullptr ----
+    std::cout << "\n-- Bool and Nullptr --\n";
+
+    check("bool true",
+        compile_and_run(R"(
+        int main() {
+            bool a = true;
+            if (a) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("bool false",
+        compile_and_run(R"(
+        int main() {
+            bool a = false;
+            if (a) { return 1; }
+            return 0;
+        }
+    )") == 0);
+
+    check("bool from comparison",
+        compile_and_run(R"(
+        int main() {
+            bool a = 5 > 3;
+            if (a) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("nullptr to pointer",
+        compile_and_run(R"(
+        int main() {
+            int* p = nullptr;
+            if (p == nullptr) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("bool in loop",
+        compile_and_run(R"(
+        int main() {
+            bool running = true;
+            int count = 0;
+            while (running) {
+                count++;
+                if (count == 5) {
+                    running = false;
+                }
+            }
+            return count;
+        }
+    )") == 5);
+
+    check("bool not",
+        compile_and_run(R"(
+        int main() {
+            bool a = true;
+            bool b = !a;
+            if (b) { return 1; }
+            return 0;
+        }
+    )") == 0);
+
+    check("bool and",
+        compile_and_run(R"(
+        int main() {
+            bool a = true;
+            bool b = false;
+            if (a && b) { return 1; }
+            return 0;
+        }
+    )") == 0);
+
+    check("bool or",
+        compile_and_run(R"(
+        int main() {
+            bool a = true;
+            bool b = false;
+            if (a || b) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("nullptr not equal valid pointer",
+        compile_and_run(R"(
+        int main() {
+            int arr[2];
+            arr[0] = 42;
+            int* p = arr;
+            if (p != nullptr) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("bool as int",
+        compile_and_run(R"(
+        int main() {
+            bool a = true;
+            bool b = true;
+            int sum = a + b;
+            return sum;
+        }
+    )") == 2);
+
+    check("int to bool",
+        compile_and_run(R"(
+        int main() {
+            int x = 42;
+            bool b = x;
+            if (b) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("nullptr assign and check",
+        compile_and_run(R"(
+        int main() {
+            int arr[2];
+            int* p = arr;
+            p = nullptr;
+            if (p == nullptr) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("bool function return",
+        compile_and_run(R"(
+        bool is_positive(int x) {
+            return x > 0;
+        }
+
+        int main() {
+            if (is_positive(5)) { return 1; }
+            return 0;
+        }
+    )") == 1);
+
+    check("bool array",
+        compile_and_run(R"(
+        int main() {
+            bool arr[3];
+            arr[0] = true;
+            arr[1] = false;
+            arr[2] = true;
+            int count = 0;
+            int i = 0;
+            while (i < 3) {
+                if (arr[i]) { count++; }
+                i++;
+            }
+            return count;
+        }
+    )") == 2);
+
+    // ---- Edge Cases ----
+    std::cout << "\n-- Edge Cases --\n";
+
+    check("array size 1",
+        compile_and_run(R"(
+            int main() {
+                int arr[1];
+                arr[0] = 42;
+                return arr[0];
+            }
+        )") == 42);
+
+    check("nested array indexing",
+        compile_and_run(R"(
+            int main() {
+                int a[3];
+                int b[3];
+                a[0] = 5;
+                a[1] = 10;
+                a[2] = 15;
+                b[0] = 0;
+                b[1] = 2;
+                b[2] = 1;
+                return a[b[1]];
+            }
+        )") == 15);
+
+    check("pointer reassign",
+        compile_and_run(R"(
+            int main() {
+                int a[2];
+                int b[2];
+                a[0] = 10;
+                b[0] = 20;
+                int* p = a;
+                int r1 = p[0];
+                p = b;
+                int r2 = p[0];
+                return r1 + r2;
+            }
+        )") == 30);
+
+    check("array in if branch",
+        compile_and_run(R"(
+            int main() {
+                int arr[2];
+                arr[0] = 1;
+                arr[1] = 2;
+                int r = 0;
+                if (arr[0] < arr[1]) {
+                    r = arr[1];
+                } else {
+                    r = arr[0];
+                }
+                return r;
+            }
+        )") == 2);
+
+    check("array in for loop",
+        compile_and_run(R"(
+            int main() {
+                int arr[10];
+                int i;
+                for (i = 0; i < 10; i++) {
+                    arr[i] = i * i;
+                }
+                return arr[9];
+            }
+        )") == 81);
+
+    check("pointer from function return used",
+        compile_and_run(R"(
+            int get(int* arr, int i) {
+                return arr[i];
+            }
+
+            int main() {
+                int arr[3];
+                arr[0] = 100;
+                arr[1] = 200;
+                arr[2] = 300;
+                return get(arr, 0) + get(arr, 2);
+            }
+        )") == 400);
+
+    check("two arrays same function",
+        compile_and_run(R"(
+            int main() {
+                int a[3];
+                int b[3];
+                int i = 0;
+                while (i < 3) {
+                    a[i] = i + 1;
+                    b[i] = (i + 1) * 10;
+                    i++;
+                }
+                return a[2] + b[2];
+            }
+        )") == 33);
+
+    check("char array as bytes",
+        compile_and_run(R"(
+            int main() {
+                char buf[4];
+                buf[0] = 1;
+                buf[1] = 2;
+                buf[2] = 3;
+                buf[3] = 4;
+                return buf[0] + buf[1] + buf[2] + buf[3];
+            }
+        )") == 10);
+
+    check("pointer walk forward",
+        compile_and_run(R"(
+            int main() {
+                int arr[4];
+                arr[0] = 10;
+                arr[1] = 20;
+                arr[2] = 30;
+                arr[3] = 40;
+                int* p = arr;
+                int sum = 0;
+                int i = 0;
+                while (i < 4) {
+                    sum += p[0];
+                    p = p + 1;
+                    i++;
+                }
+                return sum;
+            }
+        )") == 100);
+
+    check("decrement pointer",
+        compile_and_run(R"(
+            int main() {
+                int arr[3];
+                arr[0] = 5;
+                arr[1] = 10;
+                arr[2] = 15;
+                int* p = arr + 2;
+                p = p - 1;
+                return p[0];
+            }
+        )") == 10);
+
+    check("string and multiple arrays",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    int a[2];
+                    int b[2];
+                    a[0] = 1;
+                    a[1] = 2;
+                    b[0] = 3;
+                    b[1] = 4;
+                    __syscall(1, "ok");
+                    return a[0] + a[1] + b[0] + b[1];
+                }
+            )");
+            return code == 10 && get_output() == "ok";
+        }());
+
+    check("zero length iteration",
+        compile_and_run(R"(
+            int main() {
+                int arr[5];
+                int i = 0;
+                while (i < 0) {
+                    arr[i] = 99;
+                    i++;
+                }
+                return 0;
+            }
+        )") == 0);
+
+    check("array passed twice",
+        compile_and_run(R"(
+            int first(int* a) { return a[0]; }
+            int second(int* a) { return a[1]; }
+
+            int main() {
+                int arr[2];
+                arr[0] = 11;
+                arr[1] = 22;
+                return first(arr) + second(arr);
+            }
+        )") == 33);
+
+    cleanup_test_dir();
+
+    return 0;
+}

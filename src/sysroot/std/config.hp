@@ -1,0 +1,6 @@
+#pragma once
+
+#define CP_STDLIB_VERSION 1
+#define CP_STDLIB_VERSION_TEXT "0.1.0"
+#define EOF (-1)
+#define RAND_MAX 2147483646

@@ -1,0 +1,303 @@
+#pragma once
+
+#include <iostream>
+#include <string>
+#include <vector>
+#include <filesystem>
+#include <fstream>
+
+#include <oscc/frontend/lexer.h>
+#include <oscc/frontend/parser.h>
+#include <oscc/frontend/preprocessor.h>
+#include <oscc/frontend/token.h>
+#include <oscc/semantic/semantic_analyzer.h>
+#include <oscc/codegen/bytecode_generator.h>
+#include <oscc/codegen/image_writer.h>
+
+#include <runtime/api.h>
+
+namespace test {
+
+    // ==================== COUNTERS ====================
+
+    inline int& passed() {
+        static int value = 0;
+        return value;
+    }
+
+    inline int& failed() {
+        static int value = 0;
+        return value;
+    }
+
+    inline void check(const char* name, bool result) {
+        if (result) {
+            std::cout << "  [PASS] " << name << "\n";
+            ++passed();
+        }
+        else {
+            std::cout << "  [FAIL] " << name << "\n";
+            ++failed();
+        }
+    }
+
+    // ==================== OUTPUT CAPTURE ====================
+
+    inline std::string& test_output() {
+        static std::string value;
+        return value;
+    }
+
+    inline int32_t test_syscall_handler(
+        int32_t syscall_id,
+        int32_t* args,
+        uint32_t arg_count,
+        void* user_data,
+        uint8_t* memory_base,
+        uint32_t memory_size
+    ) {
+        (void)user_data;
+
+        switch (syscall_id) {
+        case 1: {
+            if (arg_count < 1 || args == nullptr) return -1;
+            int32_t addr = args[0];
+            if (addr < 0 || memory_base == nullptr) return -1;
+            if (static_cast<uint32_t>(addr) >= memory_size) return -1;
+
+            const char* str = reinterpret_cast<const char*>(memory_base + addr);
+            test_output() += str;
+            return 0;
+        }
+
+        default:
+            return -1;
+        }
+    }
+
+    inline std::string get_output() {
+        return test_output();
+    }
+
+    // ==================== VM EXECUTION ====================
+
+    inline int run_image(const std::vector<uint8_t>& image) {
+        if (image.empty()) {
+            return -9997;
+        }
+
+        std::vector<uint8_t> test_memory(64 * 1024, 0);
+
+        runtime::VMConfig config = runtime::create_default_config();
+        config.syscall_handler = test_syscall_handler;
+        config.user_data = nullptr;
+        config.memory_base = test_memory.data();
+        config.memory_size = static_cast<uint32_t>(test_memory.size());
+        config.heap_start = 4;
+
+        runtime::ExecResult result =
+            runtime::execute_image(image.data(),
+                static_cast<uint32_t>(image.size()), config);
+
+        if (!result.success) {
+            std::cout << "    [ERROR] vm failed with error code " << result.error_code << "\n";
+            return -result.error_code;
+        }
+
+        return result.exit_code;
+    }
+
+    // ==================== COMPILE HELPERS ====================
+
+    inline int compile_and_run(const std::string& code) {
+        test_output().clear();
+
+        oscc::frontend::Lexer lexer(code, "<test>");
+
+        std::vector<oscc::frontend::Token> tokens;
+        while (true) {
+            oscc::frontend::Token token = lexer.get_next_token();
+            tokens.push_back(token);
+
+            if (token.type == oscc::frontend::TokenType::END_OF_FILE) {
+                break;
+            }
+        }
+
+        oscc::frontend::Parser parser(std::move(tokens));
+        auto program = parser.parse_program();
+
+        if (parser.has_errors()) {
+            std::cout << "    [ERROR] parse failed\n";
+            for (const auto& err : parser.get_errors()) {
+                std::cout << "      " << err.message
+                    << " at line " << err.line
+                    << " col " << err.column << "\n";
+            }
+            return -9999;
+        }
+
+        oscc::semantic::SemanticAnalyzer semantic;
+        if (!semantic.analyze(*program, "<test>")) {
+            std::cout << "    [ERROR] semantic failed\n";
+            for (const auto& err : semantic.get_errors()) {
+                std::cout << "      " << err.message
+                    << " at line " << err.line
+                    << " col " << err.column << "\n";
+            }
+            return -9998;
+        }
+
+        oscc::codegen::BytecodeGenerator generator;
+        auto module = generator.generate(*program);
+
+        oscc::codegen::ImageWriter writer;
+        auto image = writer.write_runtime_image(module, generator.get_string_table());
+
+        return run_image(image);
+    }
+
+    // ==================== FILE HELPERS ====================
+
+    inline const std::string& test_dir() {
+        static const std::string value = "__test_tmp";
+        return value;
+    }
+
+    inline void write_test_file(const std::string& relative_path, const std::string& content) {
+        namespace fs = std::filesystem;
+
+        const fs::path full_path = fs::path(test_dir()) / fs::path(relative_path);
+        const fs::path parent = full_path.parent_path();
+
+        if (!parent.empty()) {
+            fs::create_directories(parent);
+        }
+
+        std::ofstream out(full_path, std::ios::binary);
+        out << content;
+    }
+
+    inline void cleanup_test_dir() {
+        namespace fs = std::filesystem;
+
+        std::error_code ec;
+        fs::remove_all(test_dir(), ec);
+    }
+
+    inline std::string test_file_path(const std::string& relative_path) {
+        namespace fs = std::filesystem;
+        return (fs::path(test_dir()) / fs::path(relative_path)).string();
+    }
+
+    inline int compile_file_and_run(const std::string& main_file) {
+        test_output().clear();
+
+        const std::string sysroot = test_file_path("sysroot");
+        const std::string input_path = test_file_path(main_file);
+
+        oscc::frontend::Preprocessor preprocessor(sysroot);
+
+        const bool preprocess_success = preprocessor.process(input_path);
+
+        if (!preprocess_success || preprocessor.has_errors()) {
+            std::cout << "    [ERROR] preprocess failed\n";
+            for (const auto& error : preprocessor.get_errors()) {
+                std::cout << "      " << error.message
+                    << " at line " << error.line
+                    << " col " << error.column << "\n";
+            }
+            return -9996;
+        }
+
+        oscc::frontend::Parser parser(preprocessor.get_tokens());
+        auto program = parser.parse_program();
+
+        if (parser.has_errors()) {
+            std::cout << "    [ERROR] parse failed\n";
+            for (const auto& error : parser.get_errors()) {
+                std::cout << "      " << error.message
+                    << " at line " << error.line
+                    << " col " << error.column << "\n";
+            }
+            return -9999;
+        }
+
+        oscc::semantic::SemanticAnalyzer semantic;
+        if (!semantic.analyze(*program, input_path)) {
+            std::cout << "    [ERROR] semantic failed\n";
+            for (const auto& error : semantic.get_errors()) {
+                std::cout << "      " << error.message
+                    << " at line " << error.line
+                    << " col " << error.column << "\n";
+            }
+            return -9998;
+        }
+
+        oscc::codegen::BytecodeGenerator generator;
+        auto module = generator.generate(*program);
+
+        oscc::codegen::ImageWriter writer;
+        auto image = writer.write_runtime_image(module, generator.get_string_table());
+
+        return run_image(image);
+    }
+
+    inline bool preprocess_fails(const std::string& main_file, const std::string& expected_substr) {
+        const std::string sysroot = test_file_path("sysroot");
+        const std::string input_path = test_file_path(main_file);
+
+        oscc::frontend::Preprocessor preprocessor(sysroot);
+
+        const bool success = preprocessor.process(input_path);
+
+        if (success && !preprocessor.has_errors()) {
+            return false;
+        }
+
+        for (const auto& error : preprocessor.get_errors()) {
+            if (error.message.find(expected_substr) != std::string::npos) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    inline bool preprocess_error_count(const std::string& main_file, size_t expected_count) {
+        const std::string sysroot = test_file_path("sysroot");
+        const std::string input_path = test_file_path(main_file);
+
+        oscc::frontend::Preprocessor preprocessor(sysroot);
+        preprocessor.process(input_path);
+
+        return preprocessor.get_errors().size() == expected_count;
+    }
+
+    inline bool parse_fails_in_file(const std::string& main_file, const std::string& expected_file_substr) {
+        const std::string sysroot = test_file_path("sysroot");
+        const std::string input_path = test_file_path(main_file);
+
+        oscc::frontend::Preprocessor preprocessor(sysroot);
+
+        if (!preprocessor.process(input_path)) {
+            return false;
+        }
+
+        oscc::frontend::Parser parser(preprocessor.get_tokens());
+        parser.parse_program();
+
+        if (!parser.has_errors()) {
+            return false;
+        }
+
+        for (const auto& error : parser.get_errors()) {
+            if (error.file.find(expected_file_substr) != std::string::npos) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+} // namespace test

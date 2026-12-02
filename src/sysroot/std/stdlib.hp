@@ -1,0 +1,283 @@
+#pragma once
+#include "types.hp"
+#include "limits.hp"
+#include "config.hp"
+#include "errno.hp"
+#include "ctype.hp"
+
+// Unlike C's undefined abs(INT_MIN), saturate and report ERANGE.
+int abs(int value) {
+    if (value == INT_MIN) {
+        errno = ERANGE;
+        return INT_MAX;
+    }
+    if (value < 0) {
+        return -value;
+    }
+    return value;
+}
+
+long labs(long value) {
+    if (value == LONG_MIN) {
+        errno = ERANGE;
+        return LONG_MAX;
+    }
+    if (value < 0) {
+        return -value;
+    }
+    return value;
+}
+
+bool divmod(int numerator, int denominator, DivResult* result) {
+    if (result == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    if (denominator == 0) {
+        errno = EDOM;
+        return false;
+    }
+    if (numerator == INT_MIN && denominator == -1) {
+        errno = ERANGE;
+        return false;
+    }
+    result->quot = numerator / denominator;
+    result->rem = numerator % denominator;
+    return true;
+}
+
+int cp_internal_digit_value(int c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'z') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'Z') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
+// base 0 or 2..36. end is a byte offset, including leading whitespace/sign.
+// On overflow: consume all valid digits, saturate, return false + ERANGE.
+// On no conversion / invalid base: value = 0, end = 0, error = EINVAL.
+// Uses negative accumulation so INT_MIN does not overflow during parsing.
+bool parse_int(const char* text, int base, IntParseResult* result) {
+    if (result == nullptr) {
+        errno = EINVAL;
+        return false;
+    }
+    result->value = 0;
+    result->end = 0;
+    result->error = 0;
+    if (text == nullptr) {
+        result->error = EINVAL;
+        errno = EINVAL;
+        return false;
+    }
+    if (base != 0) {
+        if (base < 2 || base > 36) {
+            result->error = EINVAL;
+            errno = EINVAL;
+            return false;
+        }
+    }
+
+    size_t i = 0;
+    while (isspace(text[i])) {
+        i++;
+    }
+    bool negative = false;
+    if (text[i] == '-' || text[i] == '+') {
+        negative = text[i] == '-';
+        i++;
+    }
+
+    // Only skip 0x when at least one hexadecimal digit follows it.
+    bool hex_prefix = false;
+    if (text[i] == '0') {
+        if (text[i + 1] == 'x' || text[i + 1] == 'X') {
+            int first_hex = cp_internal_digit_value(text[i + 2]);
+            hex_prefix = first_hex >= 0 && first_hex < 16;
+        }
+    }
+    if (base == 0) {
+        if (hex_prefix) {
+            base = 16;
+            i = i + 2;
+        } else {
+            if (text[i] == '0') {
+                base = 8;
+            } else {
+                base = 10;
+            }
+        }
+    } else {
+        if (base == 16 && hex_prefix) {
+            i = i + 2;
+        }
+    }
+
+    int limit = -INT_MAX;
+    if (negative) {
+        limit = INT_MIN;
+    }
+    int cutoff = limit / base;
+    int accumulator = 0;
+    bool any = false;
+    bool overflow = false;
+    while (true) {
+        int digit = cp_internal_digit_value(text[i]);
+        if (digit < 0 || digit >= base) {
+            break;
+        }
+        any = true;
+        if (!overflow) {
+            if (accumulator < cutoff) {
+                overflow = true;
+            } else {
+                int product = accumulator * base;
+                if (product < limit + digit) {
+                    overflow = true;
+                } else {
+                    accumulator = product - digit;
+                }
+            }
+        }
+        i++;
+    }
+
+    if (!any) {
+        result->error = EINVAL;
+        errno = EINVAL;
+        return false;
+    }
+    result->end = i;
+    if (overflow) {
+        result->value = INT_MAX;
+        if (negative) {
+            result->value = INT_MIN;
+        }
+        result->error = ERANGE;
+        errno = ERANGE;
+        return false;
+    }
+    if (negative) {
+        result->value = accumulator;
+    } else {
+        result->value = -accumulator;
+    }
+    return true;
+}
+
+int atoi(const char* text) {
+    IntParseResult result;
+    parse_int(text, 10, &result);
+    return result.value;
+}
+
+long atol(const char* text) {
+    return atoi(text);
+}
+
+// Format into a caller-owned buffer, base 2..36, lowercase digits.
+// Return written length or -1. Failure empties dst when capacity > 0.
+// A minus sign is emitted for negative values in every base.
+int itoa(int value, char* dst, size_t capacity, int base) {
+    if (capacity > 0 && dst != nullptr) {
+        dst[0] = 0;
+    }
+    if (dst == nullptr || base < 2 || base > 36) {
+        errno = EINVAL;
+        return -1;
+    }
+    char reverse[32];
+    const char* digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+    int current = value;
+    if (current > 0) {
+        current = -current;
+    }
+    int length = 0;
+    do {
+        int digit = -(current % base);
+        reverse[length] = digits[digit];
+        length++;
+        current = current / base;
+    } while (current != 0);
+
+    int required = length;
+    if (value < 0) {
+        required++;
+    }
+    if (capacity <= (size_t)required) {
+        errno = ERANGE;
+        return -1;
+    }
+    int offset = 0;
+    if (value < 0) {
+        dst[0] = '-';
+        offset = 1;
+    }
+    int i = 0;
+    while (i < length) {
+        dst[offset + i] = reverse[length - i - 1];
+        i++;
+    }
+    dst[required] = 0;
+    return required;
+}
+
+int utoa(unsigned int value, char* dst, size_t capacity, int base) {
+    if (capacity > 0 && dst != nullptr) {
+        dst[0] = 0;
+    }
+    if (dst == nullptr || base < 2 || base > 36) {
+        errno = EINVAL;
+        return -1;
+    }
+    char reverse[32];
+    const char* digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+    unsigned int radix = base;
+    int length = 0;
+    do {
+        int digit = (int)(value % radix);
+        reverse[length] = digits[digit];
+        length++;
+        value = value / radix;
+    } while (value != 0);
+    if (capacity <= (size_t)length) {
+        errno = ERANGE;
+        return -1;
+    }
+    int i = 0;
+    while (i < length) {
+        dst[i] = reverse[length - i - 1];
+        i++;
+    }
+    dst[length] = 0;
+    return length;
+}
+
+// Park-Miller / Schrage: no bitwise operators or signed-overflow dependence.
+// Library-global state, deliberately not cryptographic or thread-safe.
+int cp_internal_random_state = 1;
+
+void srand(unsigned int seed) {
+    unsigned int modulus = 2147483647;
+    cp_internal_random_state = (int)(seed % modulus);
+    if (cp_internal_random_state == 0) {
+        cp_internal_random_state = 1;
+    }
+}
+
+int rand() {
+    int high = cp_internal_random_state / 127773;
+    int low = cp_internal_random_state % 127773;
+    int next = 16807 * low - 2836 * high;
+    if (next <= 0) {
+        next = next + 2147483647;
+    }
+    cp_internal_random_state = next;
+    return next;
+}

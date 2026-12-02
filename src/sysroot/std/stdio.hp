@@ -1,0 +1,56 @@
+#pragma once
+#include "config.hp"
+#include "errno.hp"
+#include "stdlib.hp"
+
+// The only host service established by the tests: NUL-terminated text output.
+// print / print_int / print_uint return the syscall status (normally 0).
+int print(const char* text) {
+    if (text == nullptr) {
+        errno = EINVAL;
+        return EOF;
+    }
+    return __syscall(1, text);
+}
+
+int puts(const char* text) {
+    if (print(text) < 0) {
+        return EOF;
+    }
+    if (print("\n") < 0) {
+        return EOF;
+    }
+    return 0;
+}
+
+int putchar(int c) {
+    int byte = (unsigned char)c;
+    // This host ABI cannot transmit embedded zero bytes.
+    if (byte == 0) {
+        errno = EINVAL;
+        return EOF;
+    }
+    char buffer[2];
+    buffer[0] = (char)byte;
+    buffer[1] = 0;
+    if (print(buffer) < 0) {
+        return EOF;
+    }
+    return byte;
+}
+
+int print_int(int value) {
+    char buffer[12];
+    if (itoa(value, buffer, 12, 10) < 0) {
+        return EOF;
+    }
+    return print(buffer);
+}
+
+int print_uint(unsigned int value) {
+    char buffer[11];
+    if (utoa(value, buffer, 11, 10) < 0) {
+        return EOF;
+    }
+    return print(buffer);
+}

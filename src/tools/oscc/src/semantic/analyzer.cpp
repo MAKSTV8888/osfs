@@ -1,0 +1,118 @@
+#include <oscc/semantic/semantic_analyzer.h>
+
+namespace oscc::semantic {
+
+    namespace {
+
+        oscc::frontend::Type make_type(oscc::frontend::TypeKind kind, uint32_t pointer_depth = 0) {
+            return oscc::frontend::Type{ kind, pointer_depth };
+        }
+
+        oscc::frontend::Type make_int_type() {
+            return make_type(oscc::frontend::TypeKind::INT);
+        }
+
+    } // namespace
+
+    bool SemanticAnalyzer::analyze(const oscc::frontend::Program& program, const std::string& file) {
+        reset();
+
+        _current_file = file;
+
+        collect_functions(program);
+        collect_structs(program);
+        collect_enums(program);
+        collect_unions(program);
+
+        for (const auto& global : program.globals) {
+            if (!global) {
+                continue;
+            }
+
+            if (is_void_type(global->type)) {
+                report_error(
+                    "global variable '" + global->name + "' cannot have type void",
+                    global->line,
+                    global->column
+                );
+                continue;
+            }
+
+            if (_globals.find(global->name) != _globals.end()) {
+                report_error(
+                    "global variable '" + global->name + "' is already defined",
+                    global->line,
+                    global->column
+                );
+                continue;
+            }
+
+            _globals.emplace(global->name, VariableSymbol{ global->type, false, 0 });
+
+            if (global->is_extern) {
+                if (global->initializer) {
+                    report_error(
+                        "extern variable '" + global->name + "' cannot have an initializer",
+                        global->line,
+                        global->column
+                    );
+                }
+
+                continue;
+            }
+
+            if (global->initializer) {
+                oscc::frontend::Type initializer_type = analyze_expression(*global->initializer);
+
+                if (!is_assignable(global->type, initializer_type)) {
+                    report_error(
+                        "cannot initialize variable '" + global->name + "' with incompatible type",
+                        global->line,
+                        global->column
+                    );
+                }
+            }
+
+            if (global->type.is_const && !global->initializer) {
+                report_error(
+                    "const variable '" + global->name + "' must be initialized",
+                    global->line,
+                    global->column
+                );
+            }
+        }
+
+        for (const auto& function : program.functions) {
+            if (function && !function->is_extern) {
+                analyze_function(*function);
+            }
+        }
+
+        return _errors.empty();
+    }
+
+    const std::vector<oscc::frontend::CompileError>& SemanticAnalyzer::get_errors() const {
+        return _errors;
+    }
+
+    void SemanticAnalyzer::reset() {
+        _current_file.clear();
+        _errors.clear();
+
+        _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID };
+        _has_current_function = false;
+        _loop_depth = 0;
+
+        _functions.clear();
+        _scopes.clear();
+        _globals.clear();
+        _structs.clear();
+        _enums.clear();
+        _unions.clear();
+    }
+
+    void SemanticAnalyzer::report_error(const std::string& message, uint32_t line, uint32_t column) {
+        _errors.push_back(oscc::frontend::CompileError{ message, _current_file, line, column });
+    }
+
+} // namespace oscc::semantic

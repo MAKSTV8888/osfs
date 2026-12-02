@@ -1,0 +1,241 @@
+#include <oscc/semantic/semantic_analyzer.h>
+
+namespace oscc::semantic {
+
+    uint32_t SemanticAnalyzer::compute_type_size(oscc::frontend::Type type) const {
+        if (type.pointer_depth > 0) {
+            return 4;
+        }
+
+        switch (type.kind) {
+        case oscc::frontend::TypeKind::CHAR:
+            return 1;
+
+        case oscc::frontend::TypeKind::BOOL:
+            return 1;
+
+        case oscc::frontend::TypeKind::SHORT:
+            return 2;
+
+        case oscc::frontend::TypeKind::LONG:
+            return 4;
+
+        case oscc::frontend::TypeKind::INT:
+            return 4;
+
+        case oscc::frontend::TypeKind::FLOAT:
+            return 4;
+
+        case oscc::frontend::TypeKind::FUNCTION_POINTER:
+            return 4;
+
+        case oscc::frontend::TypeKind::STRUCT: {
+            StructSymbol symbol{};
+            if (lookup_struct(type.struct_name, symbol)) {
+                return symbol.total_size;
+            }
+            return 0;
+        }
+
+        case oscc::frontend::TypeKind::ENUM:
+            return 4;
+
+        case oscc::frontend::TypeKind::UNION: {
+            UnionSymbol symbol{};
+            if (lookup_union(type.struct_name, symbol)) {
+                return symbol.total_size;
+            }
+            return 0;
+        }
+
+        default:
+            return 4;
+        }
+    }
+
+    bool SemanticAnalyzer::is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const {
+        if (left.kind == oscc::frontend::TypeKind::FUNCTION_POINTER ||
+            right.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+            if (left.kind != oscc::frontend::TypeKind::FUNCTION_POINTER ||
+                right.kind != oscc::frontend::TypeKind::FUNCTION_POINTER ||
+                left.pointer_depth != right.pointer_depth) {
+                return false;
+            }
+
+            if (!left.fn_return_type || !right.fn_return_type) {
+                return false;
+            }
+
+            if (!is_same_type(*left.fn_return_type, *right.fn_return_type)) {
+                return false;
+            }
+
+            if (left.fn_param_types.size() != right.fn_param_types.size()) {
+                return false;
+            }
+
+            for (size_t i = 0; i < left.fn_param_types.size(); ++i) {
+                if (!is_same_type(left.fn_param_types[i], right.fn_param_types[i])) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        if (left.kind != right.kind || left.pointer_depth != right.pointer_depth) {
+            return false;
+        }
+
+        if (left.kind == oscc::frontend::TypeKind::STRUCT ||
+            left.kind == oscc::frontend::TypeKind::ENUM ||
+            left.kind == oscc::frontend::TypeKind::UNION) {
+            return left.struct_name == right.struct_name;
+        }
+
+        return true;
+    }
+
+    bool SemanticAnalyzer::is_assignable(oscc::frontend::Type target, oscc::frontend::Type value) const {
+        if (is_same_type(target, value)) {
+            return true;
+        }
+
+        if (target.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+            if (value.kind == oscc::frontend::TypeKind::VOID &&
+                value.pointer_depth == 1) {
+                return true;
+            }
+
+            return false;
+        }
+
+        if (value.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+            return false;
+        }
+
+        // Plain enum is assignable to/from int
+        if (target.pointer_depth == 0 && value.pointer_depth == 0) {
+            const bool target_plain_enum =
+                target.kind == oscc::frontend::TypeKind::ENUM &&
+                !is_enum_class(target.struct_name);
+
+            const bool value_plain_enum =
+                value.kind == oscc::frontend::TypeKind::ENUM &&
+                !is_enum_class(value.struct_name);
+
+            if (target_plain_enum && value.kind == oscc::frontend::TypeKind::INT) {
+                return true;
+            }
+
+            if (value_plain_enum && target.kind == oscc::frontend::TypeKind::INT) {
+                return true;
+            }
+
+            if (target_plain_enum && value_plain_enum) {
+                return true;
+            }
+
+            if (target.kind == oscc::frontend::TypeKind::FLOAT &&
+                (is_integer_like(value) ||
+                    value.kind == oscc::frontend::TypeKind::FLOAT ||
+                    value_plain_enum)) {
+                return true;
+            }
+
+            if (value.kind == oscc::frontend::TypeKind::FLOAT &&
+                is_integer_like(target)) {
+                return true;
+            }
+        }
+
+        // nullptr assignable to any pointer
+        if (target.pointer_depth > 0 &&
+            value.kind == oscc::frontend::TypeKind::VOID &&
+            value.pointer_depth == 1) {
+            return true;
+        }
+
+        if (target.pointer_depth > 0 || value.pointer_depth > 0) {
+            return target.pointer_depth == value.pointer_depth &&
+                target.kind == value.kind;
+        }
+
+        // Integer-like types are freely assignable to each other
+        if (is_integer_like(target) && is_integer_like(value)) {
+            return true;
+        }
+
+        // bool assignable from int/char and vice versa
+        if (target.pointer_depth == 0 && value.pointer_depth == 0) {
+            if (target.kind == oscc::frontend::TypeKind::BOOL &&
+                (value.kind == oscc::frontend::TypeKind::INT ||
+                    value.kind == oscc::frontend::TypeKind::CHAR)) {
+                return true;
+            }
+
+            if (value.kind == oscc::frontend::TypeKind::BOOL &&
+                (target.kind == oscc::frontend::TypeKind::INT ||
+                    target.kind == oscc::frontend::TypeKind::CHAR)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    bool SemanticAnalyzer::is_condition_type(oscc::frontend::Type type) const {
+        return !is_void_type(type);
+    }
+
+    bool SemanticAnalyzer::is_numeric_type(oscc::frontend::Type type) const {
+        if (type.pointer_depth != 0) {
+            return false;
+        }
+
+        if (type.kind == oscc::frontend::TypeKind::INT ||
+            type.kind == oscc::frontend::TypeKind::CHAR ||
+            type.kind == oscc::frontend::TypeKind::SHORT ||
+            type.kind == oscc::frontend::TypeKind::LONG ||
+            type.kind == oscc::frontend::TypeKind::BOOL ||
+            type.kind == oscc::frontend::TypeKind::FLOAT) {
+            return true;
+        }
+
+        if (type.kind == oscc::frontend::TypeKind::ENUM && !is_enum_class(type.struct_name)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    bool SemanticAnalyzer::is_void_type(oscc::frontend::Type type) const {
+        return type.kind == oscc::frontend::TypeKind::VOID &&
+            type.pointer_depth == 0;
+    }
+
+    bool SemanticAnalyzer::is_integer_like(oscc::frontend::Type type) const {
+        return type.pointer_depth == 0 &&
+            (type.kind == oscc::frontend::TypeKind::INT ||
+                type.kind == oscc::frontend::TypeKind::CHAR ||
+                type.kind == oscc::frontend::TypeKind::SHORT ||
+                type.kind == oscc::frontend::TypeKind::LONG ||
+                type.kind == oscc::frontend::TypeKind::BOOL);
+    }
+
+    bool SemanticAnalyzer::is_aggregate_type(oscc::frontend::Type type) const {
+        return type.pointer_depth == 0 &&
+            (type.kind == oscc::frontend::TypeKind::STRUCT ||
+                type.kind == oscc::frontend::TypeKind::UNION);
+    }
+
+    bool SemanticAnalyzer::is_enum_class(const std::string& name) const {
+        auto found = _enums.find(name);
+        if (found == _enums.end()) {
+            return false;
+        }
+
+        return found->second.is_class;
+    }
+
+} // namespace oscc::semantic

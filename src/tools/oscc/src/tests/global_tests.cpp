@@ -1,0 +1,231 @@
+#include "test_helpers.h"
+
+using namespace test;
+
+int run_global_tests() {
+    std::cout << "\n=== Global Tests ===\n\n";
+
+    cleanup_test_dir();
+    write_test_file("dummy", "");
+
+    // ---- Globals ----
+    std::cout << "\n-- Globals --\n";
+
+    check("global read",
+        compile_and_run(R"(
+            int g = 42;
+            int main() { return g; }
+        )") == 42);
+
+    check("global write",
+        compile_and_run(R"(
+            int g = 1;
+            int main() {
+                g = 7;
+                return g;
+            }
+        )") == 7);
+
+    check("global across functions",
+        compile_and_run(R"(
+            int counter = 0;
+
+            int inc() {
+                counter = counter + 1;
+                return counter;
+            }
+
+            int main() {
+                inc();
+                inc();
+                return counter;
+            }
+        )") == 2);
+
+    check("global default zero",
+        compile_and_run(R"(
+            int g;
+            int main() { return g; }
+        )") == 0);
+
+    // ---- Static ----
+    std::cout << "\n-- Static --\n";
+
+    check("static local basic",
+        compile_and_run(R"(
+            int counter() {
+                static int x = 0;
+                x = x + 1;
+                return x;
+            }
+
+            int main() {
+                counter();
+                counter();
+                return counter();
+            }
+        )") == 3);
+
+    check("static local persists",
+        compile_and_run(R"(
+            int add_ten() {
+                static int total = 0;
+                total = total + 10;
+                return total;
+            }
+
+            int main() {
+                add_ten();
+                add_ten();
+                add_ten();
+                return add_ten();
+            }
+        )") == 40);
+
+    check("static local independent",
+        compile_and_run(R"(
+            int foo() {
+                static int x = 0;
+                x = x + 1;
+                return x;
+            }
+
+            int bar() {
+                static int x = 0;
+                x = x + 10;
+                return x;
+            }
+
+            int main() {
+                foo();
+                foo();
+                bar();
+                return foo() + bar();
+            }
+        )") == 23);
+
+    check("static with no init",
+        compile_and_run(R"(
+            int next() {
+                static int x;
+                x = x + 1;
+                return x;
+            }
+
+            int main() {
+                next();
+                next();
+                return next();
+            }
+        )") == 3);
+
+    check("static const rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    static const int x = 42;
+                    x = 10;
+                    return x;
+                }
+            )");
+            return code == -9998;
+        }());
+
+    // ---- Increment / Decrement ----
+    std::cout << "\n-- Increment / Decrement --\n";
+
+    check("prefix increment",
+        compile_and_run(R"(
+            int main() {
+                int a = 1;
+                return ++a;
+            }
+        )") == 2);
+
+    check("postfix increment returns old value",
+        compile_and_run(R"(
+            int main() {
+                int a = 1;
+                return a++;
+            }
+        )") == 1);
+
+    check("postfix increment updates variable",
+        compile_and_run(R"(
+            int main() {
+                int a = 1;
+                int b = a++;
+                return a + b;
+            }
+        )") == 3);
+
+    check("prefix decrement",
+        compile_and_run(R"(
+            int main() {
+                int a = 3;
+                return --a;
+            }
+        )") == 2);
+
+    check("postfix decrement returns old value",
+        compile_and_run(R"(
+            int main() {
+                int a = 3;
+                return a--;
+            }
+        )") == 3);
+
+    check("mixed update expressions",
+        compile_and_run(R"(
+            int main() {
+                int a = 5;
+                int b = ++a;
+                int c = a--;
+                return a + b + c;
+            }
+        )") == 17);
+
+    check("update global",
+        compile_and_run(R"(
+            int g = 1;
+            int main() {
+                g++;
+                ++g;
+                return g;
+            }
+        )") == 3);
+
+    check("update in while",
+        compile_and_run(R"(
+            int main() {
+                int i = 0;
+                while (i++ < 5) {
+                }
+                return i;
+            }
+        )") == 6);
+
+    check("invalid prefix target",
+        compile_and_run(R"(
+            int main() {
+                ++1;
+                return 0;
+            }
+        )") == -9998);
+
+    check("invalid postfix target",
+        compile_and_run(R"(
+            int value() {
+                return 1;
+            }
+
+            int main() {
+                value()++;
+                return 0;
+            }
+        )") == -9998);
+
+    cleanup_test_dir();
+
+    return 0;
+}

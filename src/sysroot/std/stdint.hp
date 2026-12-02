@@ -1,0 +1,13 @@
+#pragma once
+
+// The 8/16-bit signed representation must be verified with tests/probe.cp.
+typedef signed char int8_t;
+typedef unsigned char uint8_t;
+typedef short int16_t;
+typedef unsigned short uint16_t;
+typedef int int32_t;
+typedef unsigned int uint32_t;
+typedef int intptr_t;
+typedef unsigned int uintptr_t;
+
+// No int64_t: the supplied tests establish sizeof(long) == 4, not 8.

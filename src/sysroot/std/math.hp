@@ -1,0 +1,140 @@
+#pragma once
+#include "errno.hp"
+
+// Single-precision subset. No double, IEEE bit punning, or hidden host libm.
+float fabsf(float x) {
+    if (x < 0.0) {
+        return -x;
+    }
+    return x;
+}
+
+float fminf(float a, float b) {
+    if (a != a) {
+        return b;
+    }
+    if (b != b) {
+        return a;
+    }
+    return a < b ? a : b;
+}
+
+float fmaxf(float a, float b) {
+    if (a != a) {
+        return b;
+    }
+    if (b != b) {
+        return a;
+    }
+    return a > b ? a : b;
+}
+
+float clampf(float value, float low, float high) {
+    if (low > high) {
+        errno = EINVAL;
+        return value;
+    }
+    if (value < low) {
+        return low;
+    }
+    if (value > high) {
+        return high;
+    }
+    return value;
+}
+
+float truncf(float x) {
+    // Binary32 values with |x| >= 2^23 are integral already. This also
+    // bypasses out-of-range float-to-int conversion and handles infinities.
+    if (x != x || x >= 8388608.0 || x <= -8388608.0) {
+        return x;
+    }
+    return (float)(int)x;
+}
+
+float floorf(float x) {
+    float integral = truncf(x);
+    if (integral > x) {
+        return integral - 1.0;
+    }
+    return integral;
+}
+
+float ceilf(float x) {
+    float integral = truncf(x);
+    if (integral < x) {
+        return integral + 1.0;
+    }
+    return integral;
+}
+
+// Halfway cases round away from zero; not banker's rounding.
+float roundf(float x) {
+    float integral = truncf(x);
+    float fraction = x - integral;
+    if (fraction >= 0.5) {
+        return integral + 1.0;
+    }
+    if (fraction <= -0.5) {
+        return integral - 1.0;
+    }
+    return integral;
+}
+
+float sqrtf(float x) {
+    if (x != x) {
+        return x;
+    }
+    if (x < 0.0) {
+        errno = EDOM;
+        return 0.0;
+    }
+    if (x == 0.0) {
+        return x;
+    }
+    if (x == x * 0.5) {
+        return x;
+    }
+
+    // Reduce to [1, 4] to converge uniformly even for subnormal / huge x.
+    float scaled = x;
+    float factor = 1.0;
+    while (scaled > 4.0) {
+        scaled = scaled * 0.25;
+        factor = factor * 2.0;
+    }
+    while (scaled < 1.0) {
+        scaled = scaled * 4.0;
+        factor = factor * 0.5;
+    }
+    float guess = (scaled + 1.0) * 0.5;
+    int i = 0;
+    while (i < 8) {
+        guess = (guess + scaled / guess) * 0.5;
+        i++;
+    }
+    return guess * factor;
+}
+
+// Integer exponent only. Works for INT_MIN without negating the exponent.
+float powif(float base, int exponent) {
+    if (exponent < 0) {
+        if (base == 0.0) {
+            errno = EDOM;
+            return 0.0;
+        }
+        base = 1.0 / base;
+    }
+    float result = 1.0;
+    int n = exponent;
+    while (n != 0) {
+        if (n % 2 != 0) {
+            result = result * base;
+        }
+        n = n / 2;
+        if (n != 0) {
+            base = base * base;
+        }
+    }
+    return result;
+}

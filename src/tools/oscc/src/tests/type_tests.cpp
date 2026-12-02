@@ -1,0 +1,981 @@
+#include "test_helpers.h"
+
+using namespace test;
+
+int run_type_tests() {
+    std::cout << "\n=== Type Tests ===\n\n";
+
+    cleanup_test_dir();
+    write_test_file("dummy", "");
+
+    // ---- Sizeof ----
+    std::cout << "\n-- Sizeof --\n";
+
+    check("sizeof int",
+        compile_and_run(R"(
+            int main() {
+                return sizeof(int);
+            }
+        )") == 4);
+
+    check("sizeof char",
+        compile_and_run(R"(
+            int main() {
+                return sizeof(char);
+            }
+        )") == 1);
+
+    check("sizeof bool",
+        compile_and_run(R"(
+            int main() {
+                return sizeof(bool);
+            }
+        )") == 1);
+
+    check("sizeof pointer",
+        compile_and_run(R"(
+            int main() {
+                return sizeof(int*);
+            }
+        )") == 4);
+
+    check("sizeof variable",
+        compile_and_run(R"(
+            int main() {
+                int x = 10;
+                return sizeof(x);
+            }
+        )") == 4);
+
+    check("sizeof char variable",
+        compile_and_run(R"(
+            int main() {
+                char c = 'A';
+                return sizeof(c);
+            }
+        )") == 1);
+
+    check("sizeof in expression",
+        compile_and_run(R"(
+            int main() {
+                int arr[10];
+                return sizeof(int) * 10;
+            }
+        )") == 40);
+
+    // ---- Unsigned ----
+    std::cout << "\n-- Unsigned --\n";
+
+    check("unsigned int basic",
+        compile_and_run(R"(
+            int main() {
+                unsigned int x = 42;
+                return x;
+            }
+        )") == 42);
+
+    check("unsigned int arithmetic",
+        compile_and_run(R"(
+            int main() {
+                unsigned int a = 10;
+                unsigned int b = 3;
+                return a + b;
+            }
+        )") == 13);
+
+    check("unsigned int division",
+        compile_and_run(R"(
+            int main() {
+                unsigned int a = 10;
+                unsigned int b = 3;
+                return a / b;
+            }
+        )") == 3);
+
+    check("unsigned int modulo",
+        compile_and_run(R"(
+            int main() {
+                unsigned int a = 10;
+                unsigned int b = 3;
+                return a % b;
+            }
+        )") == 1);
+
+    check("unsigned int comparison",
+        compile_and_run(R"(
+            int main() {
+                unsigned int a = 5;
+                unsigned int b = 10;
+                if (a < b) {
+                    return 1;
+                }
+                return 0;
+            }
+        )") == 1);
+
+    check("unsigned shorthand",
+        compile_and_run(R"(
+            int main() {
+                unsigned x = 99;
+                return x;
+            }
+        )") == 99);
+
+    check("unsigned to signed assign",
+        compile_and_run(R"(
+            int main() {
+                unsigned int u = 42;
+                int s = u;
+                return s;
+            }
+        )") == 42);
+
+    check("signed to unsigned assign",
+        compile_and_run(R"(
+            int main() {
+                int s = 42;
+                unsigned int u = s;
+                return u;
+            }
+        )") == 42);
+
+    check("unsigned char",
+        compile_and_run(R"(
+            int main() {
+                unsigned char c = 200;
+                return c;
+            }
+        )") == 200);
+
+    // ---- Short ----
+    std::cout << "\n-- Short --\n";
+
+    check("short basic",
+        compile_and_run(R"(
+            int main() {
+                short x = 42;
+                return x;
+            }
+        )") == 42);
+
+    check("signed short basic",
+        compile_and_run(R"(
+            int main() {
+                signed short x = -5;
+                return x;
+            }
+        )") == -5);
+
+    check("unsigned short basic",
+        compile_and_run(R"(
+            int main() {
+                unsigned short x = 60000;
+                return x;
+            }
+        )") == 60000);
+
+    check("short shorthand",
+        compile_and_run(R"(
+            int main() {
+                short x = 99;
+                return x;
+            }
+        )") == 99);
+
+    check("short int syntax",
+        compile_and_run(R"(
+            int main() {
+                short int x = 1234;
+                return x;
+            }
+        )") == 1234);
+
+    check("unsigned short int syntax",
+        compile_and_run(R"(
+            int main() {
+                unsigned short int x = 50000;
+                return x;
+            }
+        )") == 50000);
+
+    check("short arithmetic",
+        compile_and_run(R"(
+            int main() {
+                short a = 10;
+                short b = 3;
+                return a + b;
+            }
+        )") == 13);
+
+    check("unsigned short comparison",
+        compile_and_run(R"(
+            int main() {
+                unsigned short a = 65000;
+                unsigned short b = 1;
+                if (a > b) {
+                    return 1;
+                }
+                return 0;
+            }
+        )") == 1);
+
+    check("short array",
+        compile_and_run(R"(
+            int main() {
+                short arr[3];
+                arr[0] = 10;
+                arr[1] = 20;
+                arr[2] = 30;
+                return arr[0] + arr[1] + arr[2];
+            }
+        )") == 60);
+
+    check("short struct field",
+        compile_and_run(R"(
+            struct Pair {
+                short a;
+                unsigned short b;
+            };
+
+            int main() {
+                Pair p;
+                p.a = 10;
+                p.b = 20;
+                return p.a + p.b;
+            }
+        )") == 30);
+
+    check("cast to short",
+        compile_and_run(R"(
+            int main() {
+                int x = 1000;
+                short y = (short)x;
+                return y;
+            }
+        )") == 1000);
+
+    check("cast to unsigned short",
+        compile_and_run(R"(
+            int main() {
+                int x = 50000;
+                unsigned short y = (unsigned short)x;
+                return y;
+            }
+        )") == 50000);
+
+    // ---- Float ----
+    std::cout << "\n-- Float --\n";
+
+    check("float literal",
+        compile_and_run(R"(
+            int main() {
+                float x = 1.0;
+                return (int)x;
+            }
+        )") == 1);
+
+    check("float add",
+        compile_and_run(R"(
+            int main() {
+                float a = 1.5;
+                float b = 2.5;
+                return (int)(a + b);
+            }
+        )") == 4);
+
+    check("float sub",
+        compile_and_run(R"(
+            int main() {
+                float a = 10.0;
+                float b = 3.0;
+                return (int)(a - b);
+            }
+        )") == 7);
+
+    check("float mul",
+        compile_and_run(R"(
+            int main() {
+                float a = 3.0;
+                float b = 4.0;
+                return (int)(a * b);
+            }
+        )") == 12);
+
+    check("float div",
+        compile_and_run(R"(
+            int main() {
+                float a = 10.0;
+                float b = 2.0;
+                return (int)(a / b);
+            }
+        )") == 5);
+
+    check("float negate",
+        compile_and_run(R"(
+            int main() {
+                float a = 5.0;
+                float b = -a;
+                return (int)b;
+            }
+        )") == -5);
+
+    check("float compare eq",
+        compile_and_run(R"(
+            int main() {
+                float a = 1.5;
+                float b = 1.5;
+                if (a == b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float compare ne",
+        compile_and_run(R"(
+            int main() {
+                float a = 1.5;
+                float b = 2.5;
+                if (a != b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float compare lt",
+        compile_and_run(R"(
+            int main() {
+                float a = 1.0;
+                float b = 2.0;
+                if (a < b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float compare gt",
+        compile_and_run(R"(
+            int main() {
+                float a = 3.0;
+                float b = 2.0;
+                if (a > b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float compare le",
+        compile_and_run(R"(
+            int main() {
+                float a = 2.0;
+                float b = 2.0;
+                if (a <= b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float compare ge",
+        compile_and_run(R"(
+            int main() {
+                float a = 2.0;
+                float b = 2.0;
+                if (a >= b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float cast int to float",
+        compile_and_run(R"(
+            int main() {
+                int x = 7;
+                float f = (float)x;
+                return (int)f;
+            }
+        )") == 7);
+
+    check("float cast float to int truncate",
+        compile_and_run(R"(
+            int main() {
+                float f = 7.9;
+                return (int)f;
+            }
+        )") == 7);
+
+    check("float cast to bool true",
+        compile_and_run(R"(
+            int main() {
+                float f = 1.5;
+                bool b = (bool)f;
+                if (b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float cast to bool false",
+        compile_and_run(R"(
+            int main() {
+                float f = 0.0;
+                bool b = (bool)f;
+                if (b) { return 1; }
+                return 0;
+            }
+        )") == 0);
+
+    check("float implicit int to float",
+        compile_and_run(R"(
+            int main() {
+                int x = 3;
+                float f = x;
+                return (int)f;
+            }
+        )") == 3);
+
+    check("float mixed add",
+        compile_and_run(R"(
+            int main() {
+                int a = 2;
+                float b = 3.5;
+                float c = a + b;
+                return (int)c;
+            }
+        )") == 5);
+
+    check("float mixed compare",
+        compile_and_run(R"(
+            int main() {
+                int a = 5;
+                float b = 3.0;
+                if (a > b) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float condition truthy",
+        compile_and_run(R"(
+            int main() {
+                float f = 0.1;
+                if (f) { return 1; }
+                return 0;
+            }
+        )") == 1);
+
+    check("float condition falsy",
+        compile_and_run(R"(
+            int main() {
+                float f = 0.0;
+                if (f) { return 1; }
+                return 0;
+            }
+        )") == 0);
+
+    check("float pre increment",
+        compile_and_run(R"(
+            int main() {
+                float f = 1.0;
+                ++f;
+                return (int)f;
+            }
+        )") == 2);
+
+    check("float post increment",
+        compile_and_run(R"(
+            int main() {
+                float f = 1.0;
+                float old = f++;
+                return (int)old + (int)f;
+            }
+        )") == 3);
+
+    check("float pre decrement",
+        compile_and_run(R"(
+            int main() {
+                float f = 5.0;
+                --f;
+                return (int)f;
+            }
+        )") == 4);
+
+    check("float function return",
+        compile_and_run(R"(
+            float half(float x) {
+                return x / 2.0;
+            }
+
+            int main() {
+                float r = half(10.0);
+                return (int)r;
+            }
+        )") == 5);
+
+    check("float function param conversion",
+        compile_and_run(R"(
+            float add_one(float x) {
+                return x + 1.0;
+            }
+
+            int main() {
+                int v = 4;
+                float r = add_one(v);
+                return (int)r;
+            }
+        )") == 5);
+
+    check("float sizeof",
+        compile_and_run(R"(
+            int main() {
+                return sizeof(float);
+            }
+        )") == 4);
+
+    check("float ternary",
+        compile_and_run(R"(
+            int main() {
+                float a = 1.0;
+                float b = 2.0;
+                float r = (a < b) ? a : b;
+                return (int)r;
+            }
+        )") == 1);
+
+    check("float global",
+        compile_and_run(R"(
+            float g = 10.0;
+
+            int main() {
+                g = g + 5.0;
+                return (int)g;
+            }
+        )") == 15);
+
+    check("float array",
+        compile_and_run(R"(
+            int main() {
+                float arr[3];
+                arr[0] = 1.0;
+                arr[1] = 2.0;
+                arr[2] = 3.0;
+                return (int)(arr[0] + arr[1] + arr[2]);
+            }
+        )") == 6);
+
+    check("float mod rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    float a = 5.0;
+                    float b = 2.0;
+                    float c = a % b;
+                    return 0;
+                }
+            )");
+            return code == -9998;
+        }());
+
+    check("float switch rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+                int main() {
+                    float f = 1.0;
+                    switch (f) {
+                        case 1: return 1;
+                    }
+                    return 0;
+                }
+            )");
+            return code == -9998;
+        }());
+
+    check("float dot literal",
+        compile_and_run(R"(
+            int main() {
+                float f = .5;
+                return (int)(f + f);
+            }
+        )") == 1);
+
+    check("float trailing dot",
+        compile_and_run(R"(
+            int main() {
+                float f = 3.;
+                return (int)f;
+            }
+        )") == 3);
+
+    check("float struct field",
+        compile_and_run(R"(
+            struct Vec2 {
+                float x;
+                float y;
+            };
+
+            int main() {
+                Vec2 v;
+                v.x = 3.0;
+                v.y = 4.0;
+                return (int)(v.x + v.y);
+            }
+        )") == 7);
+
+    check("float compound assign",
+        compile_and_run(R"(
+            int main() {
+                float f = 10.0;
+                f += 5.0;
+                f -= 3.0;
+                f *= 2.0;
+                f /= 4.0;
+                return (int)f;
+            }
+        )") == 6);
+
+    check("float div int by float",
+        compile_and_run(R"(
+            int main() {
+                int a = 9;
+                float b = 2.0;
+                float c = a / b;
+                return (int)c;
+            }
+        )") == 4);
+
+    check("float div float by int",
+        compile_and_run(R"(
+            int main() {
+                float a = 9.0;
+                int b = 2;
+                float c = a / b;
+                return (int)c;
+            }
+        )") == 4);
+
+    check("float global initialized from int",
+        compile_and_run(R"(
+            float g = 7;
+
+            int main() {
+                return (int)g;
+            }
+        )") == 7);
+
+    check("float ternary int float",
+        compile_and_run(R"(
+            int main() {
+                int a = 1;
+                float b = 2.0;
+                float c = 1 ? a : b;
+                return (int)c;
+            }
+        )") == 1);
+
+    check("float ternary float int",
+        compile_and_run(R"(
+            int main() {
+                float a = 3.0;
+                int b = 2;
+                float c = 0 ? a : b;
+                return (int)c;
+            }
+        )") == 2);
+
+    check("float while condition",
+        compile_and_run(R"(
+            int main() {
+                float f = 3.0;
+                int count = 0;
+
+                while (f) {
+                    count = count + 1;
+                    f = f - 1.0;
+                }
+
+                return count;
+            }
+        )") == 3);
+
+    check("static float local",
+        compile_and_run(R"(
+            int next() {
+                static float x = 0.0;
+                x = x + 1.0;
+                return (int)x;
+            }
+
+            int main() {
+                next();
+                next();
+                return next();
+            }
+        )") == 3);
+
+    check("float function param from float ternary",
+        compile_and_run(R"(
+            float id(float x) {
+                return x;
+            }
+
+            int main() {
+                int a = 1;
+                float b = 2.0;
+                float c = id(1 ? a : b);
+                return (int)c;
+            }
+        )") == 1);
+
+    // ---- Const ----
+    std::cout << "\n-- Const --\n";
+
+    check("const basic",
+        compile_and_run(R"(
+        int main() {
+            const int x = 42;
+            return x;
+        }
+    )") == 42);
+
+    check("const in expression",
+        compile_and_run(R"(
+        int main() {
+            const int a = 10;
+            const int b = 20;
+            return a + b;
+        }
+    )") == 30);
+
+    check("const char",
+        compile_and_run(R"(
+        int main() {
+            const char c = 65;
+            return c;
+        }
+    )") == 65);
+
+    check("const with cast",
+        compile_and_run(R"(
+        int main() {
+            const int x = 1000;
+            short y = (short)x;
+            return y;
+        }
+    )") == 1000);
+
+    check("const assign rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                const int x = 42;
+                x = 10;
+                return x;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    check("const increment rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                const int x = 42;
+                x++;
+                return x;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    check("const no init rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                const int x;
+                return 0;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    check("const unsigned",
+        compile_and_run(R"(
+        int main() {
+            const unsigned int x = 42;
+            return x;
+        }
+    )") == 42);
+
+    check("const short",
+        compile_and_run(R"(
+        int main() {
+            const short x = 100;
+            return x;
+        }
+    )") == 100);
+
+    check("const pointer to int",
+        compile_and_run(R"(
+        int main() {
+            int x = 10;
+            const int* p = &x;
+            return *p;
+        }
+    )") == 10);
+
+    check("const pointer to int write rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                int x = 10;
+                const int* p = &x;
+                *p = 20;
+                return x;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    check("int const pointer",
+        compile_and_run(R"(
+        int main() {
+            int x = 10;
+            int y = 20;
+            int* const p = &x;
+            return *p;
+        }
+    )") == 10);
+
+    check("int const pointer reassign rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                int x = 10;
+                int y = 20;
+                int* const p = &x;
+                p = &y;
+                return *p;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    check("const pointer to int read",
+        compile_and_run(R"(
+        int main() {
+            int x = 10;
+            const int* p = &x;
+            return *p;
+        }
+    )") == 10);
+
+    check("const pointer to int write rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                int x = 10;
+                const int* p = &x;
+                *p = 20;
+                return x;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    check("int pointer const read",
+        compile_and_run(R"(
+        int main() {
+            int x = 10;
+            int* const p = &x;
+            return *p;
+        }
+    )") == 10);
+
+    check("int pointer const reassign rejected",
+        [&]() {
+            int code = compile_and_run(R"(
+            int main() {
+                int x = 10;
+                int y = 20;
+                int* const p = &x;
+                p = &y;
+                return *p;
+            }
+        )");
+            return code == -9998;
+        }());
+
+    // ---- Cast ----
+    std::cout << "\n-- Cast --\n";
+
+    check("cast int to char",
+        compile_and_run(R"(
+        int main() {
+            int x = 65;
+            char c = (char)x;
+            return c;
+        }
+    )") == 65);
+
+    check("cast char to int",
+        compile_and_run(R"(
+        int main() {
+            char c = 10;
+            int x = (int)c;
+            return x;
+        }
+    )") == 10);
+
+    check("cast enum class to int",
+        compile_and_run(R"(
+        enum class Color {
+            RED,
+            GREEN,
+            BLUE
+        };
+
+        int main() {
+            Color c = Color::BLUE;
+            int x = (int)c;
+            return x;
+        }
+    )") == 2);
+
+    check("cast int to enum class",
+        compile_and_run(R"(
+        enum class Color {
+            RED,
+            GREEN,
+            BLUE
+        };
+
+        int main() {
+            int x = 1;
+            Color c = (Color)x;
+            if (c == Color::GREEN) {
+                return 1;
+            }
+            return 0;
+        }
+    )") == 1);
+
+    check("cast int to bool",
+        compile_and_run(R"(
+        int main() {
+            int x = 42;
+            bool b = (bool)x;
+            return b;
+        }
+    )") == 1);
+
+    check("cast bool to int",
+        compile_and_run(R"(
+        int main() {
+            bool b = true;
+            int x = (int)b;
+            return x;
+        }
+    )") == 1);
+
+    check("cast in expression",
+        compile_and_run(R"(
+        int main() {
+            char c = 10;
+            return (int)c + 5;
+        }
+    )") == 15);
+
+    cleanup_test_dir();
+
+    return 0;
+}

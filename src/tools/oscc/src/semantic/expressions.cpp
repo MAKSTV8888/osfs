@@ -1,0 +1,768 @@
+#include <oscc/semantic/semantic_analyzer.h>
+
+namespace oscc::semantic {
+
+    namespace {
+
+        oscc::frontend::Type make_type(oscc::frontend::TypeKind kind, uint32_t pointer_depth = 0) {
+            return oscc::frontend::Type{ kind, pointer_depth };
+        }
+
+        oscc::frontend::Type make_int_type() {
+            return make_type(oscc::frontend::TypeKind::INT);
+        }
+
+    } // namespace
+
+    oscc::frontend::Type SemanticAnalyzer::analyze_expression(const oscc::frontend::Expression& expression) {
+        const oscc::frontend::Type result = analyze_expression_impl(expression);
+        const_cast<oscc::frontend::Expression&>(expression).resolved_type = result;
+        return result;
+    }
+
+    oscc::frontend::Type SemanticAnalyzer::analyze_expression_impl(const oscc::frontend::Expression& expression) {
+        using namespace oscc::frontend;
+
+        switch (expression.kind) {
+        case ExprKind::ASSIGNMENT: {
+            const auto& node = static_cast<const AssignmentExpr&>(expression);
+
+            if (!node.target) {
+                return make_int_type();
+            }
+
+            Type target_type = make_int_type();
+
+            if (node.target->kind == ExprKind::IDENTIFIER) {
+                const auto& identifier = static_cast<const IdentifierExpr&>(*node.target);
+
+                VariableSymbol symbol{};
+                if (!lookup_variable_symbol(identifier.name, symbol)) {
+                    report_error(
+                        "variable '" + identifier.name + "' is not declared",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                if (symbol.is_array) {
+                    report_error(
+                        "array name is not assignable",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                if (symbol.type.is_const) {
+                    report_error(
+                        "cannot assign to const variable '" + identifier.name + "'",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                target_type = symbol.type;
+            }
+            else {
+                target_type = analyze_expression(*node.target);
+            }
+
+            // Propagate the resolved target type so code generation can emit
+            // the correct implicit conversion for assignments.
+            const_cast<Expression&>(*node.target).resolved_type = target_type;
+
+            if (node.target->kind == ExprKind::UNARY) {
+                const auto& unary = static_cast<const UnaryExpr&>(*node.target);
+
+                if (unary.op == UnaryOp::DEREFERENCE && unary.operand) {
+                    Type ptr_type = unary.operand->resolved_type;
+
+                    if (ptr_type.is_pointee_const) {
+                        report_error(
+                            "cannot assign through pointer to const",
+                            node.line,
+                            node.column
+                        );
+                        return make_int_type();
+                    }
+                }
+            }
+
+            if (!node.value) {
+                return target_type;
+            }
+
+            Type value_type = analyze_expression(*node.value);
+
+            if (!is_assignable(target_type, value_type)) {
+                report_error(
+                    "cannot assign incompatible type",
+                    node.line,
+                    node.column
+                );
+            }
+
+            return target_type;
+        }
+
+        case ExprKind::INT_LITERAL:
+            return Type{ TypeKind::INT };
+
+        case ExprKind::FLOAT_LITERAL:
+            return Type{ TypeKind::FLOAT, 0 };
+
+        case ExprKind::CHAR_LITERAL:
+            return Type{ TypeKind::CHAR };
+
+        case ExprKind::STRING_LITERAL:
+            return Type{ TypeKind::CHAR, 1 };
+
+        case ExprKind::BOOL_LITERAL:
+            return Type{ TypeKind::BOOL, 0 };
+
+        case ExprKind::NULLPTR_LITERAL:
+            return Type{ TypeKind::VOID, 1 };
+
+        case ExprKind::SIZEOF_EXPR: {
+            const auto& node = static_cast<const SizeofExpr&>(expression);
+
+            if (node.target_expr) {
+                analyze_expression(*node.target_expr);
+            }
+            else if (node.target_type.kind == TypeKind::STRUCT) {
+                StructSymbol symbol{};
+                if (!lookup_struct(node.target_type.struct_name, symbol)) {
+                    report_error(
+                        "unknown struct '" + node.target_type.struct_name + "'",
+                        node.line,
+                        node.column
+                    );
+                }
+            }
+            else if (node.target_type.kind == TypeKind::ENUM) {
+                EnumSymbol symbol{};
+                if (!lookup_enum(node.target_type.struct_name, symbol)) {
+                    report_error(
+                        "unknown enum '" + node.target_type.struct_name + "'",
+                        node.line,
+                        node.column
+                    );
+                }
+            }
+            else if (node.target_type.kind == TypeKind::UNION) {
+                UnionSymbol symbol{};
+                if (!lookup_union(node.target_type.struct_name, symbol)) {
+                    report_error(
+                        "unknown union '" + node.target_type.struct_name + "'",
+                        node.line,
+                        node.column
+                    );
+                }
+            }
+
+            return Type{ TypeKind::INT, 0, "" };
+        }
+
+        case ExprKind::IDENTIFIER: {
+            const auto& node = static_cast<const IdentifierExpr&>(expression);
+
+            Type variable_type{};
+            if (lookup_variable(node.name, variable_type)) {
+                return variable_type;
+            }
+
+            FunctionSymbol function_symbol{};
+            if (lookup_function(node.name, function_symbol)) {
+                Type function_pointer_type{
+                    TypeKind::FUNCTION_POINTER,
+                    0,
+                    "",
+                    false,
+                    false,
+                    false
+                };
+                function_pointer_type.fn_return_type =
+                    std::make_shared<Type>(function_symbol.return_type);
+                function_pointer_type.fn_param_types = function_symbol.parameter_types;
+                return function_pointer_type;
+            }
+
+            report_error(
+                "variable '" + node.name + "' is not declared",
+                node.line,
+                node.column
+            );
+            return make_int_type();
+        }
+
+        case ExprKind::BINARY: {
+            const auto& node = static_cast<const BinaryExpr&>(expression);
+
+            Type left_type = make_int_type();
+            Type right_type = make_int_type();
+
+            if (node.left) {
+                left_type = analyze_expression(*node.left);
+            }
+
+            if (node.right) {
+                right_type = analyze_expression(*node.right);
+            }
+
+            const bool left_is_pointer = left_type.pointer_depth > 0;
+            const bool right_is_pointer = right_type.pointer_depth > 0;
+
+            // Pointer arithmetic: pointer +/- integer
+            if (node.op == BinaryOp::ADD || node.op == BinaryOp::SUB) {
+                const bool left_index =
+                    is_numeric_type(left_type) &&
+                    left_type.kind != TypeKind::FLOAT;
+
+                const bool right_index =
+                    is_numeric_type(right_type) &&
+                    right_type.kind != TypeKind::FLOAT;
+
+                if (left_is_pointer && right_index) {
+                    return left_type;
+                }
+
+                if (left_index && right_is_pointer && node.op == BinaryOp::ADD) {
+                    return right_type;
+                }
+            }
+
+            // Pointer comparison: == and !=
+            if ((node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ) &&
+                left_is_pointer && right_is_pointer) {
+                return Type{ TypeKind::INT, 0 };
+            }
+
+            const bool left_is_numeric = is_numeric_type(left_type);
+            const bool right_is_numeric = is_numeric_type(right_type);
+
+            if (!left_is_numeric || !right_is_numeric) {
+                const bool both_same_enum =
+                    left_type.kind == TypeKind::ENUM &&
+                    right_type.kind == TypeKind::ENUM &&
+                    left_type.struct_name == right_type.struct_name &&
+                    left_type.pointer_depth == 0 &&
+                    right_type.pointer_depth == 0 &&
+                    (node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ);
+
+                if (!both_same_enum) {
+                    report_error(
+                        "binary operator requires numeric operands",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                return Type{ TypeKind::INT, 0 };
+            }
+
+            const bool use_float =
+                (left_type.pointer_depth == 0 && left_type.kind == TypeKind::FLOAT) ||
+                (right_type.pointer_depth == 0 && right_type.kind == TypeKind::FLOAT);
+
+            if (use_float && node.op == BinaryOp::MOD) {
+                report_error(
+                    "modulo operator requires integer operands",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            switch (node.op) {
+            case BinaryOp::ADD:
+            case BinaryOp::SUB:
+            case BinaryOp::MUL:
+            case BinaryOp::DIV:
+                if (use_float) {
+                    return Type{ TypeKind::FLOAT, 0 };
+                }
+                return Type{ TypeKind::INT, 0 };
+
+            case BinaryOp::MOD:
+            case BinaryOp::EQ:
+            case BinaryOp::NEQ:
+            case BinaryOp::LT:
+            case BinaryOp::GT:
+            case BinaryOp::LTE:
+            case BinaryOp::GTE:
+            case BinaryOp::AND:
+            case BinaryOp::OR:
+                return Type{ TypeKind::INT, 0 };
+
+            default:
+                return make_int_type();
+            }
+        }
+
+        case ExprKind::UNARY: {
+            const auto& node = static_cast<const UnaryExpr&>(expression);
+
+            Type operand_type = make_int_type();
+
+            if (node.operand) {
+                operand_type = analyze_expression(*node.operand);
+            }
+
+            switch (node.op) {
+            case UnaryOp::NEGATE:
+            case UnaryOp::NOT:
+                if (!is_numeric_type(operand_type)) {
+                    report_error(
+                        "unary operator requires numeric operand",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                if (node.op == UnaryOp::NEGATE &&
+                    operand_type.pointer_depth == 0 &&
+                    operand_type.kind == TypeKind::FLOAT) {
+                    return Type{ TypeKind::FLOAT, 0 };
+                }
+
+                return Type{ TypeKind::INT, 0 };
+
+            case UnaryOp::ADDRESS_OF:
+                if (!node.operand) {
+                    return make_int_type();
+                }
+
+                if (node.operand->kind != ExprKind::IDENTIFIER &&
+                    node.operand->kind != ExprKind::INDEX &&
+                    !(node.operand->kind == ExprKind::UNARY &&
+                        static_cast<const UnaryExpr&>(*node.operand).op == UnaryOp::DEREFERENCE)) {
+                    report_error(
+                        "address-of operator requires an assignable operand",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                return Type{ operand_type.kind, operand_type.pointer_depth + 1 };
+
+            case UnaryOp::DEREFERENCE:
+                if (operand_type.pointer_depth == 0) {
+                    report_error(
+                        "dereference operator requires pointer operand",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                return Type{ operand_type.kind, operand_type.pointer_depth - 1, operand_type.struct_name };
+
+            default:
+                return make_int_type();
+            }
+        }
+
+        case ExprKind::INDEX: {
+            const auto& node = static_cast<const IndexExpr&>(expression);
+
+            if (!node.base || !node.index) {
+                return make_int_type();
+            }
+
+            Type base_type = analyze_expression(*node.base);
+            Type index_type = analyze_expression(*node.index);
+
+            if (!is_numeric_type(index_type)) {
+                report_error(
+                    "array index must be numeric",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            if (base_type.pointer_depth == 0) {
+                report_error(
+                    "index operator requires array or pointer base",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            return Type{ base_type.kind, base_type.pointer_depth - 1, base_type.struct_name };
+        }
+
+        case ExprKind::MEMBER_ACCESS: {
+            const auto& node = static_cast<const MemberAccessExpr&>(expression);
+
+            if (!node.object) {
+                return make_int_type();
+            }
+
+            Type object_type = analyze_expression(*node.object);
+
+            if (!is_aggregate_type(object_type)) {
+                report_error(
+                    "member access requires struct or union type",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            std::vector<oscc::frontend::StructField> fields;
+
+            if (object_type.kind == TypeKind::STRUCT) {
+                StructSymbol symbol{};
+                if (!lookup_struct(object_type.struct_name, symbol)) {
+                    report_error(
+                        "unknown struct '" + object_type.struct_name + "'",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                fields = symbol.fields;
+            }
+            else {
+                UnionSymbol symbol{};
+                if (!lookup_union(object_type.struct_name, symbol)) {
+                    report_error(
+                        "unknown union '" + object_type.struct_name + "'",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                fields = symbol.fields;
+            }
+
+            for (const auto& field : fields) {
+                if (field.name == node.member) {
+                    return field.type;
+                }
+            }
+
+            report_error(
+                "struct '" + object_type.struct_name + "' has no member '" + node.member + "'",
+                node.line,
+                node.column
+            );
+            return make_int_type();
+        }
+
+        case ExprKind::UPDATE: {
+            const auto& node = static_cast<const UpdateExpr&>(expression);
+
+            if (!node.target) {
+                return make_int_type();
+            }
+
+            Type target_type = analyze_expression(*node.target);
+
+            if (node.target->kind != ExprKind::IDENTIFIER) {
+                report_error(
+                    "update operator requires an assignable operand",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+            else {
+                const auto& id = static_cast<const IdentifierExpr&>(*node.target);
+
+                VariableSymbol sym{};
+                if (lookup_variable_symbol(id.name, sym) && sym.type.is_const) {
+                    report_error(
+                        "cannot modify const variable '" + id.name + "'",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+            }
+
+            if (!is_numeric_type(target_type)) {
+                report_error(
+                    "update operator requires numeric operand",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            return target_type;
+        }
+
+        case ExprKind::CALL: {
+            const auto& node = static_cast<const CallExpr&>(expression);
+
+            if (!node.callee_expr && node.callee == "__syscall") {
+                if (node.arguments.empty()) {
+                    report_error(
+                        "__syscall requires at least one argument",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                for (const auto& argument : node.arguments) {
+                    if (argument) {
+                        analyze_expression(*argument);
+                    }
+                }
+
+                return make_int_type();
+            }
+
+            if (node.callee_expr) {
+                Type callee_type = analyze_expression(*node.callee_expr);
+
+                if (callee_type.kind != TypeKind::FUNCTION_POINTER ||
+                    callee_type.pointer_depth != 0 ||
+                    !callee_type.fn_return_type) {
+                    for (const auto& argument : node.arguments) {
+                        if (argument) {
+                            analyze_expression(*argument);
+                        }
+                    }
+
+                    report_error(
+                        "called expression is not a function pointer",
+                        node.line,
+                        node.column
+                    );
+                    return make_int_type();
+                }
+
+                if (node.arguments.size() != callee_type.fn_param_types.size()) {
+                    report_error(
+                        "function pointer called with incorrect number of arguments",
+                        node.line,
+                        node.column
+                    );
+                }
+
+                const size_t count =
+                    (node.arguments.size() < callee_type.fn_param_types.size())
+                    ? node.arguments.size()
+                    : callee_type.fn_param_types.size();
+
+                for (size_t i = 0; i < count; ++i) {
+                    if (!node.arguments[i]) {
+                        continue;
+                    }
+
+                    Type argument_type = analyze_expression(*node.arguments[i]);
+                    Type parameter_type = callee_type.fn_param_types[i];
+
+                    if (!is_assignable(parameter_type, argument_type)) {
+                        report_error(
+                            "argument type does not match parameter type in function pointer call",
+                            node.line,
+                            node.column
+                        );
+                    }
+                }
+
+                return *callee_type.fn_return_type;
+            }
+
+            FunctionSymbol function_symbol{};
+            if (!lookup_function(node.callee, function_symbol)) {
+                // Check if callee is a function pointer variable
+                Type callee_var_type{};
+                if (lookup_variable(node.callee, callee_var_type) &&
+                    callee_var_type.kind == TypeKind::FUNCTION_POINTER &&
+                    callee_var_type.pointer_depth == 0 &&
+                    callee_var_type.fn_return_type) {
+
+                    if (node.arguments.size() != callee_var_type.fn_param_types.size()) {
+                        report_error(
+                            "function pointer '" + node.callee + "' called with incorrect number of arguments",
+                            node.line,
+                            node.column
+                        );
+                    }
+
+                    const size_t count =
+                        (node.arguments.size() < callee_var_type.fn_param_types.size())
+                        ? node.arguments.size()
+                        : callee_var_type.fn_param_types.size();
+
+                    for (size_t i = 0; i < count; ++i) {
+                        if (!node.arguments[i]) {
+                            continue;
+                        }
+
+                        Type argument_type = analyze_expression(*node.arguments[i]);
+                        Type parameter_type = callee_var_type.fn_param_types[i];
+
+                        if (!is_assignable(parameter_type, argument_type)) {
+                            report_error(
+                                "argument type does not match parameter type in function pointer call to '" + node.callee + "'",
+                                node.line,
+                                node.column
+                            );
+                        }
+                    }
+
+                    return *callee_var_type.fn_return_type;
+                }
+
+                report_error(
+                    "function '" + node.callee + "' is not declared",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            if (node.arguments.size() != function_symbol.parameter_types.size()) {
+                report_error(
+                    "function '" + node.callee + "' called with incorrect number of arguments",
+                    node.line,
+                    node.column
+                );
+            }
+
+            const size_t count =
+                (node.arguments.size() < function_symbol.parameter_types.size())
+                ? node.arguments.size()
+                : function_symbol.parameter_types.size();
+
+            for (size_t i = 0; i < count; ++i) {
+                if (!node.arguments[i]) {
+                    continue;
+                }
+
+                Type argument_type = analyze_expression(*node.arguments[i]);
+                Type parameter_type = function_symbol.parameter_types[i];
+
+                if (!is_assignable(parameter_type, argument_type)) {
+                    report_error(
+                        "argument type does not match parameter type in call to '" + node.callee + "'",
+                        node.line,
+                        node.column
+                    );
+                }
+            }
+
+            return function_symbol.return_type;
+        }
+
+        case ExprKind::SCOPE_ACCESS: {
+            const auto& node = static_cast<const oscc::frontend::ScopeAccessExpr&>(expression);
+
+            EnumSymbol enum_symbol{};
+            if (!lookup_enum(node.scope_name, enum_symbol)) {
+                report_error(
+                    "unknown enum '" + node.scope_name + "'",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            auto found = enum_symbol.values.find(node.member_name);
+            if (found == enum_symbol.values.end()) {
+                report_error(
+                    "enum class '" + node.scope_name + "' has no member '" + node.member_name + "'",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            return oscc::frontend::Type{ oscc::frontend::TypeKind::ENUM, 0, node.scope_name };
+        }
+
+        case ExprKind::CAST: {
+            const auto& node = static_cast<const oscc::frontend::CastExpr&>(expression);
+
+            if (!node.operand) {
+                return make_int_type();
+            }
+
+            Type source_type = analyze_expression(*node.operand);
+            Type target = node.target_type;
+
+            if (target.pointer_depth > 0 || source_type.pointer_depth > 0) {
+                return target;
+            }
+
+            const bool source_numeric =
+                is_numeric_type(source_type) ||
+                source_type.kind == oscc::frontend::TypeKind::ENUM;
+
+            const bool target_numeric =
+                is_integer_like(target) ||
+                target.kind == oscc::frontend::TypeKind::FLOAT ||
+                target.kind == oscc::frontend::TypeKind::ENUM;
+
+            if (!source_numeric || !target_numeric) {
+                report_error(
+                    "invalid type cast",
+                    node.line,
+                    node.column
+                );
+                return make_int_type();
+            }
+
+            return target;
+        }
+
+        case ExprKind::TERNARY: {
+            const auto& node = static_cast<const oscc::frontend::TernaryExpr&>(expression);
+
+            if (node.condition) {
+                Type cond_type = analyze_expression(*node.condition);
+
+                if (!is_condition_type(cond_type)) {
+                    report_error(
+                        "ternary condition must have a non-void type",
+                        node.line,
+                        node.column
+                    );
+                }
+            }
+
+            Type then_type = make_int_type();
+            Type else_type = make_int_type();
+
+            if (node.then_expr) {
+                then_type = analyze_expression(*node.then_expr);
+            }
+
+            if (node.else_expr) {
+                else_type = analyze_expression(*node.else_expr);
+            }
+
+            if (then_type.pointer_depth == 0 &&
+                else_type.pointer_depth == 0 &&
+                is_numeric_type(then_type) &&
+                is_numeric_type(else_type) &&
+                (then_type.kind == TypeKind::FLOAT ||
+                    else_type.kind == TypeKind::FLOAT)) {
+                return Type{ TypeKind::FLOAT, 0 };
+            }
+
+            return then_type;
+        }
+
+        default:
+            return make_int_type();
+        }
+    }
+
+} // namespace oscc::semantic

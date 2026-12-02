@@ -1,0 +1,283 @@
+#include <runtime/api.h>
+#include <runtime/vm.h>
+#include <runtime/exec_context.h>
+#include <runtime/image.h>
+
+#include <vector>
+#include <cstring>
+#include <memory>
+
+static_assert(offsetof(runtime::ExecContext, stack) == 0);
+static_assert(offsetof(runtime::ExecContext, stack_top) == 8);
+static_assert(offsetof(runtime::ExecContext, frames) == 16);
+static_assert(offsetof(runtime::ExecContext, frame_count) == 24);
+static_assert(offsetof(runtime::ExecContext, globals) == 32);
+static_assert(offsetof(runtime::ExecContext, memory) == 40);
+static_assert(offsetof(runtime::ExecContext, memory_size) == 48);
+static_assert(offsetof(runtime::ExecContext, heap_top) == 52);
+static_assert(offsetof(runtime::ExecContext, sp) == 56);
+static_assert(offsetof(runtime::ExecContext, functions) == 64);
+static_assert(offsetof(runtime::ExecContext, function_count) == 72);
+static_assert(offsetof(runtime::ExecContext, string_addresses) == 80);
+static_assert(offsetof(runtime::ExecContext, string_count) == 88);
+static_assert(offsetof(runtime::ExecContext, syscall_handler) == 96);
+static_assert(offsetof(runtime::ExecContext, user_data) == 104);
+static_assert(offsetof(runtime::ExecContext, exit_code) == 112);
+static_assert(offsetof(runtime::ExecContext, error_code) == 116);
+
+namespace runtime {
+
+    extern "C" void execute_internal(ExecContext* ctx);
+
+    extern "C" void syscall_bridge(ExecContext* ctx, int32_t syscall_id) {
+        int32_t* stack = ctx->stack;
+        int32_t sp = ctx->stack_top;
+
+        if (ctx->syscall_handler == nullptr) {
+            ctx->error_code = static_cast<int32_t>(ErrorCode::SyscallFailed);
+            return;
+        }
+
+        if (sp < 1) {
+            ctx->error_code = static_cast<int32_t>(ErrorCode::StackUnderflow);
+            return;
+        }
+
+        const int32_t arg_count = stack[--sp];
+
+        if (arg_count < 0 || sp < arg_count) {
+            ctx->error_code = static_cast<int32_t>(ErrorCode::StackUnderflow);
+            return;
+        }
+
+        sp -= arg_count;
+
+        auto handler = reinterpret_cast<int32_t(*)(
+            int32_t,
+            int32_t*,
+            uint32_t,
+            void*,
+            uint8_t*,
+            uint32_t
+            )>(ctx->syscall_handler);
+
+        int32_t result = handler(
+            syscall_id,
+            &stack[sp],
+            static_cast<uint32_t>(arg_count),
+            ctx->user_data,
+            ctx->memory,
+            ctx->memory_size
+        );
+
+        stack[sp++] = result;
+        ctx->stack_top = sp;
+    }
+
+    namespace {
+
+        ExecResult make_fail(int32_t error_code) {
+            ExecResult result{};
+            result.exit_code = 0;
+            result.success = false;
+            result.error_code = error_code;
+            return result;
+        }
+
+        ExecResult make_success(int32_t exit_code) {
+            ExecResult result{};
+            result.exit_code = exit_code;
+            result.success = true;
+            result.error_code = static_cast<int32_t>(ErrorCode::None);
+            return result;
+        }
+
+    } // namespace
+
+    VM::VM(const VMConfig& config)
+        : _config(config),
+        _stack(std::make_unique<int32_t[]>(MAX_STACK)),
+        _frames(std::make_unique<Frame[]>(MAX_FRAMES)),
+        _globals(std::make_unique<int32_t[]>(MAX_GLOBALS)) {
+    }
+
+    void VM::set_string_addresses(std::vector<uint32_t> addresses) {
+        _string_addresses = std::move(addresses);
+    }
+
+    ExecResult VM::fail(ErrorCode error_code) {
+        return make_fail(static_cast<int32_t>(error_code));
+    }
+
+    ExecResult VM::execute(const Module& module) {
+        std::memset(_stack.get(), 0, sizeof(int32_t) * MAX_STACK);
+        std::memset(_frames.get(), 0, sizeof(Frame) * MAX_FRAMES);
+        std::memset(_globals.get(), 0, sizeof(int32_t) * MAX_GLOBALS);
+
+        if (module.functions == nullptr || module.function_count == 0) {
+            return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+        }
+
+        if (module.entry_function >= module.function_count) {
+            return make_fail(static_cast<int32_t>(ErrorCode::InvalidFunction));
+        }
+
+        ExecContext ctx{};
+        ctx.stack = _stack.get();
+        ctx.stack_top = 0;
+        ctx.frames = _frames.get();
+        ctx.frame_count = 0;
+        ctx.globals = _globals.get();
+        ctx.memory = _config.memory_base;
+        ctx.memory_size = _config.memory_size;
+        ctx.heap_top = _config.heap_start;
+        ctx.sp = _config.memory_size;
+        ctx.functions = module.functions;
+        ctx.function_count = module.function_count;
+        ctx.string_addresses = _string_addresses.data();
+        ctx.string_count = static_cast<uint32_t>(_string_addresses.size());
+        ctx.syscall_handler = reinterpret_cast<void*>(_config.syscall_handler);
+        ctx.user_data = _config.user_data;
+        ctx.exit_code = 0;
+        ctx.error_code = static_cast<int32_t>(ErrorCode::None);
+
+        const Function& entry = module.functions[module.entry_function];
+
+        Frame& frame = ctx.frames[0];
+        frame.function_index = module.entry_function;
+        frame.instruction_pointer = 0;
+        frame.saved_sp = ctx.sp;
+
+        if (entry.frame_size > 0) {
+            if (ctx.memory == nullptr || ctx.sp < entry.frame_size) {
+                return make_fail(static_cast<int32_t>(ErrorCode::StackOverflow));
+            }
+
+            const uint32_t new_sp = ctx.sp - entry.frame_size;
+            if (new_sp < ctx.heap_top) {
+                return make_fail(static_cast<int32_t>(ErrorCode::StackOverflow));
+            }
+
+            frame.base_pointer = new_sp;
+            ctx.sp = new_sp;
+
+            std::memset(ctx.memory + frame.base_pointer, 0, entry.frame_size);
+        }
+        else {
+            frame.base_pointer = ctx.sp;
+        }
+
+        ctx.frame_count = 1;
+
+        execute_internal(&ctx);
+
+        if (ctx.error_code != static_cast<int32_t>(ErrorCode::None)) {
+            return make_fail(ctx.error_code);
+        }
+
+        return make_success(ctx.exit_code);
+    }
+
+    VMConfig create_default_config() {
+        VMConfig config{};
+        config.max_stack_size = DEFAULT_MAX_STACK_SIZE;
+        config.max_call_depth = DEFAULT_MAX_CALL_DEPTH;
+        config.syscall_handler = nullptr;
+        config.user_data = nullptr;
+        config.memory_base = nullptr;
+        config.memory_size = 0;
+        config.heap_start = 0;
+        return config;
+    }
+
+    ExecResult execute_image(const void* data, uint32_t size, const VMConfig& config) {
+        if (data == nullptr || size < sizeof(ImageHeader)) {
+            return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+        }
+
+        const auto* image_data = static_cast<const uint8_t*>(data);
+        const auto* header = reinterpret_cast<const ImageHeader*>(image_data);
+
+        if (!validate_header(*header, size)) {
+            return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+        }
+
+        const auto* function_headers =
+            reinterpret_cast<const FunctionHeader*>(
+                image_data + header->functions_offset
+                );
+
+        std::vector<Function> functions;
+        functions.resize(header->function_count);
+
+        for (uint32_t i = 0; i < header->function_count; ++i) {
+            const FunctionHeader& fh = function_headers[i];
+
+            const uint64_t abs_offset =
+                static_cast<uint64_t>(header->instructions_offset) +
+                static_cast<uint64_t>(fh.instruction_offset);
+
+            const uint64_t abs_end =
+                abs_offset +
+                static_cast<uint64_t>(fh.instruction_count) * sizeof(Instruction);
+
+            if (abs_offset > size || abs_end > size) {
+                return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+            }
+
+            functions[i].instructions =
+                reinterpret_cast<const Instruction*>(image_data + abs_offset);
+            functions[i].instruction_count = fh.instruction_count;
+            functions[i].parameter_count = fh.parameter_count;
+            functions[i].frame_size = fh.frame_size;
+        }
+
+        Module module{};
+        module.functions = functions.data();
+        module.function_count = static_cast<uint32_t>(functions.size());
+        module.entry_function = header->entry_function;
+
+        std::vector<uint32_t> string_addresses;
+        uint32_t string_cursor = 0;
+
+        if (header->strings_size > 0 && config.memory_base != nullptr) {
+            const uint8_t* str_ptr = image_data + header->strings_offset;
+            const uint8_t* str_end = str_ptr + header->strings_size;
+
+            while (str_ptr + sizeof(uint32_t) <= str_end) {
+                uint32_t len = 0;
+                std::memcpy(&len, str_ptr, sizeof(len));
+                str_ptr += sizeof(len);
+
+                if (str_ptr + len > str_end) {
+                    return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+                }
+
+                if (string_cursor + len + 1 > config.memory_size) {
+                    return make_fail(static_cast<int32_t>(ErrorCode::StackOverflow));
+                }
+
+                std::memcpy(config.memory_base + string_cursor, str_ptr, len);
+                config.memory_base[string_cursor + len] = '\0';
+
+                string_addresses.push_back(string_cursor);
+                string_cursor += len + 1;
+                str_ptr += len;
+            }
+        }
+
+        uint32_t aligned_heap_start = (string_cursor + 3) & ~3u;
+
+        if (aligned_heap_start < config.heap_start) {
+            aligned_heap_start = config.heap_start;
+        }
+
+        VMConfig final_config = config;
+        final_config.heap_start = aligned_heap_start;
+
+        auto vm = std::make_unique<VM>(final_config);
+        vm->set_string_addresses(std::move(string_addresses));
+        return vm->execute(module);
+    }
+
+} // namespace runtime

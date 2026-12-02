@@ -1,0 +1,35 @@
+#pragma once
+#include "stddef.hp"
+#include "stdint.hp"
+
+// Common POD layouts, shared by header-only and separate-object modes.
+// Results are passed by pointer: struct return-by-value is not assumed.
+struct IntParseResult {
+    int value;
+    size_t end;
+    int error;
+};
+
+struct DivResult {
+    int quot;
+    int rem;
+};
+
+// Byte arena only. Does not promise alignment for typed allocations.
+struct Arena {
+    char* data;
+    size_t capacity;
+    size_t used;
+};
+
+struct IntVector {
+    int* data;
+    int size;
+    int capacity;
+};
+
+struct StringBuilder {
+    char* data;
+    size_t capacity;
+    size_t length;
+};
