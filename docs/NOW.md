@@ -2,7 +2,7 @@
 
 Status: ACTIVE
 Last verified: 2026-12-02
-Commit: `26b93de`
+Commit: `67a34a0` (документационный baseline начат с `26b93de`)
 Verification: static inspection + ограниченный Linux smoke build.
 Полная Windows-сборка и тесты в этой сессии не запускались.
 
@@ -64,16 +64,22 @@ C++20 / MSVC v143, x64.
 
 ### Подтверждённые проблемы снимка
 
-- `src/system/kernel/kernel.vcxproj` ссылается на отсутствующие файлы:
-  - `src/system/kernel/src/debug/log.cpp`
-  - `src/system/kernel/src/debug/trace.cpp`
-
-  Поэтому checked-in solution нельзя считать гарантированно собираемым.
+- В исходном снимке `kernel.vcxproj` ссылался на отсутствующие `log.cpp` и
+  `trace.cpp`. Причина найдена: шаблонный `.gitignore` игнорировал любой
+  каталог `debug/`, включая source directory. В `67a34a0` файлы восстановлены,
+  а для `src/system/kernel/src/debug/` добавлено исключение. Полная сборка
+  solution после восстановления пока не запускалась.
 - `oscc --check` создаёт `Preprocessor` с жёстко заданным путём `sysroot`;
   отдельный разбор `--sysroot` для этого режима в `main.cpp` отсутствует.
-- Актуального подтверждённого результата `oscc --test` нет.
-  Число `367 passed` в старой документации было комментарием без даты,
-  команды и коммита; переносить его сюда как текущий результат нельзя.
+- Lexer/preprocessor errors не всегда проваливают компиляцию: `process()`
+  может вернуть `true`, а `main.cpp` не проверяет `has_errors()`. Из-за этого
+  `~` может быть молча потерян, а неизвестные директивы — проигнорированы.
+- Probe top-level `static int f() {...}` не завершился за 5 секунд и был убит;
+  требуется исправление parser/recovery.
+- Актуального подтверждённого результата `oscc --test` нет. В test sources
+  есть 367 вызовов `check(...)`, но это количество проверок, а не результат
+  прогона. Старое `367 passed` без даты и коммита фактом не считается.
+- Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
 ### Linux smoke build, 2026-12-02
 

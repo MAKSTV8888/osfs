@@ -133,6 +133,30 @@ Status: ACCEPTED AS DIRECTION
 
 ---
 
+## D-0008 — 2026-12-02 — Compiler v1 означает практическую замену C
+
+Status: ACCEPTED AS DIRECTION
+
+**Контекст.** Для написания stdlib и новой ОС на C+ текущего C-подобного
+подмножества недостаточно. Старый roadmap v1 как «C без C++» остаётся
+актуальным по смыслу, хотя детали старого плана устарели.
+
+**Решение.**
+
+- Ближайшая крупная цель — compiler v1 для практического freestanding C-style
+  кода без C++ OOP/features.
+- Сначала закрываются correctness bugs, затем операторы/объявления,
+  preprocessor, aggregate/variadic ABI и полная type system.
+- Конкретный gap analysis и порядок работ находятся в `COMPILER_V1.md`.
+- Предлагаемая целевая модель: ILP32, 64-битный `long long`, 64-битный
+  `double`; optional C11 library/language части фиксируются отдельно.
+
+**Последствия.** IR, optimizer, OOP и декоративные IDE-фичи не должны
+обгонять базовую C-совместимость. Каждая новая возможность требует
+compile/run tests, а не только успешного parser probe.
+
+---
+
 ## Открытые решения
 
 - Host/guest call ABI.

@@ -36,17 +36,19 @@ bin\intermediate\<Project>\<Configuration>\
 `oscc.vcxproj` имеет post-build step, копирующий `src/sysroot` в output
 catalogue как `sysroot`.
 
-### Известный blocker baseline
+### Восстановленный blocker baseline
 
-На 2026-12-02 `kernel.vcxproj` ссылается на отсутствующие:
+В исходном снимке `kernel.vcxproj` ссылался на отсутствующие:
 
 ```text
 src/system/kernel/src/debug/log.cpp
 src/system/kernel/src/debug/trace.cpp
 ```
 
-До восстановления этих файлов или правки проекта полная сборка solution
-не подтверждена. Это нужно чинить отдельной задачей, а не обходить молча.
+Причиной был шаблонный `.gitignore`: он игнорировал каталоги `debug/`.
+В коммите `67a34a0` оба файла восстановлены, а source directory добавлена
+в исключения `.gitignore`. Полная сборка solution после этого всё ещё
+требует отдельной Windows-проверки.
 
 ## Compiler CLI
 

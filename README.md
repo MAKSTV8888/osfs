@@ -7,6 +7,7 @@
 **[docs/README.md](docs/README.md)**.
 
 - Текущая подтверждённая реальность: [docs/NOW.md](docs/NOW.md)
+- План compiler v1: [docs/COMPILER_V1.md](docs/COMPILER_V1.md)
 - Целевое направление: [docs/VISION.md](docs/VISION.md)
 - Журнал архитектурных решений: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Сборка и тесты: [docs/BUILD.md](docs/BUILD.md)
