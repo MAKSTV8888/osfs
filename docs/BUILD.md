@@ -90,7 +90,7 @@ OSVM v2. Это временный инструмент миграции и те
 Проверено 2026-12-02 на Linux, GCC 12.2, Debug и Release: восемь CTest-групп;
 `oscc --test --no-bench` — **379 passed, 0 failed**, 17 CLI regressions,
 18 проверок старой reference VM, контракт препроцессора, проверки LLP64/memory
-helpers и отдельный экспериментальный VM64 core (**97 проверок**, включая
+helpers и отдельный экспериментальный VM64 core (**98 проверок**, включая
 8192 арифметических property checks и 16384 conversion round trips),
 а также 29 проверок тестового формата TV64, включая 5000 мутаций. Восемь групп также прошли ASan/UBSan.
 На Linux реально выделен sparse mapping и проверен доступ выше 4 ГиБ;

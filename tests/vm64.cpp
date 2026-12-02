@@ -260,6 +260,11 @@ int main() {
         const std::array<Value, 2> constants = { high + 16, 0xfedcba9876543210ULL };
         const std::array<Function, 1> functions = {{ { code, 0, 0 } }};
         value("actual memory above 4 GiB", execute({ functions, constants, 0 }, { region, length }), constants[1]);
+        const std::array<Instruction, 3> caller = { ins(Opcode::LOCAL_ADDR, 0), ins(Opcode::CALL, 1), ins(Opcode::RET) };
+        const std::array<Instruction, 3> high_callee = { ins(Opcode::LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::RET) };
+        const std::array<Function, 2> high_functions = {{ { caller, 0, 32 }, { high_callee, 1, 8 } }};
+        value("64-bit frame pointer passed above 4 GiB", execute({ high_functions, {}, 0 }, { region, length }),
+            static_cast<Value>(length - 32));
 #if defined(_WIN32)
         VirtualFree(region, 0, MEM_RELEASE);
 #elif defined(__linux__)
