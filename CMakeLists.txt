@@ -29,6 +29,12 @@ if(BUILD_TESTING)
     add_test(NAME compiler_vm_suite COMMAND oscc --test --no-bench)
     set_tests_properties(compiler_vm_suite PROPERTIES TIMEOUT 120)
 
+    add_executable(target_64_tests tests/target_64.cpp)
+    target_compile_features(target_64_tests PRIVATE cxx_std_20)
+    target_include_directories(target_64_tests PRIVATE src/tools/oscc/include src/runtime/include)
+    add_test(NAME target_64_foundation COMMAND target_64_tests)
+    set_tests_properties(target_64_foundation PROPERTIES TIMEOUT 10)
+
     add_executable(reference_vm_tests tests/reference_vm.cpp)
     target_compile_features(reference_vm_tests PRIVATE cxx_std_20)
     target_link_libraries(reference_vm_tests PRIVATE runtime_reference)

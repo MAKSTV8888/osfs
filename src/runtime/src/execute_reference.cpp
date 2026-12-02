@@ -2,6 +2,7 @@
 // baseline for migration, not a 32-bit compatibility mode for the future OS.
 #include <runtime/exec_context.h>
 #include <runtime/image.h>
+#include <runtime/linear_memory.h>
 #include <runtime/types.h>
 #include <shared/opcode.h>
 
@@ -35,21 +36,23 @@ namespace runtime {
             return true;
         };
         auto memory = [&](uint32_t address, uint32_t size) {
-            if (!ctx->memory || address > ctx->memory_size || size > ctx->memory_size - address) {
+            if (!linear_memory::contains(ctx->memory, ctx->memory_size, address, size)) {
                 fail(ErrorCode::InvalidLocalIndex);
                 return false;
             }
             return true;
         };
         auto read = [&](uint32_t address, uint32_t size) {
-            uint32_t value = 0;
-            for (uint32_t i = 0; i < size; ++i)
-                value |= static_cast<uint32_t>(ctx->memory[address + i]) << (i * 8);
-            return value;
+            uint64_t value = 0;
+            if (!linear_memory::read_le(ctx->memory, ctx->memory_size, address, size, value)) {
+                fail(ErrorCode::InvalidLocalIndex);
+            }
+            return static_cast<uint32_t>(value);
         };
         auto write = [&](uint32_t address, uint32_t size, uint32_t value) {
-            for (uint32_t i = 0; i < size; ++i)
-                ctx->memory[address + i] = static_cast<uint8_t>(value >> (i * 8));
+            if (!linear_memory::write_le(ctx->memory, ctx->memory_size, address, size, value)) {
+                fail(ErrorCode::InvalidLocalIndex);
+            }
         };
 
         while (ctx->frame_count > 0 && !ctx->error_code) {

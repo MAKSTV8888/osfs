@@ -1,4 +1,5 @@
 #include <oscc/codegen/bytecode_generator.h>
+#include <oscc/target/data_model.h>
 
 #include <cstring>
 
@@ -145,32 +146,12 @@ namespace oscc::codegen {
     }
 
     uint32_t BytecodeGenerator::get_type_size(oscc::frontend::Type type) const {
-        if (type.pointer_depth > 0) {
-            return 4;
+        uint32_t scalar_size = 0;
+        if (target::current_scalar_size(type, scalar_size)) {
+            return scalar_size;
         }
 
         switch (type.kind) {
-        case oscc::frontend::TypeKind::CHAR:
-            return 1;
-
-        case oscc::frontend::TypeKind::BOOL:
-            return 1;
-
-        case oscc::frontend::TypeKind::SHORT:
-            return 2;
-
-        case oscc::frontend::TypeKind::LONG:
-            return 4;
-
-        case oscc::frontend::TypeKind::INT:
-            return 4;
-
-        case oscc::frontend::TypeKind::FLOAT:
-            return 4;
-
-        case oscc::frontend::TypeKind::FUNCTION_POINTER:
-            return 4;
-
         case oscc::frontend::TypeKind::STRUCT: {
             StructLayout layout{};
             if (lookup_struct(type.struct_name, layout)) {
@@ -178,9 +159,6 @@ namespace oscc::codegen {
             }
             return 0;
         }
-
-        case oscc::frontend::TypeKind::ENUM:
-            return 4;
 
         case oscc::frontend::TypeKind::UNION: {
             StructLayout layout{};

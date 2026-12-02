@@ -23,6 +23,18 @@ int run_function_tests() {
             int main() { return add(20, 22); }
         )") == 42);
 
+    check("mixed narrow parameters use separate argument slots",
+        compile_and_run(R"(
+            int sum(char a, short b, int c) { return a + b + c; }
+            int main() { return sum(1, 2, 39); }
+        )") == 42);
+
+    check("signed narrow parameters retain their values",
+        compile_and_run(R"(
+            int sum(char a, short b, int c) { return a + b + c; }
+            int main() { return sum(-1, -2, 45); }
+        )") == 42);
+
     check("nested calls",
         compile_and_run(R"(
             int square(int x) { return x * x; }

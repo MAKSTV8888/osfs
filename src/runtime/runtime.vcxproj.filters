@@ -32,6 +32,9 @@
     <ClInclude Include="include\runtime\api.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
+    <ClInclude Include="include\runtime\linear_memory.h">
+      <Filter>Файлы заголовков</Filter>
+    </ClInclude>
     <ClInclude Include="include\runtime\image.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>

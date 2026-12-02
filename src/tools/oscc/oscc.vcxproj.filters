@@ -164,6 +164,9 @@
     <ClInclude Include="include\oscc\frontend\ast_printer.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
+    <ClInclude Include="include\oscc\target\data_model.h">
+      <Filter>Файлы заголовков</Filter>
+    </ClInclude>
     <ClInclude Include="include\oscc\semantic\semantic_analyzer.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>

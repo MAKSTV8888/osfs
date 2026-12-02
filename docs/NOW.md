@@ -77,17 +77,20 @@ C++20 / MSVC v143, x64.
   recovery на top-level `static`. Это проверено CLI-тестами; поддержка
   top-level `static` ещё не реализована. Другие ошибки lexer/recovery остаются
   возможны, в частности незакрытый block comment не диагностируется.
-- `oscc --test --no-bench` на Linux с reference VM: 367 passed, 0 failed.
+- Исправлено размещение узких параметров (`char`, `short`) в текущем ABI.
+- `oscc --test --no-bench` на Linux с reference VM: 369 passed, 0 failed.
   Windows/MASM test и соответствие двух backend ещё не проверены.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
 ### Linux compiler + reference VM, 2026-12-02
 
-CMake/CTest: 4 группы passed, включая существующий compile → VM → result
-harness (367 проверок) и отдельные frontend/reference VM tests. Повторно
+CMake/CTest: 5 групп passed, включая существующий compile → VM → result
+harness (369 проверок) и отдельные frontend/reference VM tests. Повторно
 прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`. Reference VM
 предназначена для миграционных tests на текущем bytecode, а не для поддержки
 32-битных программ в целевой ОС. 64-битная модель ещё не реализована.
+Начаты целевая LLP64-таблица типов и проверяемые 64-битные операции
+доступа к linear memory.
 
 ## 5. Что считать неизвестным
 

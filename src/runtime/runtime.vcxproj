@@ -17,6 +17,7 @@
   <ItemGroup>
     <ClInclude Include="include\runtime\exec_context.h" />
     <ClInclude Include="include\runtime\image.h" />
+    <ClInclude Include="include\runtime\linear_memory.h" />
     <ClInclude Include="include\runtime\types.h" />
     <ClInclude Include="include\runtime\vm.h" />
     <ClInclude Include="include\runtime\api.h" />

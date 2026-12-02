@@ -71,6 +71,7 @@
     <ClInclude Include="include\oscc\frontend\ast.h" />
     <ClInclude Include="include\oscc\linker\linker.h" />
     <ClInclude Include="include\oscc\semantic\semantic_analyzer.h" />
+    <ClInclude Include="include\oscc\target\data_model.h" />
     <ClInclude Include="include\oscc\vm\bytecode_module.h" />
     <ClInclude Include="include\oscc\vm\instruction.h" />
     <ClInclude Include="src\tests\test_helpers.h" />

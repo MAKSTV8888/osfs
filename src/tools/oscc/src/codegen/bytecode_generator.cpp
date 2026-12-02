@@ -124,7 +124,12 @@ namespace oscc::codegen {
         push_scope();
 
         for (const auto& parameter : function.parameters) {
-            declare_local(parameter.name, parameter.type);
+            // OSVM v2 copies arguments into four-byte slots, even for char
+            // and short. Local variable layout outside parameters is unchanged.
+            const uint32_t offset = declare_local(parameter.name, parameter.type);
+            if (_local_memory_top < offset + 4) {
+                _local_memory_top = offset + 4;
+            }
         }
 
         if (function.body) {

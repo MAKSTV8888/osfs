@@ -1,0 +1,96 @@
+#include <oscc/target/data_model.h>
+#include <runtime/linear_memory.h>
+
+#include <cstdint>
+#include <iostream>
+#include <limits>
+
+using oscc::target::ScalarKind;
+using oscc::target::msvc_x64_scalar_layout;
+
+static_assert(msvc_x64_scalar_layout(ScalarKind::CHAR).size == 1);
+static_assert(msvc_x64_scalar_layout(ScalarKind::BOOL).size == 1);
+static_assert(msvc_x64_scalar_layout(ScalarKind::SHORT).size == 2);
+static_assert(msvc_x64_scalar_layout(ScalarKind::WCHAR).size == 2);
+static_assert(msvc_x64_scalar_layout(ScalarKind::INT).size == 4);
+static_assert(msvc_x64_scalar_layout(ScalarKind::LONG).size == 4);
+static_assert(msvc_x64_scalar_layout(ScalarKind::LONG_LONG).size == 8);
+static_assert(msvc_x64_scalar_layout(ScalarKind::FLOAT).size == 4);
+static_assert(msvc_x64_scalar_layout(ScalarKind::DOUBLE).size == 8);
+static_assert(msvc_x64_scalar_layout(ScalarKind::LONG_DOUBLE).size == 8);
+static_assert(msvc_x64_scalar_layout(ScalarKind::POINTER).size == 8);
+static_assert(msvc_x64_scalar_layout(ScalarKind::POINTER).alignment == 8);
+
+#ifdef _MSC_VER
+static_assert(sizeof(char) == msvc_x64_scalar_layout(ScalarKind::CHAR).size);
+static_assert(std::numeric_limits<char>::is_signed);
+static_assert(sizeof(bool) == msvc_x64_scalar_layout(ScalarKind::BOOL).size);
+static_assert(sizeof(short) == msvc_x64_scalar_layout(ScalarKind::SHORT).size);
+static_assert(alignof(short) == msvc_x64_scalar_layout(ScalarKind::SHORT).alignment);
+static_assert(sizeof(int) == msvc_x64_scalar_layout(ScalarKind::INT).size);
+static_assert(alignof(int) == msvc_x64_scalar_layout(ScalarKind::INT).alignment);
+static_assert(sizeof(float) == msvc_x64_scalar_layout(ScalarKind::FLOAT).size);
+static_assert(sizeof(double) == msvc_x64_scalar_layout(ScalarKind::DOUBLE).size);
+static_assert(alignof(void*) == msvc_x64_scalar_layout(ScalarKind::POINTER).alignment);
+static_assert(alignof(long long) == msvc_x64_scalar_layout(ScalarKind::LONG_LONG).alignment);
+static_assert(sizeof(long) == msvc_x64_scalar_layout(ScalarKind::LONG).size);
+static_assert(sizeof(void*) == msvc_x64_scalar_layout(ScalarKind::POINTER).size);
+static_assert(sizeof(long long) == msvc_x64_scalar_layout(ScalarKind::LONG_LONG).size);
+static_assert(sizeof(long double) == msvc_x64_scalar_layout(ScalarKind::LONG_DOUBLE).size);
+static_assert(sizeof(wchar_t) == msvc_x64_scalar_layout(ScalarKind::WCHAR).size);
+static_assert(alignof(double) == msvc_x64_scalar_layout(ScalarKind::DOUBLE).alignment);
+#endif
+
+int main() {
+    using namespace runtime::linear_memory;
+    using namespace oscc::frontend;
+    uint32_t size = 0;
+    ScalarKind kind{};
+    Type pointer{ TypeKind::INT, 1 };
+    Type function_pointer{ TypeKind::FUNCTION_POINTER, 0 };
+    Type integer{ TypeKind::LONG, 0 };
+    Type aggregate{ TypeKind::STRUCT, 0 };
+    if (!oscc::target::scalar_kind(pointer, kind) || kind != ScalarKind::POINTER ||
+        msvc_x64_scalar_layout(kind).size != 8 ||
+        !oscc::target::current_scalar_size(pointer, size) || size != 4 ||
+        !oscc::target::current_scalar_size(function_pointer, size) || size != 4 ||
+        !oscc::target::current_scalar_size(integer, size) || size != 4 ||
+        oscc::target::current_scalar_size(aggregate, size)) {
+        std::cerr << "type model mismatch\n";
+        return 1;
+    }
+
+    uint8_t bytes[24]{};
+    uint64_t value = 0;
+    constexpr uint64_t pattern = 0xfedcba9876543210ULL;
+    if (!write_le(bytes, sizeof(bytes), 3, 8, pattern) ||
+        !read_le(bytes, sizeof(bytes), 3, 8, value) || value != pattern ||
+        bytes[3] != 0x10 || bytes[10] != 0xfe ||
+        !read_le(bytes, sizeof(bytes), 3, 4, value) || value != 0x76543210ULL ||
+        !contains(bytes, sizeof(bytes), 0, sizeof(bytes))) {
+        std::cerr << "64-bit read/write failed\n";
+        return 1;
+    }
+
+    // Range checks can represent an address above 4 GiB without narrowing.
+    // This is only arithmetic validation: no memory is dereferenced here.
+    if (std::numeric_limits<size_t>::max() >= 0x100000007ULL &&
+        !contains(bytes, 0x100000008ULL, 0x100000000ULL, 8)) {
+        std::cerr << "64-bit address was truncated\n";
+        return 1;
+    }
+
+    value = 0xfeed;
+    if (read_le(bytes, sizeof(bytes), 20, 8, value) || value != 0xfeed ||
+        write_le(bytes, sizeof(bytes), std::numeric_limits<uint64_t>::max() - 3, 8, pattern) ||
+        read_le(bytes, sizeof(bytes), 0, 0, value) ||
+        read_le(bytes, sizeof(bytes), 0, 9, value) ||
+        contains(nullptr, sizeof(bytes), 0, 8) ||
+        contains(bytes, sizeof(bytes), 0x100000000ULL, 8) ||
+        contains(bytes, sizeof(bytes), 1, std::numeric_limits<uint64_t>::max())) {
+        std::cerr << "invalid 64-bit memory access accepted\n";
+        return 1;
+    }
+    std::cout << "LLP64 scalar model and 64-bit memory checks passed\n";
+    return 0;
+}

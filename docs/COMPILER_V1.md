@@ -59,7 +59,7 @@ complex и wide-char library не должны незаметно блокиро
 - separate compilation `.cpo`, linker, `.app`;
 - LSP diagnostics и VS Code extension;
 - sysroot с 18 headers;
-- Linux/reference VM: 367 тестовых проверок прошли, 0 failed; Windows/MASM
+- Linux/reference VM: 369 тестовых проверок прошли, 0 failed; Windows/MASM
   пока не проверен. Бенчмарк был пропущен.
 
 ## 3. Критические ошибки корректности
@@ -80,7 +80,16 @@ Recovery раньше не потреблял `static` в начале итер�
 следующей функции. **Само top-level `static` пока не реализовано** и вызывает
 диагностику, а не успешно компилируется.
 
-### 3.3. Оставшиеся риски
+### 3.3. Неверное размещение узких параметров — исправлено
+
+В OSVM v2 вызывающая сторона записывает каждый аргумент в четырёхбайтовый
+slot. Кодогенератор раньше располагал `char` и `short` вплотную, поэтому
+`f(char, short, int)` получала неверные значения или повреждала frame.
+Теперь для параметров резервируются текущие четырёхбайтовые slots; два
+runtime tests покрывают mixed/signed arguments. Это исправление временного
+формата, а не окончательное 64-битное соглашение вызова.
+
+### 3.4. Оставшиеся риски
 
 Эти tests не доказывают отсутствие других silent miscompile или зависаний.
 Например, lexer пока не диагностирует незакрытый block comment. Нужны
@@ -224,7 +233,8 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 ### 4.8. VM и executable limits
 
 Текущая value/address model VM — **32-битная**, а целевая — только 64-bit
-(типы MSVC x64 / LLP64). Это не
+(типы MSVC x64 / LLP64). В код добавлены целевая scalar layout table и
+64-битные проверяемые memory helpers; компилятор и VM ещё не переведены. Это не
 локальная фича `long long`, а обязательная переработка основы:
 
 - value stack, globals и pointer-sized values должны стать 64-битными;
@@ -313,7 +323,8 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 1. Восстановить checked-in Windows build (источники восстановлены;
    Windows build ещё не проверен).
 2. Зафиксировать MSVC x64 / LLP64 data model, 64-bit VM value/address model,
-   instruction encoding и базовый calling convention.
+   instruction encoding и базовый calling convention. Таблица scalar types
+   есть в коде и покрыта tests; encoding и calling convention ещё открыты.
 3. Добавить reference C++ VM backend и cross-platform CMake/CTest.
    CMake и reference VM для текущего bytecode добавлены; перенос на целевую
    64-битную модель и сравнение с MASM ещё впереди.
