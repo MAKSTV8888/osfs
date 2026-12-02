@@ -92,6 +92,12 @@ class CompilerFrontendTests(unittest.TestCase):
     def test_unterminated_string_at_eof_is_rejected(self):
         self.assert_rejected_in_all_modes('int main() { char* s = "unfinished', "invalid token")
 
+    def test_embedded_nul_is_not_eof(self):
+        self.assert_rejected_in_all_modes('int main() { return 0; }\x00 ignored\n', "NUL byte in source")
+
+    def test_embedded_nul_in_comment_is_rejected(self):
+        self.assert_rejected_in_all_modes('/* comment \x00 */ int main() { return 0; }\n', "NUL byte in source")
+
     def test_unknown_directive_is_not_ignored(self):
         self.assert_rejected_in_all_modes("#unknown anything\nint main() { return 0; }\n",
                                           "unknown preprocessor directive")

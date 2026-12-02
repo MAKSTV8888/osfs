@@ -22,6 +22,13 @@ int run_basic_tests() {
     check("program may return the former semantic error sentinel",
         compile_and_run("int main() { return -9998; }") == -9998);
 
+    check("embedded NUL rejected by direct lexer", [&]() {
+        std::string code = "int main() { return 0; }";
+        code.push_back('\0');
+        code += "invalid";
+        return compile_and_run(code).status == RunStatus::LexerError;
+        }());
+
     check("carriage return in character rejected by direct lexer",
         compile_and_run("int main() { return '\r'; }").status == RunStatus::LexerError);
 

@@ -296,6 +296,13 @@ namespace oscc::frontend {
         const char current = peek();
 
         if (current == '\0') {
+            if (_position < _source.size()) {
+                // advance() treats NUL as end-of-input; consume this byte
+                // explicitly so callers can continue after the error.
+                ++_position;
+                ++_column;
+                return make_error_token("NUL byte", start_line, start_column);
+            }
             return make_token(TokenType::END_OF_FILE, "", start_line, start_column);
         }
 

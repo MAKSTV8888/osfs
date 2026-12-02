@@ -180,6 +180,10 @@ namespace oscc::frontend {
         uint32_t line = 1, column = 1, block_line = 0, block_column = 0;
         for (size_t i = 0; i < source.size(); ++i) {
             const char c = source[i];
+            if (c == '\0') {
+                add_error("NUL byte in source", file_path, line, column);
+                return false;
+            }
             const char next = i + 1 < source.size() ? source[i + 1] : '\0';
             if (block) {
                 if (c == '*' && next == '/') {
