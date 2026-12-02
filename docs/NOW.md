@@ -86,7 +86,7 @@ C++20 / MSVC v143, x64.
   Это не полноценный verifier текущего bytecode.
 - `oscc --test --no-bench` на Linux с reference VM: 387 passed, 0 failed.
   Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`;
-  GitHub Actions сообщил success обновлённого MASM suite на `501c065`.
+  GitHub Actions сообщил success обновлённого MASM suite на `48c01ac`.
   Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
