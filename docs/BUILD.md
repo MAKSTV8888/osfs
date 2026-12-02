@@ -11,6 +11,16 @@ Last updated: 2026-12-02
 
 Нельзя писать «всё работает», если выполнен только `static`.
 
+## Автоматическая проверка
+
+`.github/workflows/compiler-tests.yml` запускает CMake/CTest на Linux, а на
+Windows — полную Debug x64 Visual Studio solution с MASM, `oscc --test
+--no-bench`, frontend CLI regressions и отдельную CMake/CTest сборку MSVC с
+reference VM и экспериментальным VM64 core. Workflow также можно запустить
+вручную через Actions. Это не performance benchmark и не полное сравнение
+MASM с reference VM на одинаковых image. Результат нового workflow нужно
+смотреть в Actions: наличие файла само по себе не доказывает успех.
+
 ## Windows / Visual Studio
 
 Основной checked-in build path:

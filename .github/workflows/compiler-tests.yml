@@ -1,0 +1,53 @@
+name: Compiler and runtime tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure reference build
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build --parallel 2
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  windows-msvc-masm:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Visual Studio solution with MASM
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          if (-not $msbuild) { throw 'MSBuild not found' }
+          & $msbuild osfs.sln /m:2 /p:Configuration=Debug /p:Platform=x64 /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run compiler suite on MASM runtime
+        shell: pwsh
+        working-directory: bin/Debug
+        run: |
+          & ./oscc.exe --test --no-bench
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run frontend CLI regressions on MASM build
+        shell: pwsh
+        run: |
+          python tests/compiler_frontend.py bin/Debug/oscc.exe src/sysroot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure portable reference build
+        run: cmake -S . -B build -A x64
+      - name: Build reference VM and tests
+        run: cmake --build build --config Debug --parallel 2
+      - name: Run portable tests under MSVC
+        run: ctest --test-dir build -C Debug --output-on-failure
