@@ -96,7 +96,7 @@ namespace runtime {
             return false;
         }
 
-        if (header.strings_offset + header.strings_size > image_size) {
+        if (static_cast<uint64_t>(header.strings_offset) + header.strings_size > image_size) {
             return false;
         }
 

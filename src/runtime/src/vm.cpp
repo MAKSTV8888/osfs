@@ -240,20 +240,28 @@ namespace runtime {
         std::vector<uint32_t> string_addresses;
         uint32_t string_cursor = 0;
 
-        if (header->strings_size > 0 && config.memory_base != nullptr) {
+        if (header->strings_size > 0) {
+            if (config.memory_base == nullptr) {
+                return make_fail(static_cast<int32_t>(ErrorCode::StackOverflow));
+            }
             const uint8_t* str_ptr = image_data + header->strings_offset;
             const uint8_t* str_end = str_ptr + header->strings_size;
 
-            while (str_ptr + sizeof(uint32_t) <= str_end) {
+            while (str_ptr != str_end) {
+                const size_t remaining = static_cast<size_t>(str_end - str_ptr);
+                if (remaining < sizeof(uint32_t)) {
+                    return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+                }
                 uint32_t len = 0;
                 std::memcpy(&len, str_ptr, sizeof(len));
                 str_ptr += sizeof(len);
 
-                if (str_ptr + len > str_end) {
+                if (len > static_cast<size_t>(str_end - str_ptr)) {
                     return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
                 }
 
-                if (string_cursor + len + 1 > config.memory_size) {
+                // One additional byte is required for the guest NUL terminator.
+                if (string_cursor > config.memory_size || len >= config.memory_size - string_cursor) {
                     return make_fail(static_cast<int32_t>(ErrorCode::StackOverflow));
                 }
 
@@ -266,7 +274,11 @@ namespace runtime {
             }
         }
 
-        uint32_t aligned_heap_start = (string_cursor + 3) & ~3u;
+        const uint64_t aligned_cursor = (static_cast<uint64_t>(string_cursor) + 3) & ~uint64_t{3};
+        if (aligned_cursor > UINT32_MAX) {
+            return make_fail(static_cast<int32_t>(ErrorCode::StackOverflow));
+        }
+        uint32_t aligned_heap_start = static_cast<uint32_t>(aligned_cursor);
 
         if (aligned_heap_start < config.heap_start) {
             aligned_heap_start = config.heap_start;

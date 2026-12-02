@@ -1,5 +1,8 @@
 #include "test_helpers.h"
 
+#include <shared/opcode.h>
+#include <cstring>
+
 using namespace test;
 
 int run_basic_tests() {
@@ -52,6 +55,65 @@ int run_basic_tests() {
         [&]() {
             const RunResult result = run_image(std::vector<uint8_t>{ 0 });
             return result.status == RunStatus::VmError && result.error_code == 1 && result != -1;
+        }());
+
+    // Construct a minimal current-format image directly so malformed string
+    // sections exercise the shared loader on both reference and MASM builds.
+    const auto image_with_strings = [](const std::vector<uint8_t>& strings) {
+        runtime::ImageHeader header{};
+        header.magic = runtime::IMAGE_MAGIC;
+        header.version = runtime::IMAGE_VERSION;
+        header.function_count = 1;
+        header.functions_offset = sizeof(runtime::ImageHeader);
+        header.instructions_offset = header.functions_offset + sizeof(runtime::FunctionHeader);
+        header.strings_offset = header.instructions_offset + 2 * sizeof(runtime::Instruction);
+        header.strings_size = static_cast<uint32_t>(strings.size());
+        const runtime::FunctionHeader function{ 0, 2, 0, 0 };
+        const runtime::Instruction code[] = {
+            { static_cast<uint8_t>(shared::vm::Opcode::PUSH_CONST), 42 },
+            { static_cast<uint8_t>(shared::vm::Opcode::RET), 0 }
+        };
+        std::vector<uint8_t> image(header.strings_offset + strings.size());
+        std::memcpy(image.data(), &header, sizeof(header));
+        std::memcpy(image.data() + header.functions_offset, &function, sizeof(function));
+        std::memcpy(image.data() + header.instructions_offset, code, sizeof(code));
+        if (!strings.empty()) std::memcpy(image.data() + header.strings_offset, strings.data(), strings.size());
+        return image;
+    };
+    check("image loader accepts a complete string section",
+        run_image(image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' })) == 42);
+    check("image loader rejects a truncated string length",
+        run_image(image_with_strings({ 0, 0 })).status == RunStatus::VmError);
+    check("image loader rejects an out of bounds string",
+        run_image(image_with_strings({ 255, 255, 255, 255 })).status == RunStatus::VmError);
+    check("image loader rejects string without guest memory", [&]() {
+        const auto image = image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' });
+        const auto result = runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), runtime::create_default_config());
+        return !result.success && result.error_code == static_cast<int32_t>(runtime::ErrorCode::StackOverflow);
+        }());
+    check("image loader reserves room for string terminator", [&]() {
+        const auto image = image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' });
+        uint8_t memory[3]{};
+        auto config = runtime::create_default_config();
+        config.memory_base = memory; config.memory_size = sizeof(memory);
+        const auto result = runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
+        return !result.success && result.error_code == static_cast<int32_t>(runtime::ErrorCode::StackOverflow);
+        }());
+    check("image loader accepts exact string buffer", [&]() {
+        const auto image = image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' });
+        uint8_t memory[4]{};
+        auto config = runtime::create_default_config();
+        config.memory_base = memory; config.memory_size = sizeof(memory);
+        const auto result = runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
+        return result.success && result.exit_code == 42 && std::memcmp(memory, "abc", 4) == 0;
+        }());
+    check("image loader rejects wrapping string section size", [&]() {
+        auto image = image_with_strings({});
+        runtime::ImageHeader header{};
+        std::memcpy(&header, image.data(), sizeof(header));
+        header.strings_size = UINT32_MAX;
+        std::memcpy(image.data(), &header, sizeof(header));
+        return run_image(image).status == RunStatus::VmError;
         }());
 
     check("return 0",
