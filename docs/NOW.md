@@ -80,7 +80,8 @@ C++20 / MSVC v143, x64.
   lexer/recovery остаются возможны.
 - Исправлено размещение узких параметров (`char`, `short`) в текущем ABI.
 - `oscc --test --no-bench` на Linux с reference VM: 377 passed, 0 failed.
-  Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`.
+  Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`;
+  GitHub Actions сообщил success обновлённого MASM suite на `501c065`.
   Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 

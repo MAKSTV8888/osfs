@@ -21,6 +21,13 @@ reference VM и экспериментальным VM64 core. Workflow такж�
 MASM с reference VM на одинаковых image. Результат нового workflow нужно
 смотреть в Actions: наличие файла само по себе не доказывает успех.
 
+На commit `501c065` GitHub Actions сообщил success для Linux reference и
+Windows: чистая сборка solution/MSVC/MASM, `oscc --test --no-bench`, CLI
+regressions и CMake/CTest на MSVC. Подробный лог задания в этой среде не
+загрузился; отдельные цифры Windows не утверждаем. Это ещё не проверка VM64
+с compiler или MASM: в CMake они работают отдельно. Более свежие commits
+должны проходить собственные workflow runs.
+
 ## Windows / Visual Studio
 
 Основной checked-in build path:
