@@ -369,7 +369,7 @@ int run_pointer_tests() {
 
     check("string and multiple arrays",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     int a[2];
                     int b[2];

@@ -44,7 +44,9 @@ int run_all_tests(bool run_benchmarks) {
     run_long_tests();
 
     if (run_benchmarks) {
-        run_speed_tests();
+        if (run_speed_tests() != 0) {
+            ++failed();
+        }
     }
 
     // ---- Summary ----

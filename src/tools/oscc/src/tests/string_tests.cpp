@@ -13,7 +13,7 @@ int run_string_tests() {
 
     check("print string",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "Hello");
                     return 0;
@@ -24,7 +24,7 @@ int run_string_tests() {
 
     check("print two strings",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "Hello ");
                     __syscall(1, "World");
@@ -36,7 +36,7 @@ int run_string_tests() {
 
     check("print string and int",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "x=");
                     __syscall(1, "42");
@@ -48,7 +48,7 @@ int run_string_tests() {
 
     check("print string with newline",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "line1\nline2");
                     return 0;
@@ -59,7 +59,7 @@ int run_string_tests() {
 
     check("multiple unique strings",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "aaa");
                     __syscall(1, "bbb");
@@ -75,7 +75,7 @@ int run_string_tests() {
 
     check("string literal in syscall",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "Hello");
                     return 0;
@@ -86,7 +86,7 @@ int run_string_tests() {
 
     check("multiple strings",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "abc");
                     __syscall(1, "def");
@@ -98,7 +98,7 @@ int run_string_tests() {
 
     check("string with int output",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "val=");
                     __syscall(1, "99");
@@ -110,7 +110,7 @@ int run_string_tests() {
 
     check("string after array ops",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     int arr[3];
                     arr[0] = 1;
@@ -125,7 +125,7 @@ int run_string_tests() {
 
     check("string in function",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 void greet() {
                     __syscall(1, "hi");
                 }
@@ -141,7 +141,7 @@ int run_string_tests() {
 
     check("string escape newline",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     __syscall(1, "a\nb");
                     return 0;

@@ -121,14 +121,14 @@ int run_global_tests() {
 
     check("static const rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     static const int x = 42;
                     x = 10;
                     return x;
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     // ---- Increment / Decrement ----
@@ -211,7 +211,7 @@ int run_global_tests() {
                 ++1;
                 return 0;
             }
-        )") == -9998);
+        )").status == RunStatus::SemanticError);
 
     check("invalid postfix target",
         compile_and_run(R"(
@@ -223,7 +223,7 @@ int run_global_tests() {
                 value()++;
                 return 0;
             }
-        )") == -9998);
+        )").status == RunStatus::SemanticError);
 
     cleanup_test_dir();
 

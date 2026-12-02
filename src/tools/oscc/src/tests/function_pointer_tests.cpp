@@ -158,7 +158,7 @@ int run_function_pointer_tests() {
 
     check("incompatible signature init rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int add(int a, int b) {
                     return a + b;
                 }
@@ -168,12 +168,12 @@ int run_function_pointer_tests() {
                     return 0;
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("incompatible signature assignment rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int add(int a, int b) {
                     return a + b;
                 }
@@ -184,12 +184,12 @@ int run_function_pointer_tests() {
                     return 0;
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("incompatible return type rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 float get_value() {
                     return 1.0;
                 }
@@ -199,12 +199,12 @@ int run_function_pointer_tests() {
                     return 0;
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("wrong argument count rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int add_one(int x) {
                     return x + 1;
                 }
@@ -214,12 +214,12 @@ int run_function_pointer_tests() {
                     return fn(1, 2);
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("wrong argument type rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 struct Vec2 { int x; int y; };
 
                 int process(int x) {
@@ -233,7 +233,7 @@ int run_function_pointer_tests() {
                     return fn(v);
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     cleanup_test_dir();

@@ -174,9 +174,10 @@ int run_speed_tests() {
         double ms = std::chrono::duration<double, std::milli>(end - start).count();
         native_times.push_back(ms);
 
-        if (i == 0 && result != expected_sieve) {
+        if (result != expected_sieve) {
             std::cout << "  [ERROR] native sieve result: " << result
                 << " (expected " << expected_sieve << ")\n";
+            return 1;
         }
     }
     std::cout << "                                        \r" << std::flush;
@@ -192,7 +193,7 @@ int run_speed_tests() {
 
         if (image.empty()) {
             std::cout << "  [ERROR] sieve compilation failed\n";
-            return 0;
+            return 1;
         }
 
         for (int i = 0; i < BENCH_RUNS; ++i) {
@@ -201,15 +202,17 @@ int run_speed_tests() {
             test_output().clear();
 
             auto start = std::chrono::high_resolution_clock::now();
-            int result = run_image(image);
+            const RunResult result = run_image(image);
             auto end = std::chrono::high_resolution_clock::now();
 
             double ms = std::chrono::duration<double, std::milli>(end - start).count();
             vm_times.push_back(ms);
 
-            if (i == 0 && result != expected_sieve) {
-                std::cout << "  [ERROR] VM sieve result: " << result
+            if (result != expected_sieve) {
+                std::cout << "  [ERROR] VM sieve result: " << result.value
+                    << ", error=" << result.error_code
                     << " (expected " << expected_sieve << ")\n";
+                return 1;
             }
         }
         std::cout << "                                        \r" << std::flush;
@@ -232,17 +235,6 @@ int run_speed_tests() {
         << std::setw(11) << "1.0" << "x"
         << "\n";
 
-    // Historical milestones
-    for (const auto& h : history) {
-        double ratio = (native_median > 0.0) ? (h.sieve_ms / native_median) : 0.0;
-
-        std::cout << "  " << std::left << std::setw(30) << h.version
-            << std::right << std::fixed << std::setprecision(2)
-            << std::setw(14) << h.sieve_ms
-            << std::setw(11) << std::setprecision(1) << ratio << "x"
-            << "\n";
-    }
-
     // Current
     {
         double ratio = (native_median > 0.0) ? (vm_median / native_median) : 0.0;
@@ -254,6 +246,12 @@ int run_speed_tests() {
             << "\n";
     }
 
+    std::cout << "\n  Historical values (hardcoded; conditions unknown, not current measurements):\n";
+    for (const auto& h : history) {
+        std::cout << "  " << std::left << std::setw(30) << h.version
+            << std::right << std::fixed << std::setprecision(2)
+            << std::setw(14) << h.sieve_ms << " ms\n";
+    }
     std::cout << "\n";
 
     return 0;

@@ -75,19 +75,20 @@ namespace oscc::frontend {
         }
     }
 
-    void Lexer::skip_block_comment() {
+    bool Lexer::skip_block_comment() {
         while (peek() != '\0') {
             if (peek() == '*' && peek(1) == '/') {
                 advance();
                 advance();
-                return;
+                return true;
             }
 
             advance();
         }
+        return false;
     }
 
-    void Lexer::skip_ignored() {
+    bool Lexer::skip_ignored(uint32_t& error_line, uint32_t& error_column) {
         while (true) {
             skip_whitespace();
 
@@ -99,13 +100,15 @@ namespace oscc::frontend {
             }
 
             if (peek() == '/' && peek(1) == '*') {
+                error_line = _line;
+                error_column = _column;
                 advance();
                 advance();
-                skip_block_comment();
+                if (!skip_block_comment()) return false;
                 continue;
             }
 
-            return;
+            return true;
         }
     }
 
@@ -283,7 +286,10 @@ namespace oscc::frontend {
     }
 
     Token Lexer::get_next_token() {
-        skip_ignored();
+        uint32_t error_line = 0, error_column = 0;
+        if (!skip_ignored(error_line, error_column)) {
+            return make_error_token("unterminated block comment", error_line, error_column);
+        }
 
         const uint32_t start_line = _line;
         const uint32_t start_column = _column;

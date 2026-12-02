@@ -53,6 +53,36 @@ class CompilerFrontendTests(unittest.TestCase):
     def test_invalid_token_is_not_silently_discarded(self):
         self.assert_rejected_in_all_modes("int main() { return ~1; }\n", "invalid token")
 
+    def test_unterminated_block_comment_rejected_in_all_modes(self):
+        self.assert_rejected_in_all_modes("int main() { return 0; }\n/* unfinished\n", "unterminated block comment")
+
+    def test_unterminated_comment_location(self):
+        self.source.write_text("int main() { return 0; }\n   /* unfinished", encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        errors = json.loads(result.stdout)
+        self.assertTrue(any(e["line"] == 2 and e["column"] == 4 and
+                            "unterminated block comment" in e["message"] for e in errors), errors)
+
+    def test_unterminated_comment_in_include(self):
+        (self.root / "bad.hp").write_text("int x;\n  /* unfinished\n", encoding="utf-8")
+        self.assert_rejected_in_all_modes('#include "bad.hp"\nint main() { return 0; }\n',
+                                          "unterminated block comment")
+
+    def test_comments_are_processed_before_directives(self):
+        self.source.write_text('/* comment\n#unknown ignored\n*/\n'
+                               '/*prefix*/ #define ANSWER 42 /*suffix*/\n'
+                               'int main() { return ANSWER; }\n', encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.output.exists())
+
+    def test_comment_markers_inside_literals_are_preserved(self):
+        self.source.write_text('int main() { char* s = "/* not a comment */ //"; return s[0]; }\n',
+                               encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_unknown_directive_is_not_ignored(self):
         self.assert_rejected_in_all_modes("#unknown anything\nint main() { return 0; }\n",
                                           "unknown preprocessor directive")

@@ -117,7 +117,7 @@ int run_array_tests() {
 
     check("string and array together",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     int arr[4];
                     arr[0] = 10;
@@ -134,7 +134,7 @@ int run_array_tests() {
 
     check("array in loop with string",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     int arr[5];
                     int i = 0;
@@ -151,7 +151,7 @@ int run_array_tests() {
 
     check("nested function with array and string",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int sum(int* a, int n) {
                     int total = 0;
                     int i = 0;

@@ -62,7 +62,7 @@ namespace {
         return writer.write_object(compiled.module, *compiled.program, compiled.string_table);
     }
 
-    int link_and_run(const std::vector<std::vector<uint8_t>>& objects) {
+    RunResult link_and_run(const std::vector<std::vector<uint8_t>>& objects) {
         test_output().clear();
 
         // Write temp .cpo files
@@ -88,7 +88,7 @@ namespace {
             for (const auto& err : linker.get_errors()) {
                 std::cout << "      " << err << "\n";
             }
-            return -9995;
+            return { RunStatus::LinkError, 0, 0 };
         }
 
         return run_image(image);

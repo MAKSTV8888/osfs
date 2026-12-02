@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -65,8 +66,12 @@ namespace test {
             if (addr < 0 || memory_base == nullptr) return -1;
             if (static_cast<uint32_t>(addr) >= memory_size) return -1;
 
-            const char* str = reinterpret_cast<const char*>(memory_base + addr);
-            test_output() += str;
+            const uint8_t* start = memory_base + addr;
+            const uint8_t* end = memory_base + memory_size;
+            const uint8_t* terminator = std::find(start, end, uint8_t{ 0 });
+            if (terminator == end) return -1;
+            test_output().append(reinterpret_cast<const char*>(start),
+                static_cast<size_t>(terminator - start));
             return 0;
         }
 
@@ -79,11 +84,38 @@ namespace test {
         return test_output();
     }
 
+    // A failed compilation or VM execution must never be confused with a
+    // legitimate program exit value, including negative values.
+    enum class RunStatus {
+        Success,
+        PreprocessError,
+        LexerError,
+        ParseError,
+        SemanticError,
+        LinkError,
+        ImageError,
+        VmError
+    };
+
+    struct RunResult {
+        RunStatus status;
+        int32_t value;
+        int32_t error_code;
+
+        bool operator==(int32_t expected) const {
+            return status == RunStatus::Success && value == expected;
+        }
+
+        bool operator!=(int32_t expected) const {
+            return !(*this == expected);
+        }
+    };
+
     // ==================== VM EXECUTION ====================
 
-    inline int run_image(const std::vector<uint8_t>& image) {
+    inline RunResult run_image(const std::vector<uint8_t>& image) {
         if (image.empty()) {
-            return -9997;
+            return { RunStatus::ImageError, 0, 0 };
         }
 
         std::vector<uint8_t> test_memory(64 * 1024, 0);
@@ -101,15 +133,15 @@ namespace test {
 
         if (!result.success) {
             std::cout << "    [ERROR] vm failed with error code " << result.error_code << "\n";
-            return -result.error_code;
+            return { RunStatus::VmError, 0, result.error_code };
         }
 
-        return result.exit_code;
+        return { RunStatus::Success, result.exit_code, 0 };
     }
 
     // ==================== COMPILE HELPERS ====================
 
-    inline int compile_and_run(const std::string& code) {
+    inline RunResult compile_and_run(const std::string& code) {
         test_output().clear();
 
         oscc::frontend::Lexer lexer(code, "<test>");
@@ -117,6 +149,11 @@ namespace test {
         std::vector<oscc::frontend::Token> tokens;
         while (true) {
             oscc::frontend::Token token = lexer.get_next_token();
+            if (token.type == oscc::frontend::TokenType::ERROR_TOKEN) {
+                std::cout << "    [ERROR] lexer failed at line " << token.line
+                    << " col " << token.column << "\n";
+                return { RunStatus::LexerError, 0, 0 };
+            }
             tokens.push_back(token);
 
             if (token.type == oscc::frontend::TokenType::END_OF_FILE) {
@@ -134,7 +171,7 @@ namespace test {
                     << " at line " << err.line
                     << " col " << err.column << "\n";
             }
-            return -9999;
+            return { RunStatus::ParseError, 0, 0 };
         }
 
         oscc::semantic::SemanticAnalyzer semantic;
@@ -145,7 +182,7 @@ namespace test {
                     << " at line " << err.line
                     << " col " << err.column << "\n";
             }
-            return -9998;
+            return { RunStatus::SemanticError, 0, 0 };
         }
 
         oscc::codegen::BytecodeGenerator generator;
@@ -190,7 +227,7 @@ namespace test {
         return (fs::path(test_dir()) / fs::path(relative_path)).string();
     }
 
-    inline int compile_file_and_run(const std::string& main_file) {
+    inline RunResult compile_file_and_run(const std::string& main_file) {
         test_output().clear();
 
         const std::string sysroot = test_file_path("sysroot");
@@ -207,7 +244,7 @@ namespace test {
                     << " at line " << error.line
                     << " col " << error.column << "\n";
             }
-            return -9996;
+            return { RunStatus::PreprocessError, 0, 0 };
         }
 
         oscc::frontend::Parser parser(preprocessor.get_tokens());
@@ -220,7 +257,7 @@ namespace test {
                     << " at line " << error.line
                     << " col " << error.column << "\n";
             }
-            return -9999;
+            return { RunStatus::ParseError, 0, 0 };
         }
 
         oscc::semantic::SemanticAnalyzer semantic;
@@ -231,7 +268,7 @@ namespace test {
                     << " at line " << error.line
                     << " col " << error.column << "\n";
             }
-            return -9998;
+            return { RunStatus::SemanticError, 0, 0 };
         }
 
         oscc::codegen::BytecodeGenerator generator;

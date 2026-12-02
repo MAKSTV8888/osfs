@@ -172,20 +172,67 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_source(const std::string& source, const std::string& file_path) {
+        // Comments are replaced before directive recognition. Preserve newlines
+        // and columns, and do not treat comment markers inside literals as syntax.
+        std::string clean = source;
+        bool block = false, line_comment = false, escaped = false;
+        char quote = 0;
+        uint32_t line = 1, column = 1, block_line = 0, block_column = 0;
+        for (size_t i = 0; i < source.size(); ++i) {
+            const char c = source[i];
+            const char next = i + 1 < source.size() ? source[i + 1] : '\0';
+            if (block) {
+                if (c == '*' && next == '/') {
+                    clean[i] = clean[i + 1] = ' ';
+                    ++i; ++column;
+                    block = false;
+                }
+                else if (c != '\n' && c != '\r') clean[i] = ' ';
+            }
+            else if (line_comment) {
+                if (c == '\n') line_comment = false;
+                else if (c != '\r') clean[i] = ' ';
+            }
+            else if (quote) {
+                if (escaped) escaped = false;
+                else if (c == '\\') escaped = true;
+                else if (c == quote) quote = 0;
+                else if (c == '\n') quote = 0;
+            }
+            else if (c == '\"' || c == '\'') quote = c;
+            else if (c == '/' && next == '*') {
+                block = true;
+                block_line = line; block_column = column;
+                clean[i] = clean[i + 1] = ' ';
+                ++i; ++column;
+            }
+            else if (c == '/' && next == '/') {
+                line_comment = true;
+                clean[i] = clean[i + 1] = ' ';
+                ++i; ++column;
+            }
+            if (c == '\n') { ++line; column = 1; }
+            else ++column;
+        }
+        if (block) {
+            add_error("unterminated block comment", file_path, block_line, block_column);
+            return false;
+        }
+
         std::string pending_text;
         uint32_t pending_start_line = 0;
 
         size_t line_start = 0;
         uint32_t line_number = 1;
 
-        while (line_start <= source.size()) {
-            size_t line_end = source.find('\n', line_start);
+        while (line_start <= clean.size()) {
+            size_t line_end = clean.find('\n', line_start);
             if (line_end == std::string::npos) {
-                line_end = source.size();
+                line_end = clean.size();
             }
 
             std::string_view line_text(
-                source.data() + line_start,
+                clean.data() + line_start,
                 line_end - line_start
             );
 
@@ -221,7 +268,7 @@ namespace oscc::frontend {
                 pending_text.push_back('\n');
             }
 
-            if (line_end == source.size()) {
+            if (line_end == clean.size()) {
                 break;
             }
 

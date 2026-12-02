@@ -38,10 +38,10 @@ namespace oscc::frontend {
         void skip_line_comment();
 
         // Skips a block comment
-        void skip_block_comment();
+        bool skip_block_comment();
 
         // Skips all ignored input such as spaces and comments
-        void skip_ignored();
+        bool skip_ignored(uint32_t& error_line, uint32_t& error_column);
 
         // Reads an identifier or keyword token
         Token identifier_or_keyword();

@@ -555,7 +555,7 @@ int run_type_tests() {
 
     check("float mod rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     float a = 5.0;
                     float b = 2.0;
@@ -563,12 +563,12 @@ int run_type_tests() {
                     return 0;
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("float switch rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
                 int main() {
                     float f = 1.0;
                     switch (f) {
@@ -577,7 +577,7 @@ int run_type_tests() {
                     return 0;
                 }
             )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("float dot literal",
@@ -755,37 +755,37 @@ int run_type_tests() {
 
     check("const assign rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 const int x = 42;
                 x = 10;
                 return x;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("const increment rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 const int x = 42;
                 x++;
                 return x;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("const no init rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 const int x;
                 return 0;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("const unsigned",
@@ -815,7 +815,7 @@ int run_type_tests() {
 
     check("const pointer to int write rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 int x = 10;
                 const int* p = &x;
@@ -823,7 +823,7 @@ int run_type_tests() {
                 return x;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("int const pointer",
@@ -838,7 +838,7 @@ int run_type_tests() {
 
     check("int const pointer reassign rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 int x = 10;
                 int y = 20;
@@ -847,7 +847,7 @@ int run_type_tests() {
                 return *p;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("const pointer to int read",
@@ -861,7 +861,7 @@ int run_type_tests() {
 
     check("const pointer to int write rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 int x = 10;
                 const int* p = &x;
@@ -869,7 +869,7 @@ int run_type_tests() {
                 return x;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     check("int pointer const read",
@@ -883,7 +883,7 @@ int run_type_tests() {
 
     check("int pointer const reassign rejected",
         [&]() {
-            int code = compile_and_run(R"(
+            auto code = compile_and_run(R"(
             int main() {
                 int x = 10;
                 int y = 20;
@@ -892,7 +892,7 @@ int run_type_tests() {
                 return *p;
             }
         )");
-            return code == -9998;
+            return code.status == RunStatus::SemanticError;
         }());
 
     // ---- Cast ----

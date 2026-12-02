@@ -11,6 +11,11 @@ int run_preprocessor_tests() {
     // ---- Preprocessor ----
     std::cout << "\n-- Preprocessor --\n";
 
+    write_test_file("comment.cp", "/* comment\n#unknown ignored\n*/\n"
+        "/* prefix */ #define ANSWER 40 /* comment */\n"
+        "int main() { return ANSWER/**/+2; }\n");
+    check("comments before directives and between tokens", compile_file_and_run("comment.cp") == 42);
+
     // local include
     write_test_file("math.hp", R"(
         int add(int a, int b) {

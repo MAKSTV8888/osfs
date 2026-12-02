@@ -11,6 +11,36 @@ int run_basic_tests() {
     // ---- Return ----
     std::cout << "-- Return --\n";
 
+    check("test result distinguishes negative exit from VM failure",
+        RunResult{ RunStatus::Success, -1, 0 } == -1 &&
+        RunResult{ RunStatus::VmError, 0, 1 } != -1);
+
+    check("test result distinguishes program exit from semantic failure",
+        RunResult{ RunStatus::Success, -9998, 0 } == -9998 &&
+        RunResult{ RunStatus::SemanticError, 0, 0 } != -9998);
+
+    check("program may return the former semantic error sentinel",
+        compile_and_run("int main() { return -9998; }") == -9998);
+
+    check("unterminated block comment rejected by direct lexer",
+        compile_and_run("int main() { return 0; } /* unfinished").status == RunStatus::LexerError);
+
+    check("invalid token cannot be silently discarded by harness",
+        compile_and_run("int main() { return ~1; }").status == RunStatus::LexerError);
+
+    check("output syscall rejects unterminated guest string", [&]() {
+        uint8_t memory[] = { 'x', 'y' };
+        int32_t address = 0;
+        test_output().clear();
+        return test_syscall_handler(1, &address, 1, nullptr, memory, 2) == -1 && test_output().empty();
+        }());
+
+    check("invalid VM image cannot pass as program exit minus one",
+        [&]() {
+            const RunResult result = run_image(std::vector<uint8_t>{ 0 });
+            return result.status == RunStatus::VmError && result.error_code == 1 && result != -1;
+        }());
+
     check("return 0",
         compile_and_run("int main() { return 0; }") == 0);
 
