@@ -163,6 +163,8 @@ int main() {
         for (const auto& function : parsed.functions)
             parsed_views.push_back({ function.instructions, function.parameter_count, function.frame_size });
         std::vector<uint8_t> reencoded;
+        // Both supported input versions re-encode canonically as v2.
+        mutated[4] = 2;
         mutations_ok = encode_test_image({ parsed_views, parsed.constants, parsed.entry_function }, reencoded) == ImageError::None && reencoded == mutated;
         Limits bounded{}; bounded.max_steps = 100; bounded.max_values = 32; bounded.max_frames = 4;
         (void)parsed.execute(memory, bounded);
