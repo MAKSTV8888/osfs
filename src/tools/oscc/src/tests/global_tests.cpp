@@ -8,6 +8,13 @@ int run_global_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("local assignment does not modify shadowed global",
+        compile_and_run("int x = 10; int f() { int x = 1; x = 2; return x; } int main() { return f() * 10 + x; }") == 30);
+    check("local assignment expression does not modify shadowed global",
+        compile_and_run("int x = 10; int f() { int x = 1; return (x = 2); } int main() { return f() * 10 + x; }") == 30);
+    check("narrow local shadows global on assignment",
+        compile_and_run("int x = 10; int f() { char x = 1; x = 255; return x; } int main() { return f() + x; }") == 9);
+
     // ---- Globals ----
     std::cout << "\n-- Globals --\n";
 

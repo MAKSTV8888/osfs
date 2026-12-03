@@ -140,16 +140,16 @@ namespace oscc::codegen {
                     const auto& identifier =
                         static_cast<const IdentifierExpr&>(*assignment.target);
 
+                    LocalVar local_var{};
+                    const bool is_local = lookup_local(identifier.name, local_var);
                     auto global_found = _global_vars.find(identifier.name);
-                    if (global_found != _global_vars.end()) {
+                    if (!is_local && global_found != _global_vars.end()) {
                         generate_expression_as(*assignment.value, target_type);
                         emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
                         break;
                     }
 
-                    LocalVar local_var{};
-                    if (lookup_local(identifier.name, local_var) &&
-                        get_store_opcode(target_type) == shared::vm::Opcode::STORE_32) {
+                    if (is_local && get_store_opcode(target_type) == shared::vm::Opcode::STORE_32) {
                         generate_expression_as(*assignment.value, target_type);
                         emit(shared::vm::Opcode::STORE_LOCAL_32, static_cast<int32_t>(local_var.bp_offset));
                         break;

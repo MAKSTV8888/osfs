@@ -21,8 +21,9 @@ namespace oscc::codegen {
             if (node.target->kind == ExprKind::IDENTIFIER) {
                 const auto& identifier = static_cast<const IdentifierExpr&>(*node.target);
 
+                LocalVar local_var{};
                 auto global_found = _global_vars.find(identifier.name);
-                if (global_found != _global_vars.end()) {
+                if (!lookup_local(identifier.name, local_var) && global_found != _global_vars.end()) {
                     generate_expression_as(*node.value, target_type);
                     emit(shared::vm::Opcode::DUP);
                     emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
