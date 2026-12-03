@@ -67,7 +67,7 @@ namespace oscc::codegen {
             return;
         }
 
-        if (source_type.kind == target_type.kind) {
+        if (source_type.kind == target_type.kind && source_type.is_unsigned == target_type.is_unsigned) {
             return;
         }
 
@@ -91,6 +91,33 @@ namespace oscc::codegen {
 
         if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
             emit(shared::vm::Opcode::F2I);
+        }
+
+        // A narrow assignment expression has the converted value, not the
+        // original RHS. Normalize before duplicating/storing it so locals,
+        // globals, arguments and assignment expressions agree.
+        if (target_type.kind == oscc::frontend::TypeKind::CHAR ||
+            target_type.kind == oscc::frontend::TypeKind::SHORT) {
+            const int32_t modulus = target_type.kind == oscc::frontend::TypeKind::CHAR ? 256 : 65536;
+            emit(shared::vm::Opcode::PUSH_CONST, modulus);
+            emit(shared::vm::Opcode::MOD);
+            emit(shared::vm::Opcode::DUP);
+            emit(shared::vm::Opcode::PUSH_CONST, 0);
+            emit(shared::vm::Opcode::CMP_LT);
+            const size_t nonnegative = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
+            emit(shared::vm::Opcode::PUSH_CONST, modulus);
+            emit(shared::vm::Opcode::ADD);
+            patch_jump(nonnegative, current_offset());
+
+            if (!target_type.is_unsigned) {
+                emit(shared::vm::Opcode::DUP);
+                emit(shared::vm::Opcode::PUSH_CONST, modulus / 2 - 1);
+                emit(shared::vm::Opcode::CMP_GT);
+                const size_t in_signed_range = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
+                emit(shared::vm::Opcode::PUSH_CONST, modulus);
+                emit(shared::vm::Opcode::SUB);
+                patch_jump(in_signed_range, current_offset());
+            }
         }
     }
 

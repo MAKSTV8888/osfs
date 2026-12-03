@@ -8,6 +8,52 @@ int run_type_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("signed char assignment expression is narrowed",
+        compile_and_run("int main() { char x = 0; return (x = 255); }") == -1);
+    check("signed short assignment expression is narrowed",
+        compile_and_run("int main() { short x = 0; return (x = 65535); }") == -1);
+    check("unsigned char assignment expression is narrowed",
+        compile_and_run("int main() { unsigned char x = 0; return (x = -1); }") == 255);
+    check("unsigned short assignment expression is narrowed",
+        compile_and_run("int main() { unsigned short x = 0; return (x = -1); }") == 65535);
+    check("signed char global initializer is narrowed",
+        compile_and_run("char x = 255; int main() { return x; }") == -1);
+    check("float to signed char assignment expression is narrowed",
+        compile_and_run("int main() { char x = 0; return (x = 255.0); }") == -1);
+
+    check("signed char global prefix update is narrowed",
+        compile_and_run("char x = 127; int main() { return ++x; }") == -128);
+    check("signed char global postfix update stores narrowed value",
+        compile_and_run("char x = 127; int main() { x++; return x; }") == -128);
+    check("unsigned char global update wraps",
+        compile_and_run("unsigned char x = 255; int main() { x++; return x; }") == 0);
+    check("negative values narrow correctly",
+        compile_and_run("int main() { char x = 0; return (x = -257); }") == -1);
+
+    check("unsigned int to unsigned char assignment expression",
+        compile_and_run("int main() { unsigned int x = -1; unsigned char y = 0; return (y = x); }") == 255);
+
+    check("narrow integer conversion boundaries", [&]() {
+        const int32_t inputs[] = { -1000000, -65537, -65536, -65535, -32769, -32768, -32767,
+            -257, -256, -255, -129, -128, -127, -1, 0, 1, 127, 128, 129, 255, 256,
+            257, 32767, 32768, 32769, 65535, 65536, 65537, 1000000, INT32_MAX };
+        struct Case { const char* type; uint32_t modulus; bool is_unsigned; };
+        const Case cases[] = { { "char", 256, false }, { "unsigned char", 256, true },
+            { "short", 65536, false }, { "unsigned short", 65536, true } };
+        for (const auto& type : cases) {
+            for (const int32_t input : inputs) {
+                const uint32_t bits = static_cast<uint32_t>(input) % type.modulus;
+                const int32_t expected = !type.is_unsigned && bits >= type.modulus / 2
+                    ? static_cast<int32_t>(bits) - static_cast<int32_t>(type.modulus)
+                    : static_cast<int32_t>(bits);
+                const std::string source = "int main() { " + std::string(type.type) +
+                    " x = 0; return (x = " + std::to_string(input) + "); }";
+                if (compile_and_run(source) != expected) return false;
+            }
+        }
+        return true;
+        }());
+
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
 

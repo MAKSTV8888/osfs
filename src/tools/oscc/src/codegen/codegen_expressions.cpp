@@ -578,6 +578,10 @@ namespace oscc::codegen {
                     }
 
                     emit(update_opcode);
+                    emit_implicit_conversion(
+                        use_float ? Type{ TypeKind::FLOAT, 0 } : Type{ TypeKind::INT, 0 },
+                        global_found->second.type
+                    );
                     emit(shared::vm::Opcode::DUP);
                     emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
                     break;
@@ -594,6 +598,10 @@ namespace oscc::codegen {
                 }
 
                 emit(update_opcode);
+                emit_implicit_conversion(
+                    use_float ? Type{ TypeKind::FLOAT, 0 } : Type{ TypeKind::INT, 0 },
+                    global_found->second.type
+                );
                 emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
                 break;
             }
