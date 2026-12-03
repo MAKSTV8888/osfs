@@ -96,24 +96,28 @@ C++20 / MSVC v143, x64.
   файл, пересекать заголовки или друг друга; writer проверяет размер до
   сужения в 32 бита. Это не полноценный verifier текущего bytecode и не
   законченный новый формат `.app`.
-- `oscc --test --no-bench` на Linux с reference VM: 405 passed, 0 failed.
-  Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`;
-  GitHub Actions подтвердил сборку, MASM suite и MSVC/CTest на `8394c7b`.
-  Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
+- Экспериментальный Windows x64 MASM VM64 умеет выполнять ограниченную
+  однофункциональную программу с локальным кадром, гостевой памятью,
+  арифметикой, сравнениями и переходами. Неподдерживаемые инструкции явно
+  отклоняются. Тесты сравнивают этот subset с reference; вызовов функций,
+  float и многих инструкций ещё нет. Старый production MASM не заменён.
+- GitHub Actions проверяет Visual Studio solution, текущую MASM VM и
+  экспериментальный VM64 MASM subset, а также MSVC/CTest. Это не подтверждает
+  равенство backend за пределами покрытого набора или запуск ОС end-to-end.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
 ### Linux compiler + reference VM, 2026-12-02
 
-CMake/CTest: 9 групп passed в Debug, Release и ASan/UBSan, включая
+CMake/CTest: 10 групп passed в Debug, Release и ASan/UBSan, включая
 существующий compile → VM → result harness, frontend, старую reference VM,
 отдельный VM64 core, тестовый формат TV64 и тестовый AST → VM64 мост.
-На Linux последний содержит 130 проверок, включая sparse mapping выше 4 ГиБ;
-при невозможности резервирования соответствующие проверки пропускаются.
+Проверки включают sparse mapping выше 4 ГиБ; при невозможности
+резервирования соответствующие проверки пропускаются.
 Команды и ограничения — в `BUILD.md`. Старая reference VM предназначена
 только для миграционных tests на текущем bytecode. Экспериментальный мост
 работает только с ограниченным подмножеством; явные `--experimental-vm64-*`
-команды `oscc` компилируют в TV64 и выполняют его на reference VM. Обычные
-production compiler/image/MASM ещё не переведены. Это не поддержка полных
+команды `oscc` компилируют в TV64 и выполняют его на reference VM либо на
+раннем Windows MASM subset. Обычные production compiler/image/MASM ещё не переведены. Это не поддержка полных
 64-битных C+ программ. См. `VM64_EXPERIMENT.md`.
 
 ## 5. Что считать неизвестным
