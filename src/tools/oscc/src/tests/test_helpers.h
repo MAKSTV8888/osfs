@@ -176,7 +176,7 @@ namespace test {
             return { RunStatus::ParseError, 0, 0 };
         }
 
-        oscc::semantic::SemanticAnalyzer semantic;
+        oscc::semantic::SemanticAnalyzer semantic(false);
         if (!semantic.analyze(*program, "<test>")) {
             std::cout << "    [ERROR] semantic failed\n";
             for (const auto& err : semantic.get_errors()) {
@@ -298,7 +298,7 @@ namespace test {
             return { RunStatus::ParseError, 0, 0 };
         }
 
-        oscc::semantic::SemanticAnalyzer semantic;
+        oscc::semantic::SemanticAnalyzer semantic(false);
         if (!semantic.analyze(*program, input_path)) {
             std::cout << "    [ERROR] semantic failed\n";
             for (const auto& error : semantic.get_errors()) {

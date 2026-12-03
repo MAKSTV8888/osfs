@@ -109,7 +109,7 @@ int run_extern_tests() {
                 return true;
             }
 
-            oscc::semantic::SemanticAnalyzer semantic;
+            oscc::semantic::SemanticAnalyzer semantic(false);
             bool ok = semantic.analyze(*program, "<test>");
 
             return !ok;

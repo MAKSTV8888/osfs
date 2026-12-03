@@ -51,6 +51,16 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_global_address_diagnosed_in_all_production_modes(self):
+        self.assert_rejected_in_all_modes(
+            "int x; int main() { int* p = &x; return 0; }\n",
+            "address of global or static storage is not supported")
+
+    def test_invalid_aggregate_layout_diagnosed_in_all_modes(self):
+        self.assert_rejected_in_all_modes(
+            "struct Cycle { struct Cycle next; }; int main() { return 0; }\n",
+            "recursive aggregate by value")
+
     def test_sysroot_64_bit_types_compile(self):
         self.source.write_text('#include <std/stddef.hp>\n#include <std/stdint.hp>\n'
                                'int main() { size_t n = sizeof(int*); uintptr_t p = 4294967296; '

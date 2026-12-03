@@ -163,7 +163,8 @@ namespace oscc::semantic {
     }
 
     bool SemanticAnalyzer::is_condition_type(oscc::frontend::Type type) const {
-        return !is_void_type(type);
+        return type.pointer_depth > 0 || type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER ||
+            is_numeric_type(type);
     }
 
     bool SemanticAnalyzer::is_numeric_type(oscc::frontend::Type type) const {

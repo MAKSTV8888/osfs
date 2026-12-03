@@ -12,6 +12,11 @@ namespace oscc::semantic {
     // Performs semantic validation for the parsed program
     class SemanticAnalyzer {
     public:
+        // Generic analysis permits global addresses; the production backend
+        // currently has separate, non-addressable global slots.
+        explicit SemanticAnalyzer(bool addressable_static_storage = true)
+            : _addressable_static_storage(addressable_static_storage) {}
+
         // Analyzes the program and collects semantic errors
         bool analyze(const oscc::frontend::Program& program, const std::string& file);
 
@@ -32,6 +37,7 @@ namespace oscc::semantic {
             oscc::frontend::Type type;
             bool is_array;
             uint32_t array_size;
+            bool static_storage = false;
         };
 
         // Stores struct layout information
@@ -76,7 +82,8 @@ namespace oscc::semantic {
             const std::string& name,
             oscc::frontend::Type type,
             bool is_array = false,
-            uint32_t array_size = 0
+            uint32_t array_size = 0,
+            bool static_storage = false
         );
 
         // Looks up a variable symbol with full info
@@ -160,6 +167,7 @@ namespace oscc::semantic {
         // ==================== STATE ====================
 
     private:
+        bool _addressable_static_storage;
         std::string _current_file;
 
         std::vector<oscc::frontend::CompileError> _errors;

@@ -33,6 +33,7 @@ namespace oscc::codegen {
             oscc::frontend::Type type;
             bool is_array;
             uint32_t array_size;
+            int32_t static_index = -1;
         };
 
         // Describes a global variable
@@ -47,6 +48,7 @@ namespace oscc::codegen {
         struct StructLayout {
             std::string name;
             uint32_t total_size;
+            uint32_t alignment;
             std::vector<oscc::frontend::StructField> fields;
             std::vector<uint32_t> field_offsets;
         };
@@ -137,6 +139,7 @@ namespace oscc::codegen {
 
         // Returns the storage size of a type in bytes
         uint32_t get_type_size(oscc::frontend::Type type) const;
+        uint32_t get_type_alignment(oscc::frontend::Type type) const;
 
         // Returns the load opcode for a type stored in linear memory
         shared::vm::Opcode get_load_opcode(oscc::frontend::Type type) const;

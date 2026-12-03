@@ -46,7 +46,7 @@ namespace {
             return result;
         }
 
-        oscc::semantic::SemanticAnalyzer semantic;
+        oscc::semantic::SemanticAnalyzer semantic(false);
         if (!semantic.analyze(*result.program, "<test>")) {
             std::cout << "    [ERROR] semantic failed\n";
             for (const auto& err : semantic.get_errors()) {

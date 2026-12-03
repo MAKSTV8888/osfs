@@ -1,4 +1,6 @@
 #include <oscc/semantic/semantic_analyzer.h>
+#include <oscc/target_model/aggregate_resolver.h>
+#include <limits>
 
 namespace oscc::semantic {
 
@@ -55,9 +57,12 @@ namespace oscc::semantic {
             symbol.fields = struct_def->fields;
             symbol.total_size = 0;
 
-            for (const auto& field : struct_def->fields) {
-                symbol.total_size += compute_type_size(field.type);
-            }
+            target::AggregateLayout layout;
+            std::string error;
+            if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::STRUCT, symbol.name, layout, error) ||
+                layout.size > (std::numeric_limits<uint32_t>::max)()) {
+                report_error("invalid layout for struct '" + symbol.name + "': " + error, struct_def->line, struct_def->column);
+            } else symbol.total_size = static_cast<uint32_t>(layout.size);
 
             _structs.emplace(struct_def->name, std::move(symbol));
         }
@@ -131,13 +136,12 @@ namespace oscc::semantic {
             symbol.fields = union_def->fields;
             symbol.total_size = 0;
 
-            for (const auto& field : union_def->fields) {
-                const uint32_t field_size = compute_type_size(field.type);
-
-                if (field_size > symbol.total_size) {
-                    symbol.total_size = field_size;
-                }
-            }
+            target::AggregateLayout layout;
+            std::string error;
+            if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::UNION, symbol.name, layout, error) ||
+                layout.size > (std::numeric_limits<uint32_t>::max)()) {
+                report_error("invalid layout for union '" + symbol.name + "': " + error, union_def->line, union_def->column);
+            } else symbol.total_size = static_cast<uint32_t>(layout.size);
 
             _unions.emplace(union_def->name, std::move(symbol));
         }
@@ -149,7 +153,8 @@ namespace oscc::semantic {
         const std::string& name,
         oscc::frontend::Type type,
         bool is_array,
-        uint32_t array_size
+        uint32_t array_size,
+        bool static_storage
     ) {
         if (_scopes.empty()) {
             push_scope();
@@ -161,7 +166,7 @@ namespace oscc::semantic {
             return false;
         }
 
-        scope.emplace(name, VariableSymbol{ type, is_array, array_size });
+        scope.emplace(name, VariableSymbol{ type, is_array, array_size, static_storage });
         return true;
     }
 

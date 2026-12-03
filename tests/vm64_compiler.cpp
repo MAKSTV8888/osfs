@@ -226,10 +226,10 @@ int main() {
              "struct Pair { char c; int i; }; int main() { return sizeof(struct Pair) + 1; }", Stage::Unsupported);
     rejected("enum member remains unsupported",
              "enum Flag { First = 1 }; struct Box { enum Flag f; }; int main() { return sizeof(struct Box); }", Stage::Unsupported);
-    rejected("recursive aggregate by value remains unsupported",
-             "struct Cycle { struct Cycle next; }; int main() { return sizeof(struct Cycle); }", Stage::Unsupported);
+    rejected("recursive aggregate by value is diagnosed",
+             "struct Cycle { struct Cycle next; }; int main() { return sizeof(struct Cycle); }", Stage::Semantic);
     rejected("unused invalid aggregate is not silently accepted",
-             "struct Empty { }; int main() { return 0; }", Stage::Unsupported);
+             "struct Empty { }; int main() { return 0; }", Stage::Semantic);
 #if defined(_MSC_VER) && defined(_M_X64)
     target_value("sizeof parsed struct vs MSVC", "struct Pair { char c; int i; short s; }; int main() { return sizeof(struct Pair); }", sizeof(NativePair));
     target_value("sizeof parsed nested aggregate vs MSVC",

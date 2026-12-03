@@ -1,4 +1,5 @@
 #include <oscc/semantic/semantic_analyzer.h>
+#include <oscc/target_model/data_model.h>
 
 namespace oscc::semantic {
 
@@ -245,6 +246,10 @@ namespace oscc::semantic {
                 return Type{ TypeKind::INT, 0 };
             }
 
+            if ((node.op == BinaryOp::AND || node.op == BinaryOp::OR) &&
+                is_condition_type(left_type) && is_condition_type(right_type))
+                return Type{TypeKind::INT, 0};
+
             const bool left_is_numeric = is_numeric_type(left_type);
             const bool right_is_numeric = is_numeric_type(right_type);
 
@@ -291,24 +296,10 @@ namespace oscc::semantic {
                 if (use_float) {
                     return Type{ use_double ? TypeKind::DOUBLE : TypeKind::FLOAT, 0 };
                 }
-                {
-                    const bool wide = left_type.kind == TypeKind::LONG_LONG || right_type.kind == TypeKind::LONG_LONG;
-                    Type result{wide ? TypeKind::LONG_LONG : TypeKind::INT, 0};
-                    result.is_unsigned = wide
-                        ? ((left_type.kind == TypeKind::LONG_LONG && left_type.is_unsigned) ||
-                           (right_type.kind == TypeKind::LONG_LONG && right_type.is_unsigned))
-                        : (left_type.is_unsigned || right_type.is_unsigned);
-                    return result;
-                }
+                return target::common_integer_type(left_type, right_type);
 
-            case BinaryOp::MOD: {
-                const bool wide = left_type.kind == TypeKind::LONG_LONG || right_type.kind == TypeKind::LONG_LONG;
-                Type result{wide ? TypeKind::LONG_LONG : TypeKind::INT, 0};
-                result.is_unsigned = wide
-                    ? ((left_type.kind == TypeKind::LONG_LONG && left_type.is_unsigned) || (right_type.kind == TypeKind::LONG_LONG && right_type.is_unsigned))
-                    : (left_type.is_unsigned || right_type.is_unsigned);
-                return result;
-            }
+            case BinaryOp::MOD:
+                return target::common_integer_type(left_type, right_type);
             case BinaryOp::EQ:
             case BinaryOp::NEQ:
             case BinaryOp::LT:
@@ -336,7 +327,7 @@ namespace oscc::semantic {
             switch (node.op) {
             case UnaryOp::NEGATE:
             case UnaryOp::NOT:
-                if (!is_numeric_type(operand_type)) {
+                if (!(node.op == UnaryOp::NOT ? is_condition_type(operand_type) : is_numeric_type(operand_type))) {
                     report_error(
                         "unary operator requires numeric operand",
                         node.line,
@@ -350,7 +341,7 @@ namespace oscc::semantic {
                     return operand_type;
                 }
 
-                return Type{ TypeKind::INT, 0 };
+                return node.op == UnaryOp::NEGATE ? target::promote_integer(operand_type) : Type{ TypeKind::INT, 0 };
 
             case UnaryOp::ADDRESS_OF:
                 if (!node.operand) {
@@ -358,6 +349,7 @@ namespace oscc::semantic {
                 }
 
                 if (node.operand->kind != ExprKind::IDENTIFIER &&
+                    node.operand->kind != ExprKind::MEMBER_ACCESS &&
                     node.operand->kind != ExprKind::INDEX &&
                     !(node.operand->kind == ExprKind::UNARY &&
                         static_cast<const UnaryExpr&>(*node.operand).op == UnaryOp::DEREFERENCE)) {
@@ -369,6 +361,12 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
+                if (!_addressable_static_storage && node.operand->kind == ExprKind::IDENTIFIER) {
+                    const auto& id = static_cast<const IdentifierExpr&>(*node.operand);
+                    VariableSymbol symbol{};
+                    if (lookup_variable_symbol(id.name, symbol) && symbol.static_storage)
+                        report_error("address of global or static storage is not supported by this backend", node.line, node.column);
+                }
                 ++operand_type.pointer_depth;
                 return operand_type;
 
@@ -430,6 +428,12 @@ namespace oscc::semantic {
             }
 
             Type object_type = analyze_expression(*node.object);
+            if (!_addressable_static_storage && node.object->kind == ExprKind::IDENTIFIER) {
+                const auto& id = static_cast<const IdentifierExpr&>(*node.object);
+                VariableSymbol symbol{};
+                if (lookup_variable_symbol(id.name, symbol) && symbol.static_storage && is_aggregate_type(symbol.type))
+                    report_error("global or static aggregate storage is not supported by this backend", node.line, node.column);
+            }
 
             if (!is_aggregate_type(object_type)) {
                 report_error(
@@ -788,12 +792,7 @@ namespace oscc::semantic {
 
             if (then_type.pointer_depth == 0 && else_type.pointer_depth == 0 &&
                 is_integer_like(then_type) && is_integer_like(else_type)) {
-                const bool wide = then_type.kind == TypeKind::LONG_LONG || else_type.kind == TypeKind::LONG_LONG;
-                Type result{wide ? TypeKind::LONG_LONG : TypeKind::INT, 0};
-                result.is_unsigned = wide ? ((then_type.kind == TypeKind::LONG_LONG && then_type.is_unsigned) ||
-                                              (else_type.kind == TypeKind::LONG_LONG && else_type.is_unsigned))
-                                          : (then_type.is_unsigned || else_type.is_unsigned);
-                return result;
+                return target::common_integer_type(then_type, else_type);
             }
             return then_type;
         }

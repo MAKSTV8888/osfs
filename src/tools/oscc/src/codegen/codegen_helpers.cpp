@@ -196,7 +196,7 @@ namespace oscc::codegen {
         }
 
         const uint32_t size = get_type_size(type);
-        const uint32_t alignment = (size >= 8) ? 8u : (size >= 4) ? 4u : 1u;
+        const uint32_t alignment = get_type_alignment(type);
         const uint32_t offset = (_local_memory_top + alignment - 1) & ~(alignment - 1);
 
         _local_memory_top = offset + size;
@@ -263,6 +263,14 @@ namespace oscc::codegen {
         default:
             return 4;
         }
+    }
+
+    uint32_t BytecodeGenerator::get_type_alignment(oscc::frontend::Type type) const {
+        target::ScalarKind kind{};
+        if (target::scalar_kind(type, kind)) return target::msvc_x64_scalar_layout(kind).alignment;
+        const auto& layouts = type.kind == oscc::frontend::TypeKind::UNION ? _union_layouts : _struct_layouts;
+        const auto found = layouts.find(type.struct_name);
+        return found == layouts.end() ? 1u : found->second.alignment;
     }
 
     shared::vm::Opcode BytecodeGenerator::get_load_opcode(oscc::frontend::Type type) const {

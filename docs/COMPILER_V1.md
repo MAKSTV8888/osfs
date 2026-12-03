@@ -188,23 +188,14 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 Базовые поля, member access и union существуют, но C ABI не завершён.
 
-- Отдельный эксперимент `oscc/target_model/aggregate_layout.h` вычисляет layout
-  непустых struct/union из готовых размеров/alignment, с проверкой overflow
-  и тестами по MSVC x64. Он **не подключён** к compiler/ABI и не поддерживает
-  bitfields, flexible arrays или explicit alignment. Отдельный тестовый мост
-  `experiments/llp64/aggregate_resolver.*` разрешает представимые в AST
-  поля и вложенные типы с default packing; циклы и неизвестные определения
-  по значению, а также поля enum без модели underlying type отклоняются.
-  Указатель на incomplete type не требует развёртывать pointed-to layout.
-  Тест `vm64_compiler_subset` дополнительно сравнивает пять разобранных AST
-  с нативными struct/union через `sizeof`, `alignof` и `offsetof` под MSVC x64;
-  на остальных компиляторах этот oracle явно пропускается. Экспериментальный
-  AST → VM64 lowerer использует этот resolver для ограниченного `sizeof` типов
-  struct/union (подробности в `VM64_EXPERIMENT.md`), но не реализует объекты
-  и операции над ними. Это не проверяет и не исправляет production layout.
-- Production layout сейчас складывает поля подряд без C alignment/padding.
-  Probe `struct P { char c; int i; short s; };` дал `sizeof == 7`;
-  при 32-битных int/short типичный C layout требует 12.
+- Production использует проверяемый default MSVC x64 layout для непустых
+  struct/union с моделируемыми скалярными и вложенными полями: alignment,
+  offsets и завершающий padding. Неполные поля по значению, рекурсия и
+  переполнение диагностируются. Указатель на incomplete type не разворачивает
+  тип. Тесты проверяют размеры и реальные адреса полей и массивов; native
+  MSVC x64 oracle включён в Windows. Это не полная реализация aggregate ABI.
+- Экспериментальный VM64 имеет свой отдельный тестовый AST resolver и не
+  реализует aggregate objects; изменения его backend не входят в эту работу.
 - Нет bitfields.
 - Нет array fields.
 - Нет flexible array members.
@@ -260,7 +251,7 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 Пока не завершены: полная поддержка адресов глобальных/static значений,
 широкие размеры файлов/кадров сквозь все реализации, полные правила C-like
-promotions/conversions и aggregate layout. Структурная валидация файлов не
+promotions/conversions и полная поддержка aggregate ABI. Структурная валидация файлов не
 является bytecode verifier. Старый syscall bridge остаётся 32-битным; новые
 host calls отложены. Битовые операторы и расширенные форматы литералов —
 следующий этап. Пределы VM: `MAX_GLOBALS = 256`, `MAX_FRAMES = 1024`,

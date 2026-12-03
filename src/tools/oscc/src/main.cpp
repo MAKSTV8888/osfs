@@ -107,7 +107,7 @@ int main(int argc, char* argv[]) {
             return 1;
         }
 
-        oscc::semantic::SemanticAnalyzer semantic_analyzer;
+        oscc::semantic::SemanticAnalyzer semantic_analyzer(false);
         if (!semantic_analyzer.analyze(*program, input_path)) {
             print_errors_json(semantic_analyzer.get_errors());
             return 1;
@@ -187,7 +187,7 @@ int main(int argc, char* argv[]) {
 
         // ==================== SEMANTIC ====================
 
-        oscc::semantic::SemanticAnalyzer semantic_analyzer;
+        oscc::semantic::SemanticAnalyzer semantic_analyzer(false);
         if (!semantic_analyzer.analyze(*program, input_path)) {
             for (const auto& error : semantic_analyzer.get_errors()) {
                 std::cout
@@ -415,7 +415,7 @@ int main(int argc, char* argv[]) {
 
     // ==================== SEMANTIC ====================
 
-    oscc::semantic::SemanticAnalyzer semantic_analyzer;
+    oscc::semantic::SemanticAnalyzer semantic_analyzer(false);
     if (!semantic_analyzer.analyze(*program, input_path)) {
         const auto& errors = semantic_analyzer.get_errors();
         for (const auto& error : errors) {

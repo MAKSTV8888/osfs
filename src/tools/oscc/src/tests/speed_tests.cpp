@@ -32,7 +32,7 @@ namespace {
             return {};
         }
 
-        oscc::semantic::SemanticAnalyzer semantic;
+        oscc::semantic::SemanticAnalyzer semantic(false);
         if (!semantic.analyze(*program, "<bench>")) {
             return {};
         }

@@ -1,4 +1,5 @@
 #include <oscc/codegen/bytecode_generator.h>
+#include <oscc/target_model/data_model.h>
 
 #include <cstring>
 
@@ -23,10 +24,11 @@ namespace oscc::codegen {
 
                 LocalVar local_var{};
                 auto global_found = _global_vars.find(identifier.name);
-                if (!lookup_local(identifier.name, local_var) && global_found != _global_vars.end()) {
+                const bool is_local = lookup_local(identifier.name, local_var);
+                if ((is_local && local_var.static_index >= 0) || (!is_local && global_found != _global_vars.end())) {
                     generate_expression_as(*node.value, target_type);
                     emit(shared::vm::Opcode::DUP);
-                    emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
+                    emit(shared::vm::Opcode::STORE_GLOBAL, is_local ? local_var.static_index : global_found->second.index);
                     break;
                 }
             }
@@ -118,6 +120,10 @@ namespace oscc::codegen {
 
             LocalVar local_var{};
             if (lookup_local(node.name, local_var)) {
+                if (local_var.static_index >= 0) {
+                    emit(shared::vm::Opcode::LOAD_GLOBAL, local_var.static_index);
+                    break;
+                }
                 if (local_var.is_array || is_aggregate_type(local_var.type)) {
                     emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(local_var.bp_offset));
                     break;
@@ -355,9 +361,7 @@ namespace oscc::codegen {
             const bool use_pointer = left.pointer_depth > 0 || right.pointer_depth > 0 ||
                 left.kind == TypeKind::FUNCTION_POINTER || right.kind == TypeKind::FUNCTION_POINTER;
             const bool use_wide = !use_float && (use_pointer || left.kind == TypeKind::LONG_LONG || right.kind == TypeKind::LONG_LONG);
-            const bool use_unsigned = use_pointer || (use_wide
-                ? ((left.kind == TypeKind::LONG_LONG && left.is_unsigned) || (right.kind == TypeKind::LONG_LONG && right.is_unsigned))
-                : (left.is_unsigned || right.is_unsigned));
+            const bool use_unsigned = use_pointer || (!use_float && target::common_integer_type(left, right).is_unsigned);
             if (use_float) {
                 const Type fp{use_double ? TypeKind::DOUBLE : TypeKind::FLOAT, 0};
                 generate_expression_as(*node.left, fp);
@@ -453,7 +457,8 @@ namespace oscc::codegen {
                 node.op == UpdateOp::POST_INCREMENT;
 
             LocalVar local_var{};
-            if (lookup_local(target.name, local_var)) {
+            const bool is_local = lookup_local(target.name, local_var);
+            if (is_local && local_var.static_index < 0) {
                 const bool is_int32 =
                     local_var.type.pointer_depth == 0 &&
                     get_load_opcode(local_var.type) == shared::vm::Opcode::LOAD_32 &&
@@ -538,15 +543,16 @@ namespace oscc::codegen {
             }
 
             auto global_found = _global_vars.find(target.name);
-            if (global_found != _global_vars.end()) {
+            if ((is_local && local_var.static_index >= 0) || (!is_local && global_found != _global_vars.end())) {
+                const GlobalVarInfo global = is_local ? GlobalVarInfo{ local_var.static_index, local_var.type, false, 0 } : global_found->second;
                 const bool use_float =
-                    global_found->second.type.pointer_depth == 0 &&
-                    global_found->second.type.kind == oscc::frontend::TypeKind::FLOAT;
+                    global.type.pointer_depth == 0 &&
+                    global.type.kind == oscc::frontend::TypeKind::FLOAT;
 
-                const bool use_double = global_found->second.type.pointer_depth == 0 && global_found->second.type.kind == TypeKind::DOUBLE;
-                const bool pointer = global_found->second.type.pointer_depth > 0;
-                const bool wide = global_found->second.type.kind == TypeKind::LONG_LONG && !pointer;
-                auto pointee = global_found->second.type;
+                const bool use_double = global.type.pointer_depth == 0 && global.type.kind == TypeKind::DOUBLE;
+                const bool pointer = global.type.pointer_depth > 0;
+                const bool wide = global.type.kind == TypeKind::LONG_LONG && !pointer;
+                auto pointee = global.type;
                 if (pointer) --pointee.pointer_depth;
                 const uint32_t step = pointer ? get_type_size(pointee) : 1;
                 const shared::vm::Opcode update_opcode = is_increment
@@ -554,7 +560,7 @@ namespace oscc::codegen {
                     : (use_double ? shared::vm::Opcode::F64_SUB : use_float ? shared::vm::Opcode::FSUB : (pointer || wide) ? shared::vm::Opcode::SUB_I64 : shared::vm::Opcode::SUB);
 
                 if (is_prefix) {
-                    emit(shared::vm::Opcode::LOAD_GLOBAL, global_found->second.index);
+                    emit(shared::vm::Opcode::LOAD_GLOBAL, global.index);
 
                     if (use_double) {
                         emit(shared::vm::Opcode::PUSH_CONST, INT64_C(0x3ff0000000000000));
@@ -567,15 +573,15 @@ namespace oscc::codegen {
 
                     emit(update_opcode);
                     emit_implicit_conversion(
-                        (pointer || wide || use_double) ? global_found->second.type : use_float ? Type{ TypeKind::FLOAT, 0 } : Type{ TypeKind::INT, 0 },
-                        global_found->second.type
+                        (pointer || wide || use_double) ? global.type : use_float ? Type{ TypeKind::FLOAT, 0 } : Type{ TypeKind::INT, 0 },
+                        global.type
                     );
                     emit(shared::vm::Opcode::DUP);
-                    emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
+                    emit(shared::vm::Opcode::STORE_GLOBAL, global.index);
                     break;
                 }
 
-                emit(shared::vm::Opcode::LOAD_GLOBAL, global_found->second.index);
+                emit(shared::vm::Opcode::LOAD_GLOBAL, global.index);
                 emit(shared::vm::Opcode::DUP);
 
                 if (use_double) {
@@ -589,10 +595,10 @@ namespace oscc::codegen {
 
                 emit(update_opcode);
                 emit_implicit_conversion(
-                    (pointer || wide || use_double) ? global_found->second.type : use_float ? Type{ TypeKind::FLOAT, 0 } : Type{ TypeKind::INT, 0 },
-                    global_found->second.type
+                    (pointer || wide || use_double) ? global.type : use_float ? Type{ TypeKind::FLOAT, 0 } : Type{ TypeKind::INT, 0 },
+                    global.type
                 );
-                emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
+                emit(shared::vm::Opcode::STORE_GLOBAL, global.index);
                 break;
             }
 
@@ -638,7 +644,9 @@ namespace oscc::codegen {
             if (!lookup_function_index(node.callee, function_index)) {
                 // Check if callee is a function pointer variable
                 auto global_fp = _global_vars.find(node.callee);
-                if (global_fp != _global_vars.end() &&
+                LocalVar local_fp{};
+                const bool has_local_fp = lookup_local(node.callee, local_fp);
+                if (!has_local_fp && global_fp != _global_vars.end() &&
                     global_fp->second.type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
 
                     for (size_t i = 0; i < node.arguments.size(); ++i) {
@@ -657,9 +665,7 @@ namespace oscc::codegen {
                     break;
                 }
 
-                LocalVar local_fp{};
-                if (lookup_local(node.callee, local_fp) &&
-                    local_fp.type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+                if (has_local_fp && local_fp.type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
 
                     for (size_t i = 0; i < node.arguments.size(); ++i) {
                         if (node.arguments[i]) {
@@ -672,8 +678,11 @@ namespace oscc::codegen {
                         }
                     }
 
-                    emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(local_fp.bp_offset));
-                    emit(shared::vm::Opcode::LOAD_64);
+                    if (local_fp.static_index >= 0) emit(shared::vm::Opcode::LOAD_GLOBAL, local_fp.static_index);
+                    else {
+                        emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(local_fp.bp_offset));
+                        emit(shared::vm::Opcode::LOAD_64);
+                    }
                     emit(shared::vm::Opcode::CALL_INDIRECT);
                     break;
                 }
@@ -799,6 +808,7 @@ namespace oscc::codegen {
 
             LocalVar local_var{};
             if (lookup_local(node.name, local_var)) {
+                if (local_var.static_index >= 0) return false;
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(local_var.bp_offset));
                 return true;
             }

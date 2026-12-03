@@ -136,6 +136,15 @@ int run_long_tests() {
     check("long long ternary preserves wide branch", compile_and_run("int main() { return (1 ? 1 : 4294967296) + 4294967296 == 4294967297; }") == 1);
     check("long long pointer cast preserves value", compile_and_run("int main() { long long x = 4294967296; int* p = (int*)x; return (long long)p == x; }") == 1);
 
+    check("unsigned short promotes to signed int for comparison", compile_and_run("int main() { unsigned short x = 1; return x > -1; }") == 1);
+    check("unsigned char promotes to signed int for division", compile_and_run("int main() { unsigned char x = 4; return x / -2 == -2; }") == 1);
+    check("signed wide represents unsigned int", compile_and_run("int main() { unsigned int x = -1; long long y = -1; return y < x; }") == 1);
+    check("unsigned long and signed int common type", compile_and_run("int main() { unsigned long x = 1; return x > -1; }") == 0);
+    check("ternary promotes unsigned short", compile_and_run("int main() { unsigned short x = 1; return (1 ? x : -1) > -1; }") == 1);
+    check("unary unsigned int remains unsigned", compile_and_run("int main() { unsigned int x = 1; return -x > 1; }") == 1);
+    check("wide condition sees high bits", compile_and_run("int main() { long long x = 4294967296; if (x && !0) return 1; return 0; }") == 1);
+    check("pointer logical operations", compile_and_run("int main() { int x = 42; int* p = &x; return p && !nullptr; }") == 1);
+
     cleanup_test_dir();
 
     return 0;

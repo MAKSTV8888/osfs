@@ -16,6 +16,8 @@ namespace oscc::codegen {
         _program = &program;
         _string_table.clear();
         _struct_layouts.clear();
+        _union_layouts.clear();
+        _enum_constants.clear();
         _next_global_index = static_cast<int32_t>(program.globals.size());
 
         collect_structs(program);
@@ -92,7 +94,7 @@ namespace oscc::codegen {
             emit(shared::vm::Opcode::PUSH_CONST, 0);
             emit(shared::vm::Opcode::RET);
 
-            const uint32_t aligned_frame_size = (_local_memory_top + 3) & ~3u;
+            const uint32_t aligned_frame_size = (_local_memory_top + 7) & ~7u;
             _current_function->frame_size = aligned_frame_size;
 
             pop_scope();
@@ -143,7 +145,7 @@ namespace oscc::codegen {
             emit(shared::vm::Opcode::RET);
         }
 
-        const uint32_t aligned_frame_size = (_local_memory_top + 3) & ~3u;
+        const uint32_t aligned_frame_size = (_local_memory_top + 7) & ~7u;
         _current_function->frame_size = aligned_frame_size;
 
         pop_scope();

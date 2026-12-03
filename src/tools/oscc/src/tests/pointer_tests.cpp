@@ -76,6 +76,10 @@ int run_pointer_tests() {
     check("pointer-to-pointer array indexing uses pointer width", compile_and_run(R"(
         int main() { int x = 40; int y = 2; int* a[2]; a[0] = &x; a[1] = &y; return *a[0] + *a[1]; }
     )") == 42);
+    check("address of global is diagnosed", compile_and_run("int x; int main() { int* p = &x; return 0; }").status == RunStatus::SemanticError);
+    check("address of static local is diagnosed", compile_and_run("int main() { static int x = 1; int* p = &x; return 0; }").status == RunStatus::SemanticError);
+    check("global aggregate member is diagnosed", compile_and_run("struct S { int x; }; S s; int main() { return s.x; }").status == RunStatus::SemanticError);
+    check("static array is diagnosed", compile_and_run("int main() { static int x[2]; return 0; }").status == RunStatus::SemanticError);
     check("local shadows global for address", compile_and_run("int x; int main() { int x = 42; int* p = &x; return *p; }") == 42);
     check("pointer subtraction and ordering", compile_and_run(R"(
         int main() { int a[4]; int* x = a + 3; int* y = a + 1; return (x - y) + (x > y) * 40; }

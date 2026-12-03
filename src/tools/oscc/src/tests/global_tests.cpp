@@ -15,6 +15,16 @@ int run_global_tests() {
     check("narrow local shadows global on assignment",
         compile_and_run("int x = 10; int f() { char x = 1; x = 255; return x; } int main() { return f() + x; }") == 9);
 
+    check("static shadow restores global in following functions", compile_and_run(R"(
+        int x = 40; int f() { static int x = 2; return x; } int main() { return f() + x; }
+    )") == 42);
+    check("nested static shadow restores outer local", compile_and_run(R"(
+        int main() { int x = 40; { static int x = 2; x++; } return x + 2; }
+    )") == 42);
+    check("static shadow has distinct block scopes", compile_and_run(R"(
+        int main() { int result = 0; { static int x = 40; result = x; } { static int x = 2; result = result + x; } return result; }
+    )") == 42);
+
     // ---- Globals ----
     std::cout << "\n-- Globals --\n";
 

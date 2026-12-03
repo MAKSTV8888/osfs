@@ -1,4 +1,5 @@
 #include <oscc/codegen/bytecode_generator.h>
+#include <oscc/target_model/aggregate_resolver.h>
 
 namespace oscc::codegen {
 
@@ -10,13 +11,13 @@ namespace oscc::codegen {
 
             StructLayout layout{};
             layout.name = struct_def->name;
-            layout.total_size = 0;
-
-            for (const auto& field : struct_def->fields) {
-                layout.fields.push_back(field);
-                layout.field_offsets.push_back(layout.total_size);
-                layout.total_size += get_type_size(field.type);
-            }
+            target::AggregateLayout resolved;
+            std::string error;
+            if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::STRUCT, layout.name, resolved, error)) continue;
+            layout.total_size = static_cast<uint32_t>(resolved.size);
+            layout.alignment = static_cast<uint32_t>(resolved.alignment);
+            layout.fields = struct_def->fields;
+            for (const auto offset : resolved.offsets) layout.field_offsets.push_back(static_cast<uint32_t>(offset));
 
             _struct_layouts.emplace(struct_def->name, std::move(layout));
         }
@@ -47,18 +48,13 @@ namespace oscc::codegen {
 
             StructLayout layout{};
             layout.name = union_def->name;
-            layout.total_size = 0;
-
-            for (const auto& field : union_def->fields) {
-                layout.fields.push_back(field);
-                layout.field_offsets.push_back(0);
-
-                const uint32_t field_size = get_type_size(field.type);
-
-                if (field_size > layout.total_size) {
-                    layout.total_size = field_size;
-                }
-            }
+            target::AggregateLayout resolved;
+            std::string error;
+            if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::UNION, layout.name, resolved, error)) continue;
+            layout.total_size = static_cast<uint32_t>(resolved.size);
+            layout.alignment = static_cast<uint32_t>(resolved.alignment);
+            layout.fields = union_def->fields;
+            for (const auto offset : resolved.offsets) layout.field_offsets.push_back(static_cast<uint32_t>(offset));
 
             _union_layouts.emplace(union_def->name, std::move(layout));
         }

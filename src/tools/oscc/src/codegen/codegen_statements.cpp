@@ -31,42 +31,11 @@ namespace oscc::codegen {
                 const int32_t init_index = _next_global_index;
                 ++_next_global_index;
 
-                const std::string static_name =
-                    _current_function->name + "::" + node.name;
-
-                GlobalVarInfo info{};
-                info.index = global_index;
-                info.type = node.type;
-                info.is_array = false;
-                info.array_size = 0;
-
-                _global_vars[static_name] = info;
-
-                const std::string init_name = static_name + "::__init";
-
-                GlobalVarInfo init_info{};
-                init_info.index = init_index;
-                init_info.type = oscc::frontend::Type{ oscc::frontend::TypeKind::INT, 0 };
-                init_info.is_array = false;
-                init_info.array_size = 0;
-
-                _global_vars[init_name] = init_info;
-
-                if (_scopes.empty()) {
-                    push_scope();
-                }
-
+                if (_scopes.empty()) push_scope();
                 LocalVar local_var{};
-                local_var.bp_offset = 0;
                 local_var.type = node.type;
-                local_var.is_array = false;
-                local_var.array_size = 0;
-
+                local_var.static_index = global_index;
                 _scopes.back()[node.name] = local_var;
-
-                // Mark as global-backed so IDENTIFIER uses LOAD_GLOBAL
-                _scopes.back().erase(node.name);
-                _global_vars[node.name] = info;
 
                 if (node.initializer) {
                     // Static initialization must use a dedicated hidden flag.
@@ -143,9 +112,9 @@ namespace oscc::codegen {
                     LocalVar local_var{};
                     const bool is_local = lookup_local(identifier.name, local_var);
                     auto global_found = _global_vars.find(identifier.name);
-                    if (!is_local && global_found != _global_vars.end()) {
+                    if ((is_local && local_var.static_index >= 0) || (!is_local && global_found != _global_vars.end())) {
                         generate_expression_as(*assignment.value, target_type);
-                        emit(shared::vm::Opcode::STORE_GLOBAL, global_found->second.index);
+                        emit(shared::vm::Opcode::STORE_GLOBAL, is_local ? local_var.static_index : global_found->second.index);
                         break;
                     }
 
@@ -181,7 +150,7 @@ namespace oscc::codegen {
 
                     LocalVar local_var{};
                     if (is_increment &&
-                        lookup_local(identifier.name, local_var) &&
+                        lookup_local(identifier.name, local_var) && local_var.static_index < 0 &&
                         local_var.type.pointer_depth == 0 &&
                         local_var.type.kind != TypeKind::FLOAT &&
                         get_load_opcode(local_var.type) == shared::vm::Opcode::LOAD_32) {
@@ -361,7 +330,7 @@ namespace oscc::codegen {
 
                         LocalVar local_var{};
                         if (is_increment &&
-                            lookup_local(identifier.name, local_var) &&
+                            lookup_local(identifier.name, local_var) && local_var.static_index < 0 &&
                             local_var.type.pointer_depth == 0 &&
                             local_var.type.kind != TypeKind::FLOAT &&
                             get_load_opcode(local_var.type) == shared::vm::Opcode::LOAD_32) {

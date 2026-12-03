@@ -3,6 +3,7 @@
 #include <oscc/frontend/ast.h>
 
 #include <cstdint>
+#include <utility>
 
 namespace oscc::target {
 
@@ -65,6 +66,32 @@ namespace oscc::target {
         case frontend::TypeKind::ENUM: result = ScalarKind::ENUM; return true;
         default: return false;
         }
+    }
+
+    // Integer promotions and usual arithmetic conversions for LLP64 scalar
+    // integers. The caller must exclude pointers, floating types and scoped enums.
+    inline frontend::Type promote_integer(frontend::Type type) {
+        using frontend::TypeKind;
+        if (type.kind == TypeKind::BOOL || type.kind == TypeKind::CHAR ||
+            type.kind == TypeKind::SHORT || type.kind == TypeKind::ENUM)
+            return frontend::Type{TypeKind::INT, 0};
+        return type;
+    }
+
+    inline frontend::Type common_integer_type(frontend::Type left, frontend::Type right) {
+        using frontend::TypeKind;
+        left = promote_integer(left);
+        right = promote_integer(right);
+        const auto rank = [](TypeKind kind) {
+            return kind == TypeKind::LONG_LONG ? 3 : kind == TypeKind::LONG ? 2 : 1;
+        };
+        if (rank(left.kind) < rank(right.kind)) std::swap(left, right);
+        frontend::Type result{left.kind, 0};
+        if (left.is_unsigned == right.is_unsigned) result.is_unsigned = left.is_unsigned;
+        else if (left.is_unsigned) result.is_unsigned = true;
+        else if (rank(left.kind) == rank(right.kind) || left.kind != TypeKind::LONG_LONG)
+            result.is_unsigned = true;
+        return result;
     }
 
     // Scalar storage model used by the current compiler (aggregate layout is separate).

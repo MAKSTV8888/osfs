@@ -444,7 +444,7 @@ int run_type_tests() {
             if (lexical_ok) {
                 oscc::frontend::Parser parser(std::move(tokens));
                 auto program = parser.parse_program();
-                oscc::semantic::SemanticAnalyzer semantic;
+                oscc::semantic::SemanticAnalyzer semantic(false);
                 if (!parser.has_errors() && program && semantic.analyze(*program, "<pointer-sparse>")) {
                     oscc::codegen::BytecodeGenerator generator;
                     auto module = generator.generate(*program);

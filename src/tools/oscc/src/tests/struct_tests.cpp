@@ -1,5 +1,13 @@
 #include "test_helpers.h"
 
+#if defined(_MSC_VER) && defined(_M_X64)
+#include <cstddef>
+struct NativeProductionLayout { char a; long long b; char c; };
+static_assert(sizeof(NativeProductionLayout) == 24);
+static_assert(offsetof(NativeProductionLayout, b) == 8);
+static_assert(offsetof(NativeProductionLayout, c) == 16);
+#endif
+
 using namespace test;
 
 int run_struct_tests() {
@@ -205,6 +213,25 @@ int run_struct_tests() {
                 return c.r + c.g + c.b;
             }
         )") == 60);
+
+    check("LLP64 struct padding and pointer stride", compile_and_run(R"(
+        struct Item { char a; long long b; char c; };
+        int main() { Item items[2]; items[1].b = 42; return sizeof(Item) == 24 && items[1].b == 42; }
+    )") == 1);
+    check("LLP64 nested struct and union padding", compile_and_run(R"(
+        union Value64 { double d; int i; }; struct Item { char a; Value64 value; short c; };
+        int main() { Item x; x.value.i = 42; return sizeof(Item) == 24 && x.value.i == 42; }
+    )") == 1);
+    check("LLP64 field offsets from guest addresses", compile_and_run(R"(
+        struct Item { char a; long long b; char c; };
+        int main() { Item x; return (long long)&x.b - (long long)&x == 8 && (long long)&x.c - (long long)&x == 16; }
+    )") == 1);
+    check("64-bit locals are aligned with trailing narrow local", compile_and_run(R"(
+        int main() { long long x; char tail; return (long long)&x % 8 == 0; }
+    )") == 1);
+    check("invalid recursive struct by value is diagnosed", compile_and_run(R"(
+        struct Cycle { Cycle next; }; int main() { return 0; }
+    )").status != RunStatus::Success);
 
     // ---- Union ----
     std::cout << "\n-- Union --\n";
