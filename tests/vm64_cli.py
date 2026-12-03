@@ -51,6 +51,16 @@ int main() { int x = 8; return calculate(&x, 5) + saved; }
     def test_target_pointer_size(self):
         self.assert_result("int main() { return sizeof(int*); }", 8)
 
+    def test_string_and_char_pointer_function(self):
+        self.assert_result('''
+char* message = "hello";
+int length(char* s) { int n = 0; while (s[n]) { n++; } return n; }
+int main() { return length(message); }
+''', 5)
+
+    def test_string_embedded_null(self):
+        self.assert_result(r'int main() { char* s = "a\0b"; return s[2]; }', 98)
+
     def test_short_pointer_and_array(self):
         self.assert_result("int main() { short a[3]; a[0] = 7; a[1] = 42; short* p = a; return *(p + 1); }", 42)
 

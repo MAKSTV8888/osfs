@@ -95,6 +95,11 @@ namespace oscc::experiment {
             std::vector<size_t> continue_jumps;
         };
 
+        struct StringData {
+            int32_t address;
+            std::string bytes;
+        };
+
         class Lowerer {
         public:
             explicit Lowerer(const Program& source) : _source(source) {}
@@ -114,7 +119,9 @@ namespace oscc::experiment {
                 if (_source.globals.size() > static_cast<size_t>((INT32_MAX - 8) / 8)) {
                     return fail(error, "global storage is too large");
                 }
-                result.functions.resize(_source.functions.size() + (has_globals ? 1 : 0));
+                // Reserve one slot for a possible global/string initializer.
+                // It is removed if neither feature is needed.
+                result.functions.resize(_source.functions.size() + 1);
                 for (size_t i = 0; i < _source.globals.size(); ++i) {
                     const auto& global = _source.globals[i];
                     if (!global || global->is_extern || (!numeric_scalar(global->type) && !scalar_pointer(global->type))) {
@@ -125,7 +132,8 @@ namespace oscc::experiment {
                         return fail(error, "duplicate global");
                     }
                 }
-                result.required_heap_end = 8 + static_cast<uint64_t>(_source.globals.size()) * 8;
+                _data_end = 8 + static_cast<uint64_t>(_source.globals.size()) * 8;
+                result.required_heap_end = _data_end;
                 bool found_main = false;
                 for (size_t i = 0; i < _source.functions.size(); ++i) {
                     const auto& function = _source.functions[i];
@@ -145,7 +153,11 @@ namespace oscc::experiment {
                 for (size_t i = 0; i < _source.functions.size(); ++i) {
                     if (!lower_function(*_source.functions[i], result.functions[i], error)) return false;
                 }
-                if (has_globals && !lower_globals(result, error)) return false;
+                if (has_globals || !_strings.empty()) {
+                    if (!lower_globals(result, error)) return false;
+                    result.required_heap_end = (_data_end + 7) & ~uint64_t{7};
+                }
+                else result.functions.pop_back();
                 output = std::move(lowered);
                 error.clear();
                 return true;
@@ -159,6 +171,24 @@ namespace oscc::experiment {
 
             void emit(Opcode op, int32_t operand = 0) {
                 _current->instructions.push_back({ op, operand });
+            }
+
+            bool emit_string_address(const std::string& bytes, std::string& error) {
+                // String bytes are materialized by the synthetic initializer.
+                // Keep both generated code and immediate addresses bounded.
+                constexpr uint64_t max_string_bytes = 256 * 1024;
+                const uint64_t remaining = max_string_bytes - _string_bytes;
+                if (bytes.size() >= remaining) return fail(error, "string data limit exceeded");
+                const uint64_t length = static_cast<uint64_t>(bytes.size()) + 1;
+                if (_data_end > static_cast<uint64_t>(INT32_MAX) ||
+                    length > static_cast<uint64_t>(INT32_MAX) + 1 - _data_end)
+                    return fail(error, "string addresses exceed experimental range");
+                const auto address = static_cast<int32_t>(_data_end);
+                _strings.push_back({ address, bytes });
+                _data_end += length;
+                _string_bytes += length;
+                emit(Opcode::PUSH_I32, address);
+                return true;
             }
 
             int32_t position() const {
@@ -227,7 +257,8 @@ namespace oscc::experiment {
                         }
                     }
                     else if (literal->kind != ExprKind::INT_LITERAL && literal->kind != ExprKind::CHAR_LITERAL &&
-                             literal->kind != ExprKind::FLOAT_LITERAL && literal->kind != ExprKind::NULLPTR_LITERAL) {
+                             literal->kind != ExprKind::FLOAT_LITERAL && literal->kind != ExprKind::NULLPTR_LITERAL &&
+                             literal->kind != ExprKind::STRING_LITERAL) {
                         return fail(error, "only literal global initializers are supported");
                     }
                     if (!convertible_expression(global->type, *global->initializer)) {
@@ -237,6 +268,18 @@ namespace oscc::experiment {
                     if (!lower_expression(*global->initializer, error)) return false;
                     convert(global->initializer->resolved_type, global->type);
                     emit(scalar_pointer(global->type) ? Opcode::STORE_64 : store_scalar(global->type));
+                }
+                // Emit after global initialization so strings discovered in
+                // both function bodies and global initializers are included.
+                // Global initializers store addresses but do not read the data.
+                for (const auto& string : _strings) {
+                    for (size_t i = 0; i <= string.bytes.size(); ++i) {
+                        const auto address = static_cast<int32_t>(static_cast<uint64_t>(string.address) + i);
+                        const int32_t value = i == string.bytes.size() ? 0 : static_cast<uint8_t>(string.bytes[i]);
+                        emit(Opcode::PUSH_I32, address);
+                        emit(Opcode::PUSH_I32, value);
+                        emit(Opcode::STORE_8);
+                    }
                 }
                 emit(Opcode::CALL, static_cast<int32_t>(main));
                 emit(Opcode::RET);
@@ -550,6 +593,8 @@ namespace oscc::experiment {
                 case ExprKind::NULLPTR_LITERAL:
                     emit(Opcode::PUSH_I32, 0);
                     return true;
+                case ExprKind::STRING_LITERAL:
+                    return emit_string_address(static_cast<const StringLiteralExpr&>(expression).value, error);
                 case ExprKind::FLOAT_LITERAL: {
                     const float value = static_cast<const FloatLiteralExpr&>(expression).value;
                     emit(Opcode::PUSH_U32, std::bit_cast<int32_t>(value));
@@ -753,8 +798,11 @@ namespace oscc::experiment {
             std::unordered_map<std::string, Local> _globals;
             std::vector<std::unordered_map<std::string, Local>> _scopes;
             std::vector<Loop> _loops;
+            std::vector<StringData> _strings;
             OwnedFunction* _current = nullptr;
             uint64_t _next_offset = 0;
+            uint64_t _data_end = 8;
+            uint64_t _string_bytes = 0;
         };
     }
 

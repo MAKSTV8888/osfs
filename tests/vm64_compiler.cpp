@@ -270,6 +270,17 @@ int main() {
     target_value("sizeof char array", "int main() { char a[3]; return sizeof(a); }", 3);
     target_value("sizeof short array", "int main() { short a[3]; return sizeof(a); }", 6);
     target_value("sizeof float array", "int main() { float a[3]; return sizeof(a); }", 12);
+    target_value("string literal local", "int main() { char* text = \"abc\"; return text[1]; }", 98);
+    target_value("string literal parameter", "int read(char* s) { return s[0]; } int main() { return read(\"A\"); }", 65);
+    target_value("string literal global", "char* text = \"hi\"; int main() { return text[1]; }", 105);
+    target_value("string literal terminator", "int main() { char* text = \"a\"; return text[1]; }", 0);
+    target_value("string literal embedded null", "int main() { char* text = \"a\\0b\"; return text[2]; }", 98);
+    target_value("empty string", "int main() { char* text = \"\"; return text[0]; }", 0);
+    target_value("global and local strings do not overlap",
+                 "char* text = \"A\"; int main() { char* other = \"B\"; return text[0] + other[0]; }", 131);
+    rejected("string literal data budget",
+             "int main() { char* s = \"" + std::string(262144, 'a') + "\"; return 0; }", Stage::Unsupported);
+    rejected("sizeof string expression remains unsupported", "int main() { return sizeof(\"abc\"); }", Stage::Unsupported);
     const std::string pointer_call = "int read(int* p) { return *p; } int main() { int x = 42; int* p = &x; return read(p); }";
     value("pointer parameter", pointer_call, 42);
     value("recursive calls", "int fact(int n) { if (n < 2) return 1; return n * fact(n - 1); } int main() { return fact(10); }", 3628800);
