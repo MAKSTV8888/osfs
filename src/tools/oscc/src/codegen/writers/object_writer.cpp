@@ -18,6 +18,8 @@ namespace oscc::codegen {
             if (depth > 128 || out.size() > 1024 * 1024) return false;
             auto number = [&](uint64_t n) { out += std::to_string(n); out += ':'; };
             out += 'T'; number(static_cast<unsigned>(t.kind)); number(t.pointer_depth);
+            number(t.array_pointer_depth); number(t.array_extents.size());
+            for (uint32_t extent : t.array_extents) number(extent);
             number(t.is_unsigned ? 1 : 0); number(t.struct_name.size()); out += t.struct_name;
             if (t.kind == TypeKind::FUNCTION_POINTER) {
                 if (!t.fn_return_type || !abi_type(program, *t.fn_return_type, out, depth + 1)) return false;
@@ -62,7 +64,7 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // Current writer limits output to 4 GiB even though CPOB v10 fields are wider.
+        // Current writer limits output to 4 GiB even though CPOB v11 fields are wider.
         // Reject oversized modules rather than silently truncating references.
         if (!module.valid || program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
             module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||
@@ -161,7 +163,8 @@ namespace oscc::codegen {
             symbol.name_offset = intern_name(function->name);
             symbol.name_length = static_cast<uint32_t>(function->name.size());
             symbol.kind = static_cast<uint8_t>(SymbolKind::FUNCTION);
-            symbol.object_index = static_cast<uint32_t>(i);
+            if (i >= module.function_indices.size()) return {};
+            symbol.object_index = module.function_indices[i];
             symbol.reserved = 0;
             const bool aggregate_return = function->return_type.pointer_depth == 0 &&
                 (function->return_type.kind == frontend::TypeKind::STRUCT || function->return_type.kind == frontend::TypeKind::UNION);
@@ -174,7 +177,8 @@ namespace oscc::codegen {
                 symbol.payload_index = INVALID_SYMBOL_INDEX;
             }
             else {
-                symbol.binding = static_cast<uint8_t>(SymbolBinding::EXPORT);
+                symbol.binding = static_cast<uint8_t>(function->is_static ? SymbolBinding::LOCAL : SymbolBinding::EXPORT);
+                if (function->is_static) { symbol.signature_offset = 0; symbol.signature_length = 0; }
 
                 auto it = function_payload_indices.find(function->name);
                 symbol.payload_index =
@@ -212,7 +216,8 @@ namespace oscc::codegen {
                 symbol.binding = static_cast<uint8_t>(SymbolBinding::IMPORT);
             }
             else {
-                symbol.binding = static_cast<uint8_t>(SymbolBinding::EXPORT);
+                symbol.binding = static_cast<uint8_t>(global->is_static ? SymbolBinding::LOCAL : SymbolBinding::EXPORT);
+                if (global->is_static) { symbol.signature_offset = 0; symbol.signature_length = 0; }
             }
 
             symbols.push_back(symbol);

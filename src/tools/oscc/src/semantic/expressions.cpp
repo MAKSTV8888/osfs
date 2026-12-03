@@ -24,6 +24,16 @@ namespace oscc::semantic {
     oscc::frontend::Type SemanticAnalyzer::analyze_expression_impl(const oscc::frontend::Expression& expression) {
         using namespace oscc::frontend;
 
+        const auto decay_array = [&](Type object_type) {
+            auto& node = const_cast<Expression&>(expression);
+            node.is_array_object = true;
+            node.array_object_type = object_type;
+            object_type.array_extents.erase(object_type.array_extents.begin());
+            ++object_type.pointer_depth;
+            if (!object_type.array_extents.empty()) ++object_type.array_pointer_depth;
+            return object_type;
+        };
+
         switch (expression.kind) {
         case ExprKind::ASSIGNMENT: {
             const auto& node = static_cast<const AssignmentExpr&>(expression);
@@ -71,6 +81,10 @@ namespace oscc::semantic {
                 target_type = analyze_expression(*node.target);
             }
 
+            if (node.target->is_array_object) {
+                report_error("array is not assignable", node.line, node.column);
+                return make_int_type();
+            }
             if (node.target->kind == ExprKind::MEMBER_ACCESS &&
                 static_cast<const MemberAccessExpr&>(*node.target).array_size) {
                 report_error("array member is not assignable", node.line, node.column);
@@ -211,6 +225,13 @@ namespace oscc::semantic {
 
             Type variable_type{};
             if (lookup_variable(node.name, variable_type)) {
+                VariableSymbol symbol{};
+                if (lookup_variable_symbol(node.name, symbol) && symbol.is_array) {
+                    auto& result = const_cast<Expression&>(expression);
+                    result.is_array_object = true;
+                    result.array_object_type = symbol.type;
+                    result.array_object_type.array_extents.insert(result.array_object_type.array_extents.begin(), symbol.array_size);
+                }
                 return variable_type;
             }
 
@@ -258,7 +279,7 @@ namespace oscc::semantic {
             // Arithmetic needs a complete object type with a known stride.
             const auto has_pointee_size = [&](Type type) {
                 if (!type.pointer_depth) return false;
-                --type.pointer_depth;
+                remove_pointer(type);
                 return !(type.kind == TypeKind::VOID && type.pointer_depth == 0) && compute_type_size(type) != 0;
             };
             const bool bitwise = node.op == BinaryOp::BIT_AND || node.op == BinaryOp::BIT_OR ||
@@ -446,23 +467,19 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
+                if (node.operand->is_array_object) {
+                    operand_type = node.operand->array_object_type;
+                    ++operand_type.pointer_depth;
+                    ++operand_type.array_pointer_depth;
+                    return operand_type;
+                }
                 if (node.operand->kind == ExprKind::IDENTIFIER) {
                     const auto& id = static_cast<const IdentifierExpr&>(*node.operand);
                     VariableSymbol variable{};
-                    if (lookup_variable_symbol(id.name, variable)) {
-                        if (variable.is_array) {
-                            report_error("address of an array requires pointer-to-array support", node.line, node.column);
-                            return make_int_type();
-                        }
-                    } else {
+                    if (!lookup_variable_symbol(id.name, variable)) {
                         FunctionSymbol function{};
                         if (lookup_function(id.name, function)) return operand_type;
                     }
-                }
-                if (node.operand->kind == ExprKind::MEMBER_ACCESS &&
-                    static_cast<const MemberAccessExpr&>(*node.operand).array_size) {
-                    report_error("address of an array member requires pointer-to-array support", node.line, node.column);
-                    return make_int_type();
                 }
                 if (operand_type.pointer_depth == 0) {
                     operand_type.is_pointee_const = operand_type.is_const;
@@ -481,7 +498,9 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
-                --operand_type.pointer_depth;
+                remove_pointer(operand_type);
+                if (!operand_type.array_extents.empty() && operand_type.array_pointer_depth == 0)
+                    return decay_array(operand_type);
                 if (operand_type.kind == TypeKind::VOID && operand_type.pointer_depth == 0) {
                     report_error("cannot dereference void pointer", node.line, node.column);
                     return make_int_type();
@@ -525,7 +544,9 @@ namespace oscc::semantic {
                 return make_int_type();
             }
 
-            --base_type.pointer_depth;
+            remove_pointer(base_type);
+            if (!base_type.array_extents.empty() && base_type.array_pointer_depth == 0)
+                return decay_array(base_type);
             if ((base_type.kind == TypeKind::VOID && base_type.pointer_depth == 0) || !compute_type_size(base_type)) {
                 report_error("index requires a complete object type", node.line, node.column);
                 return make_int_type();
@@ -595,10 +616,15 @@ namespace oscc::semantic {
                         return make_int_type();
                     }
                     const_cast<MemberAccessExpr&>(node).array_size = field.array_size;
+                    auto& marked = const_cast<Expression&>(expression);
+                    marked.is_array_object = true;
+                    marked.array_object_type = field.type;
+                    marked.array_object_type.array_extents.insert(marked.array_object_type.array_extents.begin(), field.array_size);
                     Type result = field.type;
                     result.is_pointee_const = result.is_const || object_type.is_const;
                     result.is_const = false;
                     ++result.pointer_depth;
+                    if (!result.array_extents.empty()) ++result.array_pointer_depth;
                     return result;
                 }
             }
@@ -647,7 +673,7 @@ namespace oscc::semantic {
             }
 
             Type pointee = target_type;
-            if (pointee.pointer_depth) --pointee.pointer_depth;
+            if (pointee.pointer_depth) remove_pointer(pointee);
             if (!is_numeric_type(target_type) &&
                 !(target_type.pointer_depth > 0 && !(pointee.kind == TypeKind::VOID && pointee.pointer_depth == 0) && compute_type_size(pointee))) {
                 report_error(

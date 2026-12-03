@@ -70,6 +70,12 @@ namespace oscc::codegen {
             oscc::frontend::Type target_type
         );
 
+        // Consumes an object address, zeroes it and applies a validated initializer.
+        void generate_initializer(const oscc::frontend::Expression& initializer,
+            oscc::frontend::Type type, uint32_t count);
+        void generate_initializer_entries(const oscc::frontend::Expression& initializer,
+            oscc::frontend::Type type, uint32_t count, uint32_t offset, uint32_t base_slot);
+
         // Generates a condition value normalized to 0 or 1
         void generate_condition(const oscc::frontend::Expression& expression);
 

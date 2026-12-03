@@ -52,8 +52,6 @@ namespace oscc::semantic {
                 const uint64_t bytes = uint64_t{compute_type_size(global->type)} * (global->array_size ? global->array_size : 1);
                 if (!bytes || bytes > uint64_t{runtime::MAX_GLOBALS} * 8)
                     report_error("global object exceeds available global storage or has unknown type", global->line, global->column);
-                if (global->array_size && global->initializer)
-                    report_error("global array initialization is not supported", global->line, global->column);
             }
             _globals.emplace(global->name, VariableSymbol{ global->type, global->array_size != 0, global->array_size, true });
 
@@ -69,17 +67,7 @@ namespace oscc::semantic {
                 continue;
             }
 
-            if (global->initializer) {
-                oscc::frontend::Type initializer_type = analyze_expression(*global->initializer);
-
-                if (!is_assignable(global->type, initializer_type)) {
-                    report_error(
-                        "cannot initialize variable '" + global->name + "' with incompatible type",
-                        global->line,
-                        global->column
-                    );
-                }
-            }
+            if (global->initializer) analyze_initializer(*global->initializer, global->type, global->array_size);
 
             if (global->type.is_const && !global->initializer) {
                 report_error(
@@ -92,6 +80,8 @@ namespace oscc::semantic {
 
         for (const auto& function : program.functions) {
             if (!function) continue;
+            if (function->is_static && function->is_extern)
+                report_error("static function declared but not defined", function->line, function->column);
             if (is_aggregate_type(function->return_type) && !compute_type_size(function->return_type))
                 report_error("aggregate function return has incomplete or invalid type", function->line, function->column);
             for (const auto& parameter : function->parameters)

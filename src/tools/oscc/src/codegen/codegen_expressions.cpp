@@ -140,33 +140,10 @@ namespace oscc::codegen {
 
             uint64_t size = 0;
             if (node.target_expr) {
-                bool array = false;
-                if (node.target_expr->kind == ExprKind::IDENTIFIER) {
-                    const auto& id = static_cast<const IdentifierExpr&>(*node.target_expr);
-                    LocalVar local{};
-                    if (lookup_local(id.name, local)) {
-                        if (local.is_array) {
-                            size = uint64_t{get_type_size(local.type)} * local.array_size;
-                            array = true;
-                        }
-                    } else {
-                        auto global = _global_vars.find(id.name);
-                        if (global != _global_vars.end() && global->second.is_array) {
-                            size = uint64_t{get_type_size(global->second.type)} * global->second.array_size;
-                            array = true;
-                        }
-                    }
-                }
-                if (!array && node.target_expr->kind == ExprKind::MEMBER_ACCESS) {
-                    const auto& member = static_cast<const MemberAccessExpr&>(*node.target_expr);
-                    if (member.array_size) {
-                        auto element = member.resolved_type;
-                        --element.pointer_depth;
-                        size = uint64_t{get_type_size(element)} * member.array_size;
-                        array = true;
-                    }
-                }
-                if (!array) size = get_type_size(node.target_expr->resolved_type);
+                if (node.target_expr->is_array_object)
+                    size = get_type_size(node.target_expr->array_object_type);
+                else
+                    size = get_type_size(node.target_expr->resolved_type);
             } else {
                 size = get_type_size(node.target_type);
             }
@@ -244,7 +221,7 @@ namespace oscc::codegen {
             }
 
             // Aggregate indexing yields the address of the element
-            if (is_aggregate_type(expression.resolved_type)) {
+            if (expression.is_array_object || is_aggregate_type(expression.resolved_type)) {
                 break;
             }
 
@@ -361,7 +338,7 @@ namespace oscc::codegen {
                     generate_expression(*node.left);
                     generate_expression(*node.right);
                     emit(shared::vm::Opcode::SUB_I64);
-                    Type pointee = left_type; --pointee.pointer_depth;
+                    Type pointee = left_type; remove_pointer(pointee);
                     const uint32_t scale = get_type_size(pointee);
                     if (scale != 1) {
                         emit(shared::vm::Opcode::PUSH_CONST, scale);
@@ -376,7 +353,7 @@ namespace oscc::codegen {
                         emit(right_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
 
                     oscc::frontend::Type pointee_type = left_type;
-                    --pointee_type.pointer_depth;
+                    remove_pointer(pointee_type);
 
                     const uint32_t scale = get_type_size(pointee_type);
                     if (scale != 1) {
@@ -394,7 +371,7 @@ namespace oscc::codegen {
                         emit(left_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
 
                     oscc::frontend::Type pointee_type = right_type;
-                    --pointee_type.pointer_depth;
+                    remove_pointer(pointee_type);
 
                     const uint32_t scale = get_type_size(pointee_type);
                     if (scale != 1) {
@@ -519,7 +496,7 @@ namespace oscc::codegen {
 
             case UnaryOp::DEREFERENCE:
                 generate_expression(*node.operand);
-                if (!is_aggregate_type(expression.resolved_type)) emit(get_load_opcode(expression.resolved_type));
+                if (!expression.is_array_object && !is_aggregate_type(expression.resolved_type)) emit(get_load_opcode(expression.resolved_type));
                 break;
 
             default:
@@ -579,7 +556,7 @@ namespace oscc::codegen {
                 const bool pointer = local_var.type.pointer_depth > 0;
                 const bool wide = local_var.type.kind == TypeKind::LONG_LONG && !pointer;
                 auto pointee = local_var.type;
-                if (pointer) --pointee.pointer_depth;
+                if (pointer) remove_pointer(pointee);
                 const uint32_t step = pointer ? get_type_size(pointee) : 1;
                 const shared::vm::Opcode update_opcode = is_increment
                     ? (use_double ? shared::vm::Opcode::F64_ADD : use_float ? shared::vm::Opcode::FADD : (pointer || wide) ? shared::vm::Opcode::ADD_I64 : shared::vm::Opcode::ADD)
@@ -644,7 +621,7 @@ namespace oscc::codegen {
                 const bool pointer = global.type.pointer_depth > 0;
                 const bool wide = global.type.kind == TypeKind::LONG_LONG && !pointer;
                 auto pointee = global.type;
-                if (pointer) --pointee.pointer_depth;
+                if (pointer) remove_pointer(pointee);
                 const uint32_t step = pointer ? get_type_size(pointee) : 1;
                 const shared::vm::Opcode update_opcode = is_increment
                     ? (use_double ? shared::vm::Opcode::F64_ADD : use_float ? shared::vm::Opcode::FADD : (pointer || wide) ? shared::vm::Opcode::ADD_I64 : shared::vm::Opcode::ADD)

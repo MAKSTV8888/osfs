@@ -24,12 +24,18 @@ namespace oscc::codegen {
         collect_enums(program);
         collect_unions(program);
 
+        _module.function_indices.resize(program.functions.size());
+        uint32_t defined_count = 0;
+        for (const auto& function : program.functions)
+            if (function && !function->is_extern) ++defined_count;
+        _module.defined_function_count = defined_count;
+        uint32_t next_defined = 0, next_import = defined_count;
         for (size_t i = 0; i < program.functions.size(); ++i) {
-            if (!program.functions[i]) {
-                continue;
-            }
-
-            _function_indices.emplace(program.functions[i]->name, static_cast<int32_t>(i));
+            const auto& function = program.functions[i];
+            if (!function) continue;
+            const uint32_t index = function->is_extern ? next_import++ : next_defined++;
+            _module.function_indices[i] = index;
+            _function_indices.emplace(function->name, static_cast<int32_t>(index));
         }
 
         _module.global_indices.resize(program.globals.size());
@@ -87,25 +93,11 @@ namespace oscc::codegen {
 
             for (size_t i = 0; i < program.globals.size(); ++i) {
                 const auto& global = program.globals[i];
-                if (!global || global->is_extern || global->array_size) continue;
-                if (is_aggregate_type(global->type)) {
-                    if (global->initializer) {
-                        generate_expression(*global->initializer);
-                        emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, _module.global_indices[i]);
-                        emit_aggregate_copy(get_type_size(global->type));
-                        emit(shared::vm::Opcode::POP);
-                    }
-                    continue;
-                }
-
+                if (!global || global->is_extern) continue;
                 if (global->initializer) {
-                    generate_expression_as(*global->initializer, global->type);
+                    emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, _module.global_indices[i]);
+                    generate_initializer(*global->initializer, global->type, global->array_size);
                 }
-                else {
-                    emit(shared::vm::Opcode::PUSH_CONST, 0);
-                }
-
-                emit(shared::vm::Opcode::STORE_GLOBAL, _module.global_indices[i]);
             }
 
             emit(shared::vm::Opcode::PUSH_CONST, 0);

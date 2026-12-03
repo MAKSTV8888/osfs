@@ -19,17 +19,17 @@ namespace oscc::experiment {
         using runtime::vm64::OwnedProgram;
 
         bool int_type(const Type& type) {
-            return type.kind == TypeKind::INT && type.pointer_depth == 0 && !type.is_unsigned;
+            return type.array_extents.empty() && type.kind == TypeKind::INT && type.pointer_depth == 0 && !type.is_unsigned;
         }
 
         bool signed_scalar(const Type& type) {
-            if (type.pointer_depth != 0 || type.is_unsigned) return false;
+            if (!type.array_extents.empty() || type.pointer_depth != 0 || type.is_unsigned) return false;
             return type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT ||
                 type.kind == TypeKind::INT || type.kind == TypeKind::LONG;
         }
 
         bool float_scalar(const Type& type) {
-            return type.kind == TypeKind::FLOAT && type.pointer_depth == 0;
+            return type.array_extents.empty() && type.kind == TypeKind::FLOAT && type.pointer_depth == 0;
         }
 
         bool numeric_scalar(const Type& type) {
@@ -50,7 +50,7 @@ namespace oscc::experiment {
         }
 
         bool scalar_pointer(const Type& type) {
-            if (type.pointer_depth != 1 || type.is_unsigned) return false;
+            if (!type.array_extents.empty() || type.pointer_depth != 1 || type.is_unsigned) return false;
             return type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT ||
                 type.kind == TypeKind::INT || type.kind == TypeKind::LONG || type.kind == TypeKind::FLOAT;
         }
@@ -406,6 +406,12 @@ namespace oscc::experiment {
                     const bool ok = lower_statements(block.statements, error);
                     _scopes.pop_back();
                     return ok;
+                }
+                case StmtKind::DECL_GROUP: {
+                    const auto& group = static_cast<const DeclGroupStmt&>(statement);
+                    for (const auto& declaration : group.declarations)
+                        if (declaration && !lower_statement(*declaration, error)) return false;
+                    return true;
                 }
                 case StmtKind::VAR_DECL: {
                     const auto& variable = static_cast<const VarDeclStmt&>(statement);

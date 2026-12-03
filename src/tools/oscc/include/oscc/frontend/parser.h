@@ -43,7 +43,8 @@ namespace oscc::frontend {
         // ==================== TYPE PARSING ====================
 
         // Parses a language type
-        Type parse_type();
+        Type parse_type(bool include_pointers = true);
+        void parse_pointer_declarator(Type& type);
 
         // Returns whether the token is a type specifier
         bool is_type_specifier_token(TokenType type) const;
@@ -80,6 +81,7 @@ namespace oscc::frontend {
 
         // Parses an optional, fixed positive array bound on a field.
         bool parse_field_array_bound(uint32_t& size);
+        bool parse_array_extents(Type& type);
 
         // Parses a struct definition
         std::unique_ptr<StructDef> parse_struct_definition();
@@ -146,6 +148,8 @@ namespace oscc::frontend {
 
         // Parses an expression
         ExprPtr parse_expression();
+        ExprPtr parse_initializer();
+        uint32_t infer_array_bound(const Expression& initializer);
 
         // Parses assignment expressions
         ExprPtr parse_assignment();

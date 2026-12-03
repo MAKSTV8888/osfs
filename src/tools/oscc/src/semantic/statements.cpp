@@ -3,6 +3,87 @@
 
 namespace oscc::semantic {
 
+    void SemanticAnalyzer::analyze_initializer(const oscc::frontend::Expression& initializer,
+        oscc::frontend::Type type, uint32_t count, uint32_t base_offset) {
+        using namespace oscc::frontend;
+        if (count && initializer.kind == ExprKind::STRING_LITERAL) {
+            const auto& string = static_cast<const StringLiteralExpr&>(initializer).value;
+            if (type.kind != TypeKind::CHAR || type.pointer_depth != 0 || string.size() > count)
+                report_error("string initializer does not fit character array", initializer.line, initializer.column);
+            return;
+        }
+        if (initializer.kind != ExprKind::INITIALIZER_LIST) {
+            if (count) {
+                report_error("array initializer requires braces or a character string", initializer.line, initializer.column);
+                return;
+            }
+            const Type value = analyze_expression(initializer);
+            if (!is_assignable(type, value))
+                report_error("incompatible initializer type", initializer.line, initializer.column);
+            return;
+        }
+        const auto& list = static_cast<const InitializerListExpr&>(initializer);
+        if (count && type.kind == TypeKind::CHAR && type.pointer_depth == 0 &&
+            list.entries.size() == 1 && list.entries[0].value &&
+            list.entries[0].value->kind == ExprKind::STRING_LITERAL &&
+            list.entries[0].index < 0 && list.entries[0].member.empty()) {
+            auto& entry = const_cast<InitializerEntry&>(list.entries[0]);
+            entry.offset = base_offset;
+            entry.target_type = type;
+            entry.target_count = count;
+            analyze_initializer(*entry.value, type, count, base_offset);
+            return;
+        }
+        std::vector<StructField> fields;
+        std::vector<uint32_t> offsets;
+        const bool aggregate = !count && is_aggregate_type(type);
+        if (aggregate) {
+            if (type.kind == TypeKind::STRUCT) {
+                StructSymbol symbol{};
+                if (!lookup_struct(type.struct_name, symbol)) { report_error("unknown initializer type", initializer.line, initializer.column); return; }
+                fields = symbol.fields; offsets = symbol.offsets;
+            } else {
+                UnionSymbol symbol{};
+                if (!lookup_union(type.struct_name, symbol)) { report_error("unknown initializer type", initializer.line, initializer.column); return; }
+                fields = symbol.fields; offsets = symbol.offsets;
+            }
+        }
+        uint64_t next = 0;
+        for (const auto& original : list.entries) {
+            auto& entry = const_cast<InitializerEntry&>(original);
+            if (count) {
+                if (!entry.member.empty()) { report_error("field designator on array", initializer.line, initializer.column); continue; }
+                if (entry.index >= 0) next = static_cast<uint64_t>(entry.index);
+                if (next >= count) { report_error("array initializer index out of bounds", initializer.line, initializer.column); continue; }
+                const uint64_t offset = uint64_t{base_offset} + next * compute_type_size(type);
+                if (offset > UINT32_MAX) { report_error("initializer offset too large", initializer.line, initializer.column); continue; }
+                entry.offset = static_cast<uint32_t>(offset);
+                entry.target_type = type;
+                entry.target_count = 0;
+                if (!entry.target_type.array_extents.empty() && entry.target_type.array_pointer_depth == 0) {
+                    entry.target_count = entry.target_type.array_extents.front();
+                    entry.target_type.array_extents.erase(entry.target_type.array_extents.begin());
+                }
+            } else if (aggregate) {
+                if (entry.index >= 0) { report_error("array designator on aggregate", initializer.line, initializer.column); continue; }
+                if (!entry.member.empty()) {
+                    size_t found = 0;
+                    while (found < fields.size() && fields[found].name != entry.member) ++found;
+                    if (found == fields.size()) { report_error("unknown initializer field '" + entry.member + "'", initializer.line, initializer.column); continue; }
+                    next = found;
+                }
+                if (next >= fields.size() || next >= offsets.size()) { report_error("too many aggregate initializers", initializer.line, initializer.column); continue; }
+                entry.offset = base_offset + offsets[next]; entry.target_type = fields[next].type; entry.target_count = fields[next].array_size;
+            } else {
+                if (next || entry.index >= 0 || !entry.member.empty()) { report_error("too many scalar initializers", initializer.line, initializer.column); continue; }
+                entry.offset = base_offset; entry.target_type = type; entry.target_count = 0;
+            }
+            if (entry.value) analyze_initializer(*entry.value, entry.target_type, entry.target_count, entry.offset);
+            ++next;
+            if (aggregate && type.kind == TypeKind::UNION) next = fields.size();
+        }
+    }
+
     void SemanticAnalyzer::analyze_function(const oscc::frontend::Function& function) {
         _current_return_type = function.return_type;
         _has_current_function = true;
@@ -10,6 +91,10 @@ namespace oscc::semantic {
         push_scope();
 
         for (const auto& parameter : function.parameters) {
+            if (parameter.name.empty()) {
+                report_error("function definition parameter requires a name", function.line, function.column);
+                continue;
+            }
             if (is_void_type(parameter.type)) {
                 report_error(
                     "parameter '" + parameter.name + "' cannot have type void",
@@ -59,6 +144,12 @@ namespace oscc::semantic {
             break;
         }
 
+        case StmtKind::DECL_GROUP: {
+            const auto& node = static_cast<const DeclGroupStmt&>(statement);
+            for (const auto& declaration : node.declarations) if (declaration) analyze_statement(*declaration);
+            break;
+        }
+
         case StmtKind::VAR_DECL: {
             const auto& node = static_cast<const VarDeclStmt&>(statement);
 
@@ -100,6 +191,10 @@ namespace oscc::semantic {
             }
 
             if (node.array_size > 0) {
+                const uint64_t element_size = compute_type_size(node.type);
+                if (!element_size || element_size * node.array_size > INT32_MAX) {
+                    report_error("array object exceeds implementation limits", node.line, node.column);
+                }
                 if (is_void_type(node.type)) {
                     report_error(
                         "array element type cannot be void",
@@ -117,25 +212,7 @@ namespace oscc::semantic {
                 );
             }
 
-            if (node.array_size > 0 && node.initializer) {
-                report_error(
-                    "array initialization is not supported yet",
-                    node.line,
-                    node.column
-                );
-            }
-
-            if (node.initializer) {
-                Type initializer_type = analyze_expression(*node.initializer);
-
-                if (!is_assignable(node.type, initializer_type)) {
-                    report_error(
-                        "cannot initialize variable '" + node.name + "' with incompatible type",
-                        node.line,
-                        node.column
-                    );
-                }
-            }
+            if (node.initializer) analyze_initializer(*node.initializer, node.type, node.array_size);
 
             if (node.type.is_const && !node.initializer) {
                 report_error(

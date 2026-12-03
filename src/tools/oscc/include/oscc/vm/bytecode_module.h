@@ -30,6 +30,11 @@ namespace oscc::vm {
         // All compiled functions
         std::vector<BytecodeFunction> functions;
 
+        // Source declaration index to object function index. Defined functions
+        // precede imports so direct images can use the same operands.
+        std::vector<uint32_t> function_indices;
+        uint32_t defined_function_count = UINT32_MAX;
+
         // Named globals can occupy several contiguous eight-byte slots.
         std::vector<uint32_t> global_indices;
         std::vector<uint32_t> global_sizes;

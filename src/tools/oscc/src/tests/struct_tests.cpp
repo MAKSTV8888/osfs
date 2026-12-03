@@ -31,6 +31,30 @@ int run_struct_tests() {
     NativeProductionLayout native_input{ 1, 38, 1 };
     const auto native_result = native_aggregate_transform(native_input, 2);
     const int native_value = native_result.a + static_cast<int>(native_result.b) + native_result.c - native_input.c;
+    check("multidimensional member layout and independent fields", compile_and_run(R"(
+        struct Values { int a[2][3], *p, last; };
+        int main(void) {
+            Values v;
+            int n = 41;
+            v.p = &n; v.a[1][2] = 1; v.last = 0;
+            return *v.p + v.a[1][2] + v.last + (sizeof(v.a[0]) == 12);
+        }
+    )") == 43);
+
+    check("nested and designated aggregate initializers", compile_and_run(R"(
+        struct Point { int x; int y; };
+        struct Box { Point p; int a[3]; };
+        int main(void) {
+            Box b = {.p.y = 20, .a[2] = 22};
+            return b.p.x + b.p.y + b.a[0] + b.a[2];
+        }
+    )") == 42);
+
+    check("unknown designated field rejected", compile_and_run(R"(
+        struct Point { int x; int y; };
+        int main(void) { Point p = {.z = 1}; return p.x; }
+    )").status == RunStatus::SemanticError);
+
     check("MSVC native by-value result matches compiled aggregate semantics",
         compile_and_run("struct P { char a; long long b; char c; }; P f(P p, int n) { p.b=p.b+n; p.c=p.c+1; return p; } int main() { P a; a.a=1; a.b=38; a.c=1; P b=f(a,2); return b.a+(int)b.b+b.c-a.c; }") == native_value);
 #endif
@@ -89,8 +113,8 @@ int run_struct_tests() {
         "struct S { int a[0]; }; int main() { return 0; }").status == RunStatus::ParseError);
     check("flexible array field rejected", compile_and_run(
         "struct S { int a[]; }; int main() { return 0; }").status == RunStatus::ParseError);
-    check("multidimensional array fields rejected", compile_and_run(
-        "struct S { int a[2][3]; }; int main() { return 0; }").status == RunStatus::ParseError);
+    check("multidimensional array fields supported", compile_and_run(
+        "struct S { int a[2][3]; }; int main() { S s; s.a[1][2] = 42; return s.a[1][2]; }") == 42);
     check("expression bound array fields rejected", compile_and_run(
         "struct S { int a[1+2]; }; int main() { return 0; }").status == RunStatus::ParseError);
     check("oversized array field layout rejected", compile_and_run(

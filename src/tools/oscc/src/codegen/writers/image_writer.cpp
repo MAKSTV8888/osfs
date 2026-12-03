@@ -49,6 +49,12 @@ namespace oscc::codegen {
             for (const auto& instruction : function.instructions) {
                 runtime::Instruction out{};
                 out.opcode = static_cast<uint8_t>(instruction.opcode);
+                // Imports have object indices beyond defined functions; do not
+                // accidentally call @init in a direct, unlinked image.
+                if (module.defined_function_count != UINT32_MAX &&
+                    (instruction.opcode == shared::vm::Opcode::CALL || instruction.function_relocation)) {
+                    if (instruction.operand < 0 || static_cast<uint64_t>(instruction.operand) >= module.defined_function_count) return {};
+                }
                 if (instruction.function_relocation) {
                     if (instruction.opcode != shared::vm::Opcode::PUSH_CONST || instruction.operand < 0 ||
                         static_cast<uint64_t>(instruction.operand) >= module.functions.size()) return {};

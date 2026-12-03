@@ -11,6 +11,78 @@ int run_array_tests() {
     // ---- Arrays ----
     std::cout << "\n-- Arrays --\n";
 
+    check("multidimensional indexing and sizeof", compile_and_run(R"(
+        int main(void) {
+            int matrix[2][3];
+            matrix[1][2] = 42;
+            return matrix[1][2] + (sizeof(matrix) == 24) + (sizeof(matrix[0]) == 12);
+        }
+    )") == 44);
+
+    check("pointer to array stride and indexing", compile_and_run(R"(
+        int main(void) {
+            int matrix[2][3];
+            int (*row)[3] = &matrix[0];
+            row[1][2] = 42;
+            return matrix[1][2] + ((row + 1) - row);
+        }
+    )") == 43);
+
+    check("multidimensional parameter adjustment", compile_and_run(R"(
+        int value(int a[][3]) { return a[1][2]; }
+        int main(void) { int a[2][3]; a[1][2] = 42; return value(a); }
+    )") == 42);
+
+    check("inferred bounds, string and zero-filled arrays", compile_and_run(R"(
+        int main(void) {
+            int numbers[] = {10, 20, 30};
+            char name[8] = "OSFS";
+            int holes[5] = {[3] = 42};
+            return (sizeof(numbers) == 12) + (numbers[2] == 30) +
+                   (name[3] == 'S') + (name[7] == 0) + holes[3] + holes[0];
+        }
+    )") == 46);
+
+    check("nested multidimensional initialization", compile_and_run(R"(
+        int main(void) {
+            int a[2][3] = {{1, 2}, {3, 4, 5}};
+            return a[0][0] + a[0][1] + a[0][2] + a[1][0] + a[1][1] + a[1][2];
+        }
+    )") == 15);
+
+    check("array initializer overflow rejected", compile_and_run(R"(
+        int main(void) { int a[2] = {[2] = 1}; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("zero array bound rejected", compile_and_run(R"(
+        int main(void) { int a[0]; return 0; }
+    )").status == RunStatus::ParseError);
+
+    check("array type size and element pointer arithmetic", compile_and_run(R"(
+        int main(void) {
+            int a[2][3];
+            int (*p)[3] = &a[1];
+            (*p)[2] = 42;
+            return a[1][2] + (sizeof(int[2][3]) == 24);
+        }
+    )") == 43);
+
+    check("inferred designated size and character string braces", compile_and_run(R"(
+        int main(void) {
+            int a[] = {[3] = 40, 2};
+            char s[] = {"OK"};
+            return a[3] + a[4] + (sizeof(a) == 20) + (sizeof(s) == 3);
+        }
+    )") == 44);
+
+    check("incompatible array pointer bound rejected", compile_and_run(R"(
+        int main(void) { int a[2][3]; int (*p)[2] = &a[0]; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("string exceeding array size rejected", compile_and_run(R"(
+        int main(void) { char s[2] = "abc"; return 0; }
+    )").status == RunStatus::SemanticError);
+
     check("array write and read",
         compile_and_run(R"(
             int main() {

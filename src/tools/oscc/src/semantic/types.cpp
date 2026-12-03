@@ -4,6 +4,12 @@
 namespace oscc::semantic {
 
     uint32_t SemanticAnalyzer::compute_type_size(oscc::frontend::Type type) const {
+        if (!type.array_extents.empty() && type.array_pointer_depth == 0) {
+            const uint32_t count = type.array_extents.front();
+            type.array_extents.erase(type.array_extents.begin());
+            const uint64_t bytes = uint64_t{count} * compute_type_size(type);
+            return bytes <= UINT32_MAX ? static_cast<uint32_t>(bytes) : 0;
+        }
         uint32_t scalar_size = 0;
         if (target::current_scalar_size(type, scalar_size)) {
             return scalar_size;
@@ -32,6 +38,9 @@ namespace oscc::semantic {
     }
 
     bool SemanticAnalyzer::is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const {
+        if (left.array_extents != right.array_extents || left.array_pointer_depth != right.array_pointer_depth) {
+            return false;
+        }
         if (left.kind == oscc::frontend::TypeKind::FUNCTION_POINTER ||
             right.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
             if (left.kind != oscc::frontend::TypeKind::FUNCTION_POINTER ||

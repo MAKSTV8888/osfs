@@ -275,6 +275,13 @@ namespace oscc::frontend {
             break;
         }
 
+        case StmtKind::DECL_GROUP: {
+            const auto& node = static_cast<const DeclGroupStmt&>(statement);
+            write_indent(stream, indent); stream << "DeclarationGroup\n";
+            for (const auto& declaration : node.declarations) if (declaration) print_statement(*declaration, stream, indent + 1);
+            break;
+        }
+
         case StmtKind::VAR_DECL: {
             const auto& node = static_cast<const VarDeclStmt&>(statement);
 
@@ -527,6 +534,21 @@ namespace oscc::frontend {
 
             write_indent(stream, indent);
             stream << "CharLiteral " << static_cast<int>(node.value) << "\n";
+            break;
+        }
+
+        case ExprKind::INITIALIZER_LIST: {
+            const auto& list = static_cast<const InitializerListExpr&>(expression);
+            write_indent(stream, indent);
+            stream << "InitializerList\n";
+            for (const auto& entry : list.entries) {
+                write_indent(stream, indent + 1);
+                if (!entry.member.empty()) stream << "." << entry.member;
+                else if (entry.index >= 0) stream << "[" << entry.index << "]";
+                else stream << "element";
+                stream << "\n";
+                if (entry.value) print_expression(*entry.value, stream, indent + 2);
+            }
             break;
         }
 

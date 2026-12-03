@@ -1,5 +1,6 @@
 #include <oscc/frontend/parser.h>
 #include <oscc/frontend/integer_literal.h>
+#include <algorithm>
 #include <charconv>
 #include <system_error>
 #include <limits>
@@ -36,45 +37,161 @@ namespace oscc::frontend {
 
     std::vector<Parameter> Parser::parse_parameter_list() {
         std::vector<Parameter> parameters;
-
-        if (check(TokenType::RPAREN)) {
+        if (check(TokenType::RPAREN)) return parameters;
+        // A sole void denotes an empty parameter list, not a void object.
+        if (check(TokenType::VOID) && _token_index < _tokens.size() &&
+            _tokens[_token_index].type == TokenType::RPAREN) {
+            advance();
             return parameters;
         }
-
         while (true) {
             if (!is_current_type_start()) {
-                add_error(
-                    "expected parameter type",
-                    _current_token.line,
-                    _current_token.column
-                );
-                parameters.clear();
-                return parameters;
+                add_error("expected parameter type", _current_token.line, _current_token.column);
+                parameters.clear(); return parameters;
             }
-
             Type type = parse_type();
-
-            if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected parameter name",
-                    _current_token.line,
-                    _current_token.column
-                );
-                parameters.clear();
-                return parameters;
+            if (type.kind == TypeKind::VOID && type.pointer_depth == 0) {
+                add_error("void must be the sole parameter", _current_token.line, _current_token.column);
             }
-
-            std::string name = _current_token.value;
-            advance();
-
-            parameters.push_back(Parameter{ type, std::move(name) });
-
-            if (!match(TokenType::COMMA)) {
-                break;
+            std::string name;
+            bool pointer_to_array = false;
+            if (check(TokenType::LPAREN) && _token_index < _tokens.size() &&
+                _tokens[_token_index].type == TokenType::STAR) {
+                advance();
+                advance();
+                if (check(TokenType::IDENTIFIER)) {
+                    name = _current_token.value;
+                    advance();
+                }
+                if (!expect(TokenType::RPAREN) || !check(TokenType::LBRACKET)) {
+                    add_error("expected pointer-to-array parameter", _current_token.line, _current_token.column);
+                    parameters.clear();
+                    return parameters;
+                }
+                ++type.pointer_depth;
+                ++type.array_pointer_depth;
+                if (!parse_array_extents(type)) { parameters.clear(); return parameters; }
+                pointer_to_array = true;
+            } else if (check(TokenType::IDENTIFIER)) {
+                name = _current_token.value;
+                advance();
             }
+            if (!pointer_to_array && match(TokenType::LBRACKET)) {
+                if (!check(TokenType::RBRACKET)) {
+                    if (!check(TokenType::INT_LITERAL)) {
+                        add_error("expected fixed parameter array bound", _current_token.line, _current_token.column);
+                        parameters.clear(); return parameters;
+                    }
+                    int64_t bits = 0; Type literal_type{};
+                    if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
+                        std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
+                        add_error("parameter array bound must be positive and in range", _current_token.line, _current_token.column);
+                        parameters.clear(); return parameters;
+                    }
+                    advance();
+                }
+                if (!expect(TokenType::RBRACKET) || !parse_array_extents(type)) { parameters.clear(); return parameters; }
+                if (type.is_const && type.pointer_depth == 0) {
+                    type.is_pointee_const = true; type.is_const = false;
+                }
+                ++type.pointer_depth;
+                if (!type.array_extents.empty()) ++type.array_pointer_depth;
+            }
+            parameters.push_back(Parameter{type, std::move(name)});
+            if (!match(TokenType::COMMA)) break;
         }
-
         return parameters;
+    }
+
+    ExprPtr Parser::parse_initializer() {
+        if (!check(TokenType::LBRACE)) return parse_expression();
+        const uint32_t line = _current_token.line, column = _current_token.column;
+        advance();
+        auto list = std::make_unique<InitializerListExpr>(line, column);
+        while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
+            std::vector<InitializerEntry> designators;
+            while (check(TokenType::DOT) || check(TokenType::LBRACKET)) {
+                InitializerEntry designator;
+                if (match(TokenType::DOT)) {
+                    if (!check(TokenType::IDENTIFIER)) {
+                        add_error("expected field designator", _current_token.line, _current_token.column);
+                        return nullptr;
+                    }
+                    designator.member = _current_token.value;
+                    advance();
+                } else {
+                    advance();
+                    int64_t bits = 0;
+                    Type type{};
+                    if (!check(TokenType::INT_LITERAL) ||
+                        !parse_integer_literal(_current_token.value, bits, type) ||
+                        std::bit_cast<uint64_t>(bits) > UINT32_MAX - 1) {
+                        add_error("array designator requires a nonnegative constant index", _current_token.line, _current_token.column);
+                        return nullptr;
+                    }
+                    designator.index = bits;
+                    advance();
+                    if (!expect(TokenType::RBRACKET)) return nullptr;
+                }
+                designators.push_back(std::move(designator));
+            }
+            if (!designators.empty() && !expect(TokenType::ASSIGN)) return nullptr;
+            ExprPtr value = parse_initializer();
+            if (!value) return nullptr;
+            while (designators.size() > 1) {
+                auto nested = std::make_unique<InitializerListExpr>(line, column);
+                auto entry = std::move(designators.back());
+                designators.pop_back();
+                entry.value = std::move(value);
+                nested->entries.push_back(std::move(entry));
+                value = std::move(nested);
+            }
+            InitializerEntry entry;
+            if (!designators.empty()) entry = std::move(designators.front());
+            entry.value = std::move(value);
+            list->entries.push_back(std::move(entry));
+            if (!match(TokenType::COMMA)) break;
+        }
+        if (!expect(TokenType::RBRACE)) return nullptr;
+        return list;
+    }
+
+    uint32_t Parser::infer_array_bound(const Expression& initializer) {
+        if (initializer.kind == ExprKind::STRING_LITERAL) {
+            const auto& value = static_cast<const StringLiteralExpr&>(initializer).value;
+            if (value.size() >= UINT32_MAX) return 0;
+            return static_cast<uint32_t>(value.size() + 1);
+        }
+        if (initializer.kind != ExprKind::INITIALIZER_LIST) return 0;
+        const auto& list = static_cast<const InitializerListExpr&>(initializer);
+        if (list.entries.size() == 1 && list.entries[0].value &&
+            list.entries[0].value->kind == ExprKind::STRING_LITERAL &&
+            list.entries[0].member.empty() && list.entries[0].index < 0) {
+            return infer_array_bound(*list.entries[0].value);
+        }
+        uint64_t next = 0, high = 0;
+        for (const auto& entry : list.entries) {
+            if (entry.index >= 0) next = static_cast<uint64_t>(entry.index);
+            high = std::max(high, ++next);
+        }
+        return high <= UINT32_MAX ? static_cast<uint32_t>(high) : 0;
+    }
+
+    bool Parser::parse_array_extents(Type& type) {
+        while (match(TokenType::LBRACKET)) {
+            int64_t bits = 0;
+            Type literal_type{};
+            if (!check(TokenType::INT_LITERAL) ||
+                !parse_integer_literal(_current_token.value, bits, literal_type) ||
+                std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
+                add_error("array size must be a positive fixed bound", _current_token.line, _current_token.column);
+                return false;
+            }
+            type.array_extents.push_back(static_cast<uint32_t>(std::bit_cast<uint64_t>(bits)));
+            advance();
+            if (!expect(TokenType::RBRACKET)) return false;
+        }
+        return true;
     }
 
     bool Parser::parse_field_array_bound(uint32_t& size) {
@@ -123,24 +240,21 @@ namespace oscc::frontend {
         std::vector<StructField> fields;
 
         while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-            Type field_type = parse_type();
-
-            if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected field name",
-                    _current_token.line,
-                    _current_token.column
-                );
-                return nullptr;
-            }
-
-            std::string field_name = _current_token.value;
-            advance();
-            uint32_t array_size = 0;
-            if (!parse_field_array_bound(array_size)) return nullptr;
+            const Type base_type = parse_type(false);
+            do {
+                Type field_type = base_type;
+                parse_pointer_declarator(field_type);
+                if (!check(TokenType::IDENTIFIER)) {
+                    add_error("expected field name", _current_token.line, _current_token.column);
+                    return nullptr;
+                }
+                std::string field_name = _current_token.value;
+                advance();
+                uint32_t array_size = 0;
+                if (!parse_field_array_bound(array_size) || !parse_array_extents(field_type)) return nullptr;
+                fields.push_back(StructField{ field_type, std::move(field_name), array_size });
+            } while (match(TokenType::COMMA));
             if (!expect(TokenType::SEMICOLON)) return nullptr;
-
-            fields.push_back(StructField{ field_type, std::move(field_name), array_size });
         }
 
         if (!expect(TokenType::RBRACE)) {
@@ -308,24 +422,21 @@ namespace oscc::frontend {
         std::vector<StructField> fields;
 
         while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-            Type field_type = parse_type();
-
-            if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected field name",
-                    _current_token.line,
-                    _current_token.column
-                );
-                return nullptr;
-            }
-
-            std::string field_name = _current_token.value;
-            advance();
-            uint32_t array_size = 0;
-            if (!parse_field_array_bound(array_size)) return nullptr;
+            const Type base_type = parse_type(false);
+            do {
+                Type field_type = base_type;
+                parse_pointer_declarator(field_type);
+                if (!check(TokenType::IDENTIFIER)) {
+                    add_error("expected field name", _current_token.line, _current_token.column);
+                    return nullptr;
+                }
+                std::string field_name = _current_token.value;
+                advance();
+                uint32_t array_size = 0;
+                if (!parse_field_array_bound(array_size) || !parse_array_extents(field_type)) return nullptr;
+                fields.push_back(StructField{ field_type, std::move(field_name), array_size });
+            } while (match(TokenType::COMMA));
             if (!expect(TokenType::SEMICOLON)) return nullptr;
-
-            fields.push_back(StructField{ field_type, std::move(field_name), array_size });
         }
 
         if (!expect(TokenType::RBRACE)) {

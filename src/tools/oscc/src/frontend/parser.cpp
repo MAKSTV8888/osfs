@@ -133,7 +133,7 @@ namespace oscc::frontend {
         return true;
     }
 
-    Type Parser::parse_type() {
+    Type Parser::parse_type(bool include_pointers) {
         Type type{ TypeKind::INT, 0, "", false };
 
         bool has_const = false;
@@ -294,19 +294,19 @@ namespace oscc::frontend {
         if (!is_alias) type.is_unsigned = has_unsigned;
         if (has_const) type.is_const = true;
 
+        if (include_pointers) parse_pointer_declarator(type);
+        return type;
+    }
+
+    void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
             if (type.is_const) {
                 type.is_pointee_const = true;
                 type.is_const = false;
             }
             ++type.pointer_depth;
+            if (match(TokenType::CONST)) type.is_const = true;
         }
-
-        if (type.pointer_depth > 0 && match(TokenType::CONST)) {
-            type.is_const = true;
-        }
-
-        return type;
     }
 
     bool Parser::try_parse_function_pointer_type(Type& out_type) {
@@ -319,36 +319,9 @@ namespace oscc::frontend {
         }
 
         std::vector<Type> param_types;
-
-        if (!check(TokenType::RPAREN)) {
-            while (true) {
-                if (!is_current_type_start()) {
-                    add_error(
-                        "expected parameter type in function pointer declaration",
-                        _current_token.line,
-                        _current_token.column
-                    );
-                    return false;
-                }
-
-                Type param_type = parse_type();
-
-                // Optional parameter name
-                if (check(TokenType::IDENTIFIER)) {
-                    advance();
-                }
-
-                param_types.push_back(std::move(param_type));
-
-                if (!match(TokenType::COMMA)) {
-                    break;
-                }
-            }
-        }
-
-        if (!expect(TokenType::RPAREN)) {
-            return false;
-        }
+        const auto parameters = parse_parameter_list();
+        for (const auto& parameter : parameters) param_types.push_back(parameter.type);
+        if (!expect(TokenType::RPAREN)) return false;
 
         out_type.fn_param_types = std::move(param_types);
         return true;
@@ -389,7 +362,8 @@ namespace oscc::frontend {
                 continue;
             }
 
-            if (check(TokenType::ENUM)) {
+            if (check(TokenType::ENUM) && _token_index + 1 < _tokens.size() &&
+                (_tokens[_token_index + 1].type == TokenType::LBRACE || _tokens[_token_index].type == TokenType::CLASS)) {
                 auto enum_def = parse_enum_definition();
                 if (!enum_def) {
                     recover_top_level();
@@ -401,7 +375,8 @@ namespace oscc::frontend {
                 continue;
             }
 
-            if (check(TokenType::UNION)) {
+            if (check(TokenType::UNION) && _token_index + 1 < _tokens.size() &&
+                _tokens[_token_index + 1].type == TokenType::LBRACE) {
                 auto union_def = parse_union_definition();
                 if (!union_def) {
                     recover_top_level();
@@ -413,7 +388,8 @@ namespace oscc::frontend {
                 continue;
             }
 
-            if (check(TokenType::STRUCT)) {
+            if (check(TokenType::STRUCT) && _token_index + 1 < _tokens.size() &&
+                _tokens[_token_index + 1].type == TokenType::LBRACE) {
                 auto struct_def = parse_struct_definition();
                 if (!struct_def) {
                     recover_top_level();
@@ -425,10 +401,8 @@ namespace oscc::frontend {
                 continue;
             }
 
-            bool is_extern = false;
-            if (match(TokenType::EXTERN)) {
-                is_extern = true;
-            }
+            const bool is_extern = match(TokenType::EXTERN);
+            const bool is_static = !is_extern && match(TokenType::STATIC);
 
             if (!is_current_type_start()) {
                 add_error(
@@ -440,7 +414,9 @@ namespace oscc::frontend {
                 continue;
             }
 
-            Type type = parse_type();
+            const Type base_type = parse_type(false);
+            Type type = base_type;
+            parse_pointer_declarator(type);
 
             const bool is_function_pointer_decl =
                 check(TokenType::LPAREN) &&
@@ -485,7 +461,15 @@ namespace oscc::frontend {
                     continue;
                 }
 
-                if (!try_parse_function_pointer_type(fp_type)) {
+                if (check(TokenType::LBRACKET)) {
+                    fp_type = type;
+                    ++fp_type.pointer_depth;
+                    ++fp_type.array_pointer_depth;
+                    if (!parse_array_extents(fp_type)) {
+                        recover_top_level();
+                        continue;
+                    }
+                } else if (!try_parse_function_pointer_type(fp_type)) {
                     recover_top_level();
                     continue;
                 }
@@ -493,7 +477,7 @@ namespace oscc::frontend {
                 ExprPtr initializer;
 
                 if (match(TokenType::ASSIGN)) {
-                    initializer = parse_expression();
+                    initializer = parse_initializer();
                     if (!initializer) {
                         recover_top_level();
                         continue;
@@ -518,6 +502,7 @@ namespace oscc::frontend {
                 global->name = std::move(fp_name);
                 global->initializer = std::move(initializer);
                 global->is_extern = is_extern;
+                global->is_static = is_static;
                 global->line = fp_name_line;
                 global->column = fp_name_col;
 
@@ -536,111 +521,129 @@ namespace oscc::frontend {
             }
 
             std::string name = _current_token.value;
-            const uint32_t name_line = _current_token.line;
-            const uint32_t name_column = _current_token.column;
+            uint32_t name_line = _current_token.line;
+            uint32_t name_column = _current_token.column;
             advance();
 
             if (check(TokenType::LPAREN)) {
                 advance();
-
-                if (is_extern) {
-                    std::vector<Parameter> parameters = parse_parameter_list();
-
-                    if (!expect(TokenType::RPAREN)) {
-                        recover_top_level();
-                        continue;
+                auto parameters = parse_parameter_list();
+                if (!expect(TokenType::RPAREN)) { recover_top_level(); continue; }
+                auto function = std::make_unique<Function>();
+                function->return_type = type;
+                function->is_static = is_static;
+                function->name = std::move(name);
+                function->parameters = std::move(parameters);
+                function->line = name_line;
+                function->column = name_column;
+                if (match(TokenType::SEMICOLON)) {
+                    function->is_extern = true; // declaration, resolved locally or by the linker
+                } else {
+                    if (is_extern) {
+                        add_error("extern function definition is not supported", name_line, name_column);
+                        recover_top_level(); continue;
                     }
-
-                    if (!expect(TokenType::SEMICOLON)) {
-                        recover_top_level();
-                        continue;
-                    }
-
-                    auto function = std::make_unique<Function>();
-                    function->return_type = type;
-                    function->name = std::move(name);
-                    function->parameters = std::move(parameters);
-                    function->body = nullptr;
-                    function->is_extern = true;
-                    function->line = name_line;
-                    function->column = name_column;
-
-                    program->functions.push_back(std::move(function));
-                }
-                else {
-                    auto function = parse_function(
-                        type,
-                        std::move(name),
-                        name_line,
-                        name_column
-                    );
-
-                    if (!function) {
-                        recover_top_level();
-                        continue;
-                    }
-
                     function->is_extern = false;
-                    program->functions.push_back(std::move(function));
+                    function->body = parse_block_statement();
+                    if (!function->body) { recover_top_level(); continue; }
                 }
+                program->functions.push_back(std::move(function));
             }
             else {
-                uint32_t array_size = 0;
-                if (match(TokenType::LBRACKET)) {
-                    if (!check(TokenType::INT_LITERAL)) {
-                        add_error("expected array size", _current_token.line, _current_token.column);
-                        recover_top_level();
-                        continue;
+                bool valid = true;
+                while (true) {
+                    uint32_t array_size = 0;
+                    bool inferred_array = false;
+                    if (match(TokenType::LBRACKET)) {
+                        if (check(TokenType::RBRACKET)) inferred_array = true;
+                        else {
+                            int64_t bits = 0; Type literal_type{};
+                            if (!check(TokenType::INT_LITERAL) ||
+                                !parse_integer_literal(_current_token.value, bits, literal_type) ||
+                                std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
+                                add_error("array size must be positive and in range", _current_token.line, _current_token.column);
+                                valid = false; break;
+                            }
+                            array_size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
+                            advance();
+                        }
+                        if (!expect(TokenType::RBRACKET)) { valid = false; break; }
+                        if (!parse_array_extents(type)) { valid = false; break; }
                     }
-                    int64_t bits = 0;
-                    Type literal_type{};
-                    if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
-                        std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                        add_error("array size must be positive and in range", _current_token.line, _current_token.column);
-                        recover_top_level();
-                        continue;
+                    ExprPtr initializer;
+                    if (match(TokenType::ASSIGN)) {
+                        initializer = parse_initializer();
+                        if (!initializer) { valid = false; break; }
                     }
-                    const uint64_t size = std::bit_cast<uint64_t>(bits);
-                    array_size = static_cast<uint32_t>(size);
+                    if (inferred_array) {
+                        array_size = initializer ? infer_array_bound(*initializer) : 0;
+                        if (!array_size) { add_error("array requires an inferable bound", name_line, name_column); valid = false; break; }
+                    }
+                    if (is_extern && initializer)
+                        add_error("extern variable cannot have an initializer", name_line, name_column);
+                    auto global = std::make_unique<GlobalVar>();
+                    global->type = type;
+                    global->name = std::move(name);
+                    global->array_size = array_size;
+                    global->initializer = std::move(initializer);
+                    global->is_extern = is_extern;
+                    global->is_static = is_static;
+                    global->line = name_line;
+                    global->column = name_column;
+                    program->globals.push_back(std::move(global));
+                    if (!match(TokenType::COMMA)) break;
+                    type = base_type;
+                    parse_pointer_declarator(type);
+                    if (!check(TokenType::IDENTIFIER)) {
+                        add_error("expected identifier", _current_token.line, _current_token.column);
+                        valid = false; break;
+                    }
+                    name = _current_token.value;
+                    name_line = _current_token.line;
+                    name_column = _current_token.column;
                     advance();
-                    if (!expect(TokenType::RBRACKET)) { recover_top_level(); continue; }
                 }
-                ExprPtr initializer;
-
-                if (match(TokenType::ASSIGN)) {
-                    initializer = parse_expression();
-                    if (!initializer) {
-                        recover_top_level();
-                        continue;
-                    }
-                }
-
-                if (!expect(TokenType::SEMICOLON)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                if (is_extern && initializer) {
-                    add_error(
-                        "extern variable cannot have an initializer",
-                        name_line,
-                        name_column
-                    );
-                }
-
-                auto global = std::make_unique<GlobalVar>();
-                global->type = type;
-                global->name = std::move(name);
-                global->array_size = array_size;
-                global->initializer = std::move(initializer);
-                global->is_extern = is_extern;
-                global->line = name_line;
-                global->column = name_column;
-
-                program->globals.push_back(std::move(global));
+                if (!valid || !expect(TokenType::SEMICOLON)) recover_top_level();
             }
         }
 
+        // Unify a function's compatible prototypes and definition into a
+        // single symbol. Object references use this canonical source index.
+        const auto same_type = [&](const auto& self, const Type& a, const Type& b) -> bool {
+            if (a.kind != b.kind || a.pointer_depth != b.pointer_depth || a.struct_name != b.struct_name ||
+                a.is_unsigned != b.is_unsigned || a.is_pointee_const != b.is_pointee_const ||
+                a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth) return false;
+            if (a.kind != TypeKind::FUNCTION_POINTER) return true;
+            if (!a.fn_return_type || !b.fn_return_type || !self(self, *a.fn_return_type, *b.fn_return_type) ||
+                a.fn_param_types.size() != b.fn_param_types.size()) return false;
+            for (size_t i = 0; i < a.fn_param_types.size(); ++i)
+                if (!self(self, a.fn_param_types[i], b.fn_param_types[i])) return false;
+            return true;
+        };
+        std::vector<std::unique_ptr<Function>> canonical;
+        std::unordered_map<std::string, size_t> indices;
+        for (auto& function : program->functions) {
+            const auto found = indices.find(function->name);
+            if (found == indices.end()) {
+                indices.emplace(function->name, canonical.size());
+                canonical.push_back(std::move(function));
+                continue;
+            }
+            auto& first = canonical[found->second];
+            bool compatible = same_type(same_type, first->return_type, function->return_type) &&
+                first->parameters.size() == function->parameters.size();
+            if (compatible) for (size_t i = 0; i < first->parameters.size(); ++i)
+                if (!same_type(same_type, first->parameters[i].type, function->parameters[i].type)) compatible = false;
+            // A later declaration without static inherits previous internal
+            // linkage; a first external declaration cannot become static.
+            if (!first->is_static && function->is_static) compatible = false;
+            if (first->is_static) function->is_static = true;
+            if (!compatible) add_error("incompatible function declarations for '" + function->name + "'", function->line, function->column);
+            else if (!first->is_extern && !function->is_extern)
+                add_error("duplicate function definition '" + function->name + "'", function->line, function->column);
+            else if (first->is_extern && !function->is_extern) first = std::move(function);
+        }
+        program->functions = std::move(canonical);
         return program;
     }
 

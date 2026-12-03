@@ -62,7 +62,10 @@ namespace oscc::semantic {
             if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::STRUCT, symbol.name, layout, error) ||
                 layout.size > (std::numeric_limits<uint32_t>::max)()) {
                 report_error("invalid layout for struct '" + symbol.name + "': " + error, struct_def->line, struct_def->column);
-            } else symbol.total_size = static_cast<uint32_t>(layout.size);
+            } else {
+                symbol.total_size = static_cast<uint32_t>(layout.size);
+                for (const auto offset : layout.offsets) symbol.offsets.push_back(static_cast<uint32_t>(offset));
+            }
 
             _structs.emplace(struct_def->name, std::move(symbol));
         }
@@ -141,7 +144,10 @@ namespace oscc::semantic {
             if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::UNION, symbol.name, layout, error) ||
                 layout.size > (std::numeric_limits<uint32_t>::max)()) {
                 report_error("invalid layout for union '" + symbol.name + "': " + error, union_def->line, union_def->column);
-            } else symbol.total_size = static_cast<uint32_t>(layout.size);
+            } else {
+                symbol.total_size = static_cast<uint32_t>(layout.size);
+                for (const auto offset : layout.offsets) symbol.offsets.push_back(static_cast<uint32_t>(offset));
+            }
 
             _unions.emplace(union_def->name, std::move(symbol));
         }
@@ -202,6 +208,7 @@ namespace oscc::semantic {
                 out_type.is_const = false;
             }
             ++out_type.pointer_depth;
+            if (!out_type.array_extents.empty()) ++out_type.array_pointer_depth;
         }
 
         return true;

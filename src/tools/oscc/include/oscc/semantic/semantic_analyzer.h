@@ -45,6 +45,7 @@ namespace oscc::semantic {
             std::string name;
             std::vector<oscc::frontend::StructField> fields;
             uint32_t total_size;
+            std::vector<uint32_t> offsets;
         };
 
         // Stores enum type information
@@ -59,6 +60,7 @@ namespace oscc::semantic {
             std::string name;
             std::vector<oscc::frontend::StructField> fields;
             uint32_t total_size;
+            std::vector<uint32_t> offsets;
         };
 
         // ==================== COLLECTION ====================
@@ -120,6 +122,9 @@ namespace oscc::semantic {
 
         // Analyzes a statement node
         void analyze_statement(const oscc::frontend::Statement& statement);
+
+        void analyze_initializer(const oscc::frontend::Expression& initializer,
+            oscc::frontend::Type type, uint32_t count, uint32_t base_offset = 0);
 
         // Analyzes an expression and returns its type
         oscc::frontend::Type analyze_expression(const oscc::frontend::Expression& expression);

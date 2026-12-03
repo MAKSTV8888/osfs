@@ -138,6 +138,70 @@ int run_linker_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("private functions and multi-slot globals do not collide", [&]() {
+        auto a = compile_module(R"(
+            static int data[4];
+            static int helper(void) { data[3] = 20; return data[3]; }
+            int left(void) { return helper(); }
+        )");
+        auto b = compile_module(R"(
+            int left(void);
+            static int data[4];
+            static int helper(void) { data[3] = 22; return data[3]; }
+            int main(void) { return left() + helper(); }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+
+    check("private function address relocates locally", [&]() {
+        auto a = compile_module(R"(
+            static int value(void) { return 40; }
+            int left(void) { int (*p)(void); p = value; return p(); }
+        )");
+        auto b = compile_module(R"(
+            int left(void); static int value(void) { return 2; }
+            int main(void) { return left() + value(); }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+
+    check("private function cannot satisfy an external import", [&]() {
+        auto a = compile_module("static int hidden(void) { return 42; } int visible(void) { return hidden(); }");
+        auto b = compile_module("int hidden(void); int main(void) { return hidden(); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "undefined symbol: hidden");
+    }());
+
+    check("old v10 objects require recompilation", [&]() {
+        auto compiled = compile_module("int main(void) { return 0; }");
+        if (!compiled.success) return false;
+        auto object = write_object(compiled);
+        if (object.size() < sizeof(oscc::codegen::ObjectHeader)) return false;
+        oscc::codegen::ObjectHeader header{};
+        std::memcpy(&header, object.data(), sizeof(header));
+        header.version = 10;
+        std::memcpy(object.data(), &header, sizeof(header));
+        return link_fails({object}, "unsupported object file version");
+    }());
+
+    check("linked initialized global and static arrays", [&]() {
+        auto a = compile_module(R"(
+            int data[2][3] = {{1, 2}, {[2] = 20}};
+            static int private_data[3] = {[1] = 21};
+            int get(void) { return data[1][2] + private_data[1] + data[0][2]; }
+        )");
+        auto b = compile_module(R"(
+            int get(void);
+            int main(void) { static int more[] = {1, 2}; return get() + more[0]; }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+
+    check("linked multidimensional array signature mismatch rejected", [&]() {
+        auto a = compile_module("int data[2][3];");
+        auto b = compile_module("extern int data[2][4]; int main(void) { return data[0][0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "storage size mismatch");
+    }());
+
     // ---- Basic link ----
     std::cout << "-- Basic Link --\n";
 
@@ -726,8 +790,8 @@ int run_linker_tests() {
         return a.success && b.success && link_fails({write_object(a), write_object(b)}, "global storage size mismatch");
     }());
 
-    check("object rejects shuffled private slots", [&]() {
-        auto a = compile_module("int main() { static int a[5]; return a[0]; }");
+    check("shuffled private slots preserve contiguous storage", [&]() {
+        auto a = compile_module("int main() { static int a[5]; a[4] = 42; return a[4]; }");
         if (!a.success) return false;
         auto object = write_object(a);
         oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
@@ -743,7 +807,7 @@ int run_linker_tests() {
         std::memcpy(&second, object.data() + locals[1], sizeof(second));
         std::memcpy(object.data() + locals[0], &second, sizeof(second));
         std::memcpy(object.data() + locals[1], &first, sizeof(first));
-        return link_fails({object}, "invalid object file structure");
+        return link_and_run({object}) == 42;
     }());
 
     check("linked private static arrays retain contiguous storage", [&]() {

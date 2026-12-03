@@ -8,7 +8,7 @@ namespace oscc::codegen {
     constexpr uint32_t OBJECT_MAGIC = 0x424F5043;
 
     // C+ Object file format version
-    constexpr uint32_t OBJECT_VERSION = 10;
+    constexpr uint32_t OBJECT_VERSION = 11;
 
     // Object-only pseudo-instruction: PUSH_CONST whose operand identifies a
     // function symbol. The linker resolves it to index + 1 and emits PUSH_CONST;
@@ -94,8 +94,8 @@ namespace oscc::codegen {
         uint8_t binding;
 
         // Module-local symbol index used by bytecode operands
-        // For functions this is the original source function index.
-        // For globals this is the original source global index.
+        // For functions this indexes definitions followed by imports.
+        // For globals this is the first allocated object-local slot.
         uint32_t object_index;
 
         // Payload index for defined functions.

@@ -89,7 +89,9 @@ namespace oscc::frontend {
             is_static = true;
         }
 
-        Type type = parse_type();
+        const Type base_type = parse_type(false);
+        Type type = base_type;
+        parse_pointer_declarator(type);
 
         const bool is_function_pointer_decl =
             check(TokenType::LPAREN) &&
@@ -124,14 +126,19 @@ namespace oscc::frontend {
                 return nullptr;
             }
 
-            if (!try_parse_function_pointer_type(fp_type)) {
+            if (check(TokenType::LBRACKET)) {
+                fp_type = type;
+                ++fp_type.pointer_depth;
+                ++fp_type.array_pointer_depth;
+                if (!parse_array_extents(fp_type)) return nullptr;
+            } else if (!try_parse_function_pointer_type(fp_type)) {
                 return nullptr;
             }
 
             ExprPtr initializer;
 
             if (match(TokenType::ASSIGN)) {
-                initializer = parse_expression();
+                initializer = parse_initializer();
                 if (!initializer) {
                     return nullptr;
                 }
@@ -152,68 +159,49 @@ namespace oscc::frontend {
             );
         }
 
-        if (!check(TokenType::IDENTIFIER)) {
-            add_error(
-                "expected variable name",
-                _current_token.line,
-                _current_token.column
-            );
-            return nullptr;
-        }
-
-        std::string name = _current_token.value;
-        advance();
-
-        uint32_t array_size = 0;
-
-        if (match(TokenType::LBRACKET)) {
-            if (!check(TokenType::INT_LITERAL)) {
-                add_error(
-                    "expected array size",
-                    _current_token.line,
-                    _current_token.column
-                );
+        std::vector<StmtPtr> declarations;
+        while (true) {
+            if (!check(TokenType::IDENTIFIER)) {
+                add_error("expected variable name", _current_token.line, _current_token.column);
                 return nullptr;
             }
-
-            int64_t bits = 0;
-            Type literal_type{};
-            if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
-                std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                add_error("array size must be positive and in range", _current_token.line, _current_token.column);
-                return nullptr;
-            }
-            const uint64_t size = std::bit_cast<uint64_t>(bits);
-            array_size = static_cast<uint32_t>(size);
+            std::string name = _current_token.value;
+            const uint32_t name_line = _current_token.line, name_column = _current_token.column;
             advance();
-
-            if (!expect(TokenType::RBRACKET)) {
-                return nullptr;
+            uint32_t array_size = 0;
+            bool inferred_array = false;
+            if (match(TokenType::LBRACKET)) {
+                if (check(TokenType::RBRACKET)) inferred_array = true;
+                else {
+                    int64_t bits = 0; Type literal_type{};
+                    if (!check(TokenType::INT_LITERAL) || !parse_integer_literal(_current_token.value, bits, literal_type) ||
+                        std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
+                        add_error("array size must be positive and in range", _current_token.line, _current_token.column); return nullptr;
+                    }
+                    array_size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
+                    advance();
+                }
+                if (!expect(TokenType::RBRACKET)) return nullptr;
+                if (!parse_array_extents(type)) return nullptr;
             }
-        }
-
-        ExprPtr initializer;
-
-        if (match(TokenType::ASSIGN)) {
-            initializer = parse_expression();
-            if (!initializer) {
-                return nullptr;
+            ExprPtr initializer;
+            if (match(TokenType::ASSIGN)) {
+                initializer = parse_initializer();
+                if (!initializer) return nullptr;
             }
+            if (inferred_array) {
+                array_size = initializer ? infer_array_bound(*initializer) : 0;
+                if (!array_size) { add_error("array requires an inferable bound", name_line, name_column); return nullptr; }
+            }
+            declarations.push_back(std::make_unique<VarDeclStmt>(type, std::move(name), array_size, is_static,
+                std::move(initializer), name_line, name_column));
+            if (!match(TokenType::COMMA)) break;
+            type = base_type;
+            parse_pointer_declarator(type);
         }
-
-        if (!expect(TokenType::SEMICOLON)) {
-            return nullptr;
-        }
-
-        return std::make_unique<VarDeclStmt>(
-            type,
-            std::move(name),
-            array_size,
-            is_static,
-            std::move(initializer),
-            line,
-            column
-        );
+        if (!expect(TokenType::SEMICOLON)) return nullptr;
+        if (declarations.size() == 1) return std::move(declarations.front());
+        return std::make_unique<DeclGroupStmt>(std::move(declarations), line, column);
     }
 
     StmtPtr Parser::parse_if_statement() {

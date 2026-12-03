@@ -21,6 +21,12 @@ namespace oscc::codegen {
             break;
         }
 
+        case StmtKind::DECL_GROUP: {
+            const auto& node = static_cast<const DeclGroupStmt&>(statement);
+            for (const auto& declaration : node.declarations) if (declaration) generate_statement(*declaration);
+            break;
+        }
+
         case StmtKind::VAR_DECL: {
             const auto& node = static_cast<const VarDeclStmt&>(statement);
 
@@ -48,15 +54,8 @@ namespace oscc::codegen {
                     emit(shared::vm::Opcode::LOAD_GLOBAL, init_index);
                     const size_t skip_jump = emit_jump(shared::vm::Opcode::JMP_IF_TRUE);
 
-                    if (is_aggregate_type(node.type)) {
-                        generate_expression(*node.initializer);
-                        emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, global_index);
-                        emit_aggregate_copy(get_type_size(node.type));
-                        emit(shared::vm::Opcode::POP);
-                    } else {
-                        generate_expression_as(*node.initializer, node.type);
-                        emit(shared::vm::Opcode::STORE_GLOBAL, global_index);
-                    }
+                    emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, global_index);
+                    generate_initializer(*node.initializer, node.type, node.array_size);
 
                     emit(shared::vm::Opcode::PUSH_CONST, 1);
                     emit(shared::vm::Opcode::STORE_GLOBAL, init_index);
@@ -74,23 +73,28 @@ namespace oscc::codegen {
                 scope[node.name].array_size = node.array_size;
                 scope[node.name].bp_offset = offset;
                 reserve_frame(uint64_t{get_type_size(node.type)} * (node.array_size - 1), 1);
+                if (node.initializer) {
+                    emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, offset);
+                    generate_initializer(*node.initializer, node.type, node.array_size);
+                }
                 break;
             }
 
             if (is_aggregate_type(node.type)) {
                 const uint32_t offset = declare_local(node.name, node.type);
                 if (node.initializer) {
-                    generate_expression(*node.initializer);
                     emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, offset);
-                    emit_aggregate_copy(get_type_size(node.type));
-                    emit(shared::vm::Opcode::POP);
+                    generate_initializer(*node.initializer, node.type, 0);
                 }
                 break;
             }
 
             const uint32_t offset = declare_local(node.name, node.type);
 
-            if (node.initializer) {
+            if (node.initializer && node.initializer->kind == ExprKind::INITIALIZER_LIST) {
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, offset);
+                generate_initializer(*node.initializer, node.type, 0);
+            } else if (node.initializer) {
                 generate_expression_as(*node.initializer, node.type);
 
                 if (get_store_opcode(node.type) == shared::vm::Opcode::STORE_32) {

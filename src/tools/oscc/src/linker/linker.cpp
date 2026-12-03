@@ -4,6 +4,7 @@
 #include <runtime/image.h>
 #include <runtime/exec_context.h>
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <limits>
@@ -120,8 +121,6 @@ namespace oscc::linker {
             std::vector<bool> payloads(h.function_count, false);
             std::unordered_set<uint32_t> function_indices;
             std::unordered_set<uint32_t> global_indices;
-            bool seen_local = false;
-            uint32_t last_local = 0;
             if (h.init_function_payload_index != INVALID_SYMBOL_INDEX) {
                 if (h.init_function_payload_index >= h.function_count ||
                     functions[h.init_function_payload_index].parameter_count != 0) return false;
@@ -134,29 +133,23 @@ namespace oscc::linker {
                     s.object_index == INVALID_SYMBOL_INDEX ||
                     (s.kind != static_cast<uint8_t>(SymbolKind::FUNCTION) && s.kind != static_cast<uint8_t>(SymbolKind::GLOBAL)) ||
                     (s.binding != static_cast<uint8_t>(SymbolBinding::EXPORT) && s.binding != static_cast<uint8_t>(SymbolBinding::IMPORT) &&
-                        !(s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL) && s.kind == static_cast<uint8_t>(SymbolKind::GLOBAL)))) return false;
+                        s.binding != static_cast<uint8_t>(SymbolBinding::LOCAL))) return false;
                 const bool local = s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL);
                 if ((local && (s.signature_offset || s.signature_length)) ||
                     (!local && (!s.signature_length || s.signature_offset > h.names_size ||
                                 s.signature_length > h.names_size - s.signature_offset))) return false;
-                if (seen_local && s.binding != static_cast<uint8_t>(SymbolBinding::LOCAL)) return false;
-                if (s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL)) {
-                    if (seen_local && s.object_index != last_local + 1) return false;
-                    seen_local = true;
-                    last_local = s.object_index;
-                }
                 if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION)) {
                     if (s.reserved || !function_indices.insert(static_cast<uint32_t>(s.object_index)).second) return false;
                 } else {
                     const uint32_t start = s.object_index;
                     const uint32_t count = s.parameter_count;
                     if (!s.reserved || count != (uint64_t{s.reserved} + 7) / 8 || !count ||
-                        start >= runtime::MAX_GLOBALS || count > runtime::MAX_GLOBALS - start ||
-                        (s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL) && count != 1)) return false;
+                        start >= runtime::MAX_GLOBALS || count > runtime::MAX_GLOBALS - start) return false;
                     for (uint32_t n = 0; n < count; ++n)
                         if (!global_indices.insert(start + n).second) return false;
                 }
-                if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) && s.binding == static_cast<uint8_t>(SymbolBinding::EXPORT)) {
+                if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) &&
+                    (s.binding == static_cast<uint8_t>(SymbolBinding::EXPORT) || s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL))) {
                     if (s.payload_index >= h.function_count || payloads[s.payload_index] ||
                         functions[s.payload_index].parameter_count != s.parameter_count) return false;
                     payloads[s.payload_index] = true;
@@ -248,7 +241,10 @@ namespace oscc::linker {
             const auto* symbols = get_symbols(object);
             const auto* functions = get_functions(object);
             for (uint32_t i = 0; i < h.symbol_count; ++i) {
-                if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) ++global_count;
+                if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) {
+                    if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) ++function_count;
+                    else global_count += symbols[i].parameter_count;
+                }
                 else if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::EXPORT)) {
                     if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) ++function_count;
                     else global_count += symbols[i].parameter_count;
@@ -328,6 +324,37 @@ namespace oscc::linker {
             return {};
         }
 
+        // Reserve image indices for private functions before synthetic entries.
+        std::vector<std::unordered_map<uint32_t, int32_t>> private_functions(objects.size());
+        for (uint32_t obj_idx = 0; obj_idx < objects.size(); ++obj_idx) {
+            const auto* symbols = get_symbols(objects[obj_idx]);
+            for (uint32_t i = 0; i < objects[obj_idx].header->symbol_count; ++i)
+                if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION) &&
+                    symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL))
+                    private_functions[obj_idx][static_cast<uint32_t>(symbols[i].object_index)] = next_function_index++;
+        }
+
+        // Assign private slots in object-index order, independent of symbol-table
+        // order. Adjacent slots must remain adjacent for array/aggregate access.
+        std::vector<std::unordered_map<uint32_t, int32_t>> private_globals(objects.size());
+        for (uint32_t obj_idx = 0; obj_idx < objects.size(); ++obj_idx) {
+            const auto* symbols = get_symbols(objects[obj_idx]);
+            std::vector<std::pair<uint32_t, uint32_t>> ranges;
+            for (uint32_t i = 0; i < objects[obj_idx].header->symbol_count; ++i) {
+                if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::GLOBAL) &&
+                    symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) {
+                    ranges.emplace_back(static_cast<uint32_t>(symbols[i].object_index),
+                        static_cast<uint32_t>(symbols[i].parameter_count));
+                }
+            }
+            std::sort(ranges.begin(), ranges.end());
+            for (const auto& range : ranges) {
+                for (uint32_t n = 0; n < range.second; ++n) {
+                    private_globals[obj_idx].emplace(range.first + n, next_global_index++);
+                }
+            }
+        }
+
         for (uint32_t obj_idx = 0; obj_idx < objects.size(); ++obj_idx) {
             const auto& object = objects[obj_idx];
 
@@ -359,7 +386,13 @@ namespace oscc::linker {
                 const auto binding = static_cast<oscc::codegen::SymbolBinding>(symbol.binding);
                 const auto kind = static_cast<oscc::codegen::SymbolKind>(symbol.kind);
                 if (binding == oscc::codegen::SymbolBinding::LOCAL) {
-                    remap.global_remap[static_cast<uint32_t>(symbol.object_index)] = next_global_index++;
+                    if (kind == oscc::codegen::SymbolKind::FUNCTION)
+                        remap.function_remap[static_cast<uint32_t>(symbol.object_index)] = private_functions[obj_idx].at(static_cast<uint32_t>(symbol.object_index));
+                    else {
+                        const uint32_t first = symbol.object_index;
+                        for (uint32_t n = 0; n < symbol.parameter_count; ++n)
+                            remap.global_remap[first + n] = private_globals[obj_idx].at(first + n);
+                    }
                     continue;
                 }
                 const std::string name = read_symbol_name(object, symbol);
@@ -396,7 +429,9 @@ namespace oscc::linker {
                     remap.function_remap[static_cast<uint32_t>(symbol.object_index)] = resolved.final_index;
                 }
                 else {
-                    remap.global_remap[static_cast<uint32_t>(symbol.object_index)] = resolved.final_index;
+                    const uint32_t first = symbol.object_index;
+                    for (uint32_t n = 0; n < symbol.parameter_count; ++n)
+                        remap.global_remap[first + n] = resolved.final_index + n;
                 }
             }
         }
@@ -458,7 +493,7 @@ namespace oscc::linker {
                         const auto binding = static_cast<oscc::codegen::SymbolBinding>(symbol.binding);
 
                         if (kind == oscc::codegen::SymbolKind::FUNCTION &&
-                            binding == oscc::codegen::SymbolBinding::EXPORT &&
+                            (binding == oscc::codegen::SymbolBinding::EXPORT || binding == oscc::codegen::SymbolBinding::LOCAL) &&
                             symbol.payload_index == func_idx) {
                             auto remap_it = remap.function_remap.find(static_cast<uint32_t>(symbol.object_index));
                             if (remap_it != remap.function_remap.end()) {

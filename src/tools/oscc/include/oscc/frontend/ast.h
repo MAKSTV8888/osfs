@@ -48,7 +48,17 @@ namespace oscc::frontend {
 
         // Parameter types of the pointed-to function
         std::vector<Type> fn_param_types;
+
+        // Extents of array layers inside the outer declarator. Pointer levels
+        // before these layers are tracked separately from pointers to elements.
+        std::vector<uint32_t> array_extents;
+        uint32_t array_pointer_depth = 0;
     };
+
+    inline void remove_pointer(Type& type) {
+        if (type.pointer_depth) --type.pointer_depth;
+        if (type.array_pointer_depth) --type.array_pointer_depth;
+    }
 
     // ==================== EXPRESSIONS ====================
 
@@ -71,7 +81,8 @@ namespace oscc::frontend {
         CALL,
         SCOPE_ACCESS,
         CAST,
-        TERNARY
+        TERNARY,
+        INITIALIZER_LIST
     };
 
     // Base expression node
@@ -80,6 +91,8 @@ namespace oscc::frontend {
         uint32_t line;
         uint32_t column;
         Type resolved_type;
+        bool is_array_object = false;
+        Type array_object_type{};
 
         explicit Expression(ExprKind k, uint32_t ln, uint32_t col)
             : kind(k), line(ln), column(col),
@@ -87,6 +100,20 @@ namespace oscc::frontend {
         }
 
         virtual ~Expression() = default;
+    };
+
+    struct InitializerEntry {
+        std::string member;
+        int64_t index = -1;
+        ExprPtr value;
+        uint32_t offset = 0;
+        Type target_type{};
+        uint32_t target_count = 0;
+    };
+
+    struct InitializerListExpr : Expression {
+        std::vector<InitializerEntry> entries;
+        InitializerListExpr(uint32_t ln, uint32_t col) : Expression(ExprKind::INITIALIZER_LIST, ln, col) {}
     };
 
     // Integer literal: 42
@@ -343,6 +370,7 @@ namespace oscc::frontend {
     enum class StmtKind {
         BLOCK,
         VAR_DECL,
+        DECL_GROUP,
         EXPR_STMT,
         IF,
         WHILE,
@@ -393,6 +421,13 @@ namespace oscc::frontend {
             is_static(stat),
             initializer(std::move(init)) {
         }
+    };
+
+    // Multiple declarators share a scope; this is not a lexical block.
+    struct DeclGroupStmt : Statement {
+        std::vector<StmtPtr> declarations;
+        DeclGroupStmt(std::vector<StmtPtr> decls, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::DECL_GROUP, ln, col), declarations(std::move(decls)) {}
     };
 
     // Expression statement: x = 5;
@@ -526,6 +561,7 @@ namespace oscc::frontend {
         std::vector<Parameter> parameters;
         std::unique_ptr<BlockStmt> body;
         bool is_extern;
+        bool is_static = false;
         uint32_t line;
         uint32_t column;
     };
@@ -537,6 +573,7 @@ namespace oscc::frontend {
         uint32_t array_size = 0;
         ExprPtr initializer;
         bool is_extern;
+        bool is_static = false;
         uint32_t line;
         uint32_t column;
     };

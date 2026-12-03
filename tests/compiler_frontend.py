@@ -80,7 +80,7 @@ class CompilerFrontendTests(unittest.TestCase):
         for source, obj in ((other, other_object), (self.source, main_object)):
             result = self.run_compiler("-c", source, "-o", obj, "--sysroot", SYSROOT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x0a\x00\x00\x00")
+            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x0b\x00\x00\x00")
         result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.output.read_bytes()[:4], b"OSAP")
@@ -154,12 +154,17 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assert_rejected_in_all_modes('#include "bad.hp"\nint main() { return 0; }\n',
                                           "unknown preprocessor directive")
 
-    def test_static_at_top_level_does_not_hang(self):
-        self.assert_rejected_in_all_modes("static int f() { return 1; }\n"
-                                          "int main() { return 0; }\n", "expected declaration")
+    def test_static_at_top_level_is_accepted(self):
+        self.source.write_text("static int f() { return 1; }\n"
+                               "int main() { return f(); }\n", encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_recovery_reaches_next_function(self):
-        self.source.write_text("static int f() { return 1; }\n"
+        self.source.write_text("static int f() { int y = ; return 1; }\n"
                                "int main() { int x = ; return 0; }\n", encoding="utf-8")
         result = self.run_compiler("--check", self.source)
         self.assertNotEqual(result.returncode, 0)

@@ -121,6 +121,13 @@ namespace oscc::target {
                         member = { nested.size, nested.alignment };
                     }
                     else return fail(error, "unsupported aggregate member type");
+                    if (field.type.array_pointer_depth == 0) {
+                        for (uint32_t extent : field.type.array_extents) {
+                            if (!extent || member.size > UINT64_MAX / extent)
+                                return fail(error, "array field size overflow");
+                            member.size *= extent;
+                        }
+                    }
                     if (field.array_size) {
                         if (member.size > UINT64_MAX / field.array_size)
                             return fail(error, "array field size overflow");

@@ -535,6 +535,7 @@ namespace oscc::frontend {
 
             if (is_current_type_start()) {
                 Type type = parse_type();
+                if (!parse_array_extents(type)) return nullptr;
 
                 if (!expect(TokenType::RPAREN)) {
                     return nullptr;
