@@ -468,6 +468,49 @@ int main() {
     }
     rejected_aggregate("nesting limit", &deep_program, TypeKind::STRUCT, "Deep0", "nesting limit");
 
+    // The same subtree is reached first through a short path and then a long
+    // one. A cache hit must still account for the subtree's remaining depth.
+    const auto shared_tree = [](int chain_length, bool short_path_first) {
+        oscc::frontend::Program program;
+        const auto field = [](const std::string& name) {
+            Type type{ TypeKind::STRUCT, 0 };
+            type.struct_name = name;
+            return type;
+        };
+        auto root = std::make_unique<StructDef>();
+        root->name = "Root";
+        if (short_path_first) root->fields.push_back({ field("Shared"), "short_path" });
+        root->fields.push_back({ field("Link1"), "long_path" });
+        if (!short_path_first) root->fields.push_back({ field("Shared"), "short_path" });
+        program.structs.push_back(std::move(root));
+        for (int i = 1; i <= chain_length; ++i) {
+            auto link = std::make_unique<StructDef>();
+            link->name = "Link" + std::to_string(i);
+            link->fields.push_back({ field(i == chain_length ? "Shared" : "Link" + std::to_string(i + 1)), "next" });
+            program.structs.push_back(std::move(link));
+        }
+        auto shared = std::make_unique<StructDef>();
+        shared->name = "Shared";
+        shared->fields.push_back({ field("Leaf"), "value" });
+        program.structs.push_back(std::move(shared));
+        auto leaf = std::make_unique<StructDef>();
+        leaf->name = "Leaf";
+        leaf->fields.push_back({ Type{ TypeKind::INT, 0 }, "value" });
+        program.structs.push_back(std::move(leaf));
+        return program;
+    };
+    auto depth_at_limit = shared_tree(125, true);
+    oscc::target::AggregateLayout depth_layout;
+    std::string depth_error;
+    const bool at_limit_ok = oscc::experiment::resolve_aggregate_layout(depth_at_limit, TypeKind::STRUCT, "Root", depth_layout, depth_error) &&
+        depth_layout.size == 8 && depth_layout.offsets == std::vector<uint64_t>{ 0, 4 };
+    if (at_limit_ok) ++passed;
+    else { std::cerr << "FAIL shared aggregate at nesting limit: " << depth_error << '\n'; ++failed; }
+    auto depth_over_cached = shared_tree(126, true);
+    auto depth_over_uncached = shared_tree(126, false);
+    rejected_aggregate("cached shared subtree exceeds nesting limit", &depth_over_cached, TypeKind::STRUCT, "Root", "nesting limit");
+    rejected_aggregate("uncached shared subtree exceeds nesting limit", &depth_over_uncached, TypeKind::STRUCT, "Root", "nesting limit");
+
     FixtureDirectory fixture;
     const auto header = fixture.path() / "answer.hp";
     const auto file = fixture.path() / "main.cp";

@@ -12,7 +12,8 @@ namespace oscc::experiment {
     // types representable in the current AST are supported; no bit-fields,
     // arrays, enum members, explicit alignment or non-default packing. Unknown
     // or recursive-by-value definitions fail; pointer members are not expanded.
-    // Output is unchanged on failure.
+    // Every by-value aggregate path is limited to 128 aggregates, including
+    // cached subtrees. Output is unchanged on failure.
     bool resolve_aggregate_layout(const frontend::Program& program,
                                   frontend::TypeKind kind, const std::string& name,
                                   target::AggregateLayout& output, std::string& error);

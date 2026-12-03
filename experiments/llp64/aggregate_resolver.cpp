@@ -2,6 +2,7 @@
 
 #include <oscc/target_model/data_model.h>
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -19,13 +20,22 @@ namespace oscc::experiment {
             bool resolve(TypeKind kind, const std::string& name, AggregateLayout& output, std::string& error) {
                 if (!build_index(error)) return false;
                 AggregateLayout result;
-                if (!resolve_named(kind, name, 0, result, error)) return false;
+                size_t subtree_depth = 0;
+                if (!resolve_named(kind, name, 0, result, subtree_depth, error)) return false;
                 output = std::move(result);
                 error.clear();
                 return true;
             }
 
         private:
+            static constexpr size_t max_aggregate_depth = 128;
+
+            struct CachedLayout {
+                AggregateLayout layout;
+                // Count this aggregate and its deepest by-value descendants.
+                size_t subtree_depth;
+            };
+
             static bool fail(std::string& error, const std::string& message) {
                 error = message;
                 return false;
@@ -44,13 +54,19 @@ namespace oscc::experiment {
             }
 
             bool resolve_named(TypeKind kind, const std::string& name, size_t depth,
-                               AggregateLayout& output, std::string& error) {
+                               AggregateLayout& output, size_t& subtree_depth, std::string& error) {
                 if (kind != TypeKind::STRUCT && kind != TypeKind::UNION)
                     return fail(error, "type is not an aggregate");
-                if (depth >= 128) return fail(error, "aggregate nesting limit exceeded");
+                if (depth >= max_aggregate_depth) return fail(error, "aggregate nesting limit exceeded");
                 const std::string key = (kind == TypeKind::STRUCT ? "S:" : "U:") + name;
                 const auto cached = _cache.find(key);
-                if (cached != _cache.end()) { output = cached->second; return true; }
+                if (cached != _cache.end()) {
+                    if (cached->second.subtree_depth > max_aggregate_depth - depth)
+                        return fail(error, "aggregate nesting limit exceeded");
+                    output = cached->second.layout;
+                    subtree_depth = cached->second.subtree_depth;
+                    return true;
+                }
                 if (!_active.insert(key).second) return fail(error, "recursive aggregate by value: " + name);
 
                 const std::vector<StructField>* fields = nullptr;
@@ -66,6 +82,7 @@ namespace oscc::experiment {
 
                 std::vector<AggregateMemberLayout> members;
                 members.reserve(fields->size());
+                size_t result_depth = 1;
                 for (const auto& field : *fields) {
                     // The frontend does not yet model or validate enum
                     // underlying types. Do not assume all enums are int.
@@ -79,7 +96,9 @@ namespace oscc::experiment {
                     else if (field.type.pointer_depth == 0 &&
                              (field.type.kind == TypeKind::STRUCT || field.type.kind == TypeKind::UNION)) {
                         AggregateLayout nested;
-                        if (!resolve_named(field.type.kind, field.type.struct_name, depth + 1, nested, error)) return false;
+                        size_t nested_depth = 0;
+                        if (!resolve_named(field.type.kind, field.type.struct_name, depth + 1, nested, nested_depth, error)) return false;
+                        result_depth = std::max(result_depth, nested_depth + 1);
                         members.push_back({ nested.size, nested.alignment });
                     }
                     else return fail(error, "unsupported aggregate member type");
@@ -89,15 +108,16 @@ namespace oscc::experiment {
                 if (!layout_aggregate(members, aggregate_kind, result))
                     return fail(error, "invalid or overflowing aggregate layout");
                 _active.erase(key);
-                _cache.emplace(key, result);
+                _cache.emplace(key, CachedLayout{ result, result_depth });
                 output = std::move(result);
+                subtree_depth = result_depth;
                 return true;
             }
 
             const Program& _program;
             std::unordered_map<std::string, const StructDef*> _structs;
             std::unordered_map<std::string, const UnionDef*> _unions;
-            std::unordered_map<std::string, AggregateLayout> _cache;
+            std::unordered_map<std::string, CachedLayout> _cache;
             std::unordered_set<std::string> _active;
         };
     }
