@@ -199,9 +199,20 @@ namespace oscc::experiment {
                     emit(Opcode::PUSH_I32, 0);
                     emit(Opcode::STORE_64);
                     if (!global->initializer) continue;
-                    const auto kind = global->initializer->kind;
-                    if (kind != ExprKind::INT_LITERAL && kind != ExprKind::CHAR_LITERAL &&
-                        kind != ExprKind::FLOAT_LITERAL && kind != ExprKind::NULLPTR_LITERAL) {
+                    const Expression* literal = global->initializer.get();
+                    if (literal->kind == ExprKind::UNARY) {
+                        const auto& unary = static_cast<const UnaryExpr&>(*literal);
+                        if (unary.op != UnaryOp::NEGATE || !unary.operand) {
+                            return fail(error, "unsupported global initializer");
+                        }
+                        literal = unary.operand.get();
+                        if (literal->kind != ExprKind::INT_LITERAL && literal->kind != ExprKind::CHAR_LITERAL &&
+                            literal->kind != ExprKind::FLOAT_LITERAL) {
+                            return fail(error, "global negation requires a numeric literal");
+                        }
+                    }
+                    else if (literal->kind != ExprKind::INT_LITERAL && literal->kind != ExprKind::CHAR_LITERAL &&
+                             literal->kind != ExprKind::FLOAT_LITERAL && literal->kind != ExprKind::NULLPTR_LITERAL) {
                         return fail(error, "only literal global initializers are supported");
                     }
                     if (!convertible_expression(global->type, *global->initializer)) {

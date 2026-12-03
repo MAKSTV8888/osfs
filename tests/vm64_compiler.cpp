@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <random>
 #include <stdexcept>
 #include <span>
@@ -230,6 +231,12 @@ int main() {
     target_value("global pointer stores global address", "int x = 1; int* p; int main() { p = &x; *p = 42; return x; }", 42);
     value("global pointer", "int* p = nullptr; int main() { return p == nullptr; }", 1);
     value("global float", "float x = 42.5; int main() { return x; }", 42);
+    value("negative global int literal", "int x = -42; int main() { return x; }", static_cast<Value>(-42));
+    value("negative narrow global literal", "char x = -129; int main() { return x; }", 127);
+    rejected("minimum int spelled as out-of-range positive literal", "int x = -2147483648; int main() { return x; }", Stage::Unsupported);
+    value("negative global float literal", "float x = -42.5; int main() { return x; }", static_cast<Value>(-42));
+    value("negative zero global literal", "float z = -0.0; int main() { return 1.0 / z < 0.0; }", 1);
+    rejected("global nested negation not implemented", "int x = -(-42); int main() { return x; }", Stage::Unsupported);
     rejected("nonliteral global initializer", "int x = 1 + 2; int main() { return x; }", Stage::Unsupported);
     rejected("address global initializer not implemented", "int x = 1; int* p = &x; int main() { return *p; }", Stage::Unsupported);
     value("float addition and return conversion", "int main() { float x = 1.5; float y = 2.25; return x + y; }", 3);
@@ -282,6 +289,44 @@ int main() {
     rejected("implicit return not implemented", "int main() { int x = 1; }", Stage::Unsupported);
     rejected("unsigned not implemented", "int main() { unsigned int x = 1; return x; }", Stage::Unsupported);
     rejected("VM division by zero", "int main() { return 1 / 0; }", Stage::VM);
+
+    // Rejection must not leak a partial program to callers; a subsequent
+    // successful lowering replaces it and clears the previous diagnostic.
+    const auto analyzed_program = [](const std::string& source) -> std::unique_ptr<oscc::frontend::Program> {
+        Lexer lexer(source, "<vm64-transaction-test>");
+        std::vector<Token> tokens;
+        for (;;) {
+            Token token = lexer.get_next_token();
+            if (token.type == TokenType::ERROR_TOKEN) return nullptr;
+            const bool end = token.type == TokenType::END_OF_FILE;
+            tokens.push_back(std::move(token));
+            if (end) break;
+        }
+        Parser parser(std::move(tokens));
+        auto ast = parser.parse_program();
+        if (!ast || parser.has_errors()) return nullptr;
+        oscc::semantic::SemanticAnalyzer analyzer;
+        if (!analyzer.analyze(*ast, "<vm64-transaction-test>")) return nullptr;
+        return ast;
+    };
+    auto unsupported_ast = analyzed_program("int main() { unsigned int x = 1; return x; }");
+    auto supported_ast = analyzed_program("int main() { return 42; }");
+    oscc::experiment::Vm64Subset transaction;
+    transaction.required_heap_end = 77;
+    transaction.program.constants = { 123 };
+    transaction.program.entry_function = 17;
+    std::string transaction_error;
+    const bool failed_untouched = unsupported_ast &&
+        !oscc::experiment::lower_vm64_subset(*unsupported_ast, transaction, transaction_error) &&
+        !transaction_error.empty() && transaction.required_heap_end == 77 &&
+        transaction.program.constants == std::vector<Value>{ 123 } && transaction.program.entry_function == 17;
+    const bool success_replaces = supported_ast &&
+        oscc::experiment::lower_vm64_subset(*supported_ast, transaction, transaction_error) &&
+        transaction_error.empty() && transaction.required_heap_end == 8 &&
+        transaction.program.constants.empty() && transaction.program.entry_function == 0 &&
+        transaction.program.functions.size() == 1;
+    if (failed_untouched && success_replaces) ++passed;
+    else { std::cerr << "FAIL transactional VM64 lowering\n"; ++failed; }
 
     FixtureDirectory fixture;
     const auto header = fixture.path() / "answer.hp";
