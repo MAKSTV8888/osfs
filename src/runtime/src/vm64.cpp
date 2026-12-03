@@ -137,6 +137,60 @@ namespace runtime::vm64 {
                 if (need(2)) { Value temp = stack.back(); stack.back() = stack[stack.size() - 2]; stack[stack.size() - 2] = temp; }
                 break;
             case Opcode::NOT: if (need(1)) stack.back() = stack.back() == 0; break;
+            case Opcode::BIT_NOT_I32: case Opcode::BIT_NOT_U32: case Opcode::BIT_NOT_64:
+                if (need(1)) {
+                    if (op == Opcode::BIT_NOT_64) stack.back() = ~stack.back();
+                    else {
+                        const uint32_t bits = ~static_cast<uint32_t>(stack.back());
+                        stack.back() = op == Opcode::BIT_NOT_I32 ? extend32(bits) : bits;
+                    }
+                }
+                break;
+            case Opcode::BIT_AND_I32: case Opcode::BIT_OR_I32: case Opcode::BIT_XOR_I32:
+            case Opcode::BIT_AND_U32: case Opcode::BIT_OR_U32: case Opcode::BIT_XOR_U32:
+            case Opcode::BIT_AND_64: case Opcode::BIT_OR_64: case Opcode::BIT_XOR_64:
+            case Opcode::SHL_I32: case Opcode::SHL_U32: case Opcode::SHR_I32: case Opcode::SHR_U32:
+            case Opcode::SHL_64: case Opcode::SHR_I64: case Opcode::SHR_U64: {
+                if (!need(2)) break;
+                const Value b = stack.back(); stack.pop_back();
+                const Value a = stack.back();
+                const uint32_t x = static_cast<uint32_t>(a), y = static_cast<uint32_t>(b);
+                Value result = 0;
+                switch (op) {
+                case Opcode::BIT_AND_I32: result = extend32(x & y); break;
+                case Opcode::BIT_OR_I32: result = extend32(x | y); break;
+                case Opcode::BIT_XOR_I32: result = extend32(x ^ y); break;
+                case Opcode::BIT_AND_U32: result = x & y; break;
+                case Opcode::BIT_OR_U32: result = x | y; break;
+                case Opcode::BIT_XOR_U32: result = x ^ y; break;
+                case Opcode::BIT_AND_64: result = a & b; break;
+                case Opcode::BIT_OR_64: result = a | b; break;
+                case Opcode::BIT_XOR_64: result = a ^ b; break;
+                case Opcode::SHL_I32: case Opcode::SHL_U32: case Opcode::SHR_I32: case Opcode::SHR_U32:
+                    if (b >= 32) { fail(Error::InvalidShift); break; }
+                    if (op == Opcode::SHL_I32) result = extend32(x << b);
+                    else if (op == Opcode::SHL_U32) result = x << b;
+                    else if (op == Opcode::SHR_U32) result = x >> b;
+                    else {
+                        // Explicit sign fill avoids relying on host signed shifts.
+                        const uint32_t fill = (x & 0x80000000u) && b ? (~uint32_t{0} << (32 - b)) : 0;
+                        result = extend32((x >> b) | fill);
+                    }
+                    break;
+                case Opcode::SHL_64: case Opcode::SHR_I64: case Opcode::SHR_U64:
+                    if (b >= 64) { fail(Error::InvalidShift); break; }
+                    if (op == Opcode::SHL_64) result = a << b;
+                    else if (op == Opcode::SHR_U64) result = a >> b;
+                    else {
+                        const uint64_t fill = (a & 0x8000000000000000ULL) && b ? (~uint64_t{0} << (64 - b)) : 0;
+                        result = (a >> b) | fill;
+                    }
+                    break;
+                default: fail(Error::InvalidInstruction); break;
+                }
+                if (error == Error::None) stack.back() = result;
+                break;
+            }
             case Opcode::ADD_I32: case Opcode::SUB_I32: case Opcode::MUL_I32:
             case Opcode::DIV_I32: case Opcode::MOD_I32:
             case Opcode::ADD_U32: case Opcode::SUB_U32: case Opcode::MUL_U32:

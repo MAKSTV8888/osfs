@@ -47,6 +47,44 @@ int main() {
                          << " expected=" << static_cast<int>(expected) << "\n"; ++failed; }
     };
 
+    const auto binary = [&](Opcode op, Value a, Value b) {
+        return run({ ins(Opcode::PUSH_POOL64, 0), ins(Opcode::PUSH_POOL64, 1), ins(op), ins(Opcode::RET) }, { a, b });
+    };
+    const auto unary = [&](Opcode op, Value a) {
+        return run({ ins(Opcode::PUSH_POOL64, 0), ins(op), ins(Opcode::RET) }, { a });
+    };
+    value("signed bit and", binary(Opcode::BIT_AND_I32, 0x1234567880000000ULL, UINT32_MAX), static_cast<Value>(static_cast<int64_t>(INT32_MIN)));
+    value("signed bit or", binary(Opcode::BIT_OR_I32, 0, 0x80000000ULL), static_cast<Value>(static_cast<int64_t>(INT32_MIN)));
+    value("signed bit xor", binary(Opcode::BIT_XOR_I32, 0, UINT32_MAX), UINT64_MAX);
+    value("unsigned bit and", binary(Opcode::BIT_AND_U32, UINT64_MAX, UINT32_MAX), UINT32_MAX);
+    value("unsigned bit or", binary(Opcode::BIT_OR_U32, 0, 0x80000000ULL), 0x80000000ULL);
+    value("unsigned bit xor", binary(Opcode::BIT_XOR_U32, 0, UINT64_MAX), UINT32_MAX);
+    value("64-bit and", binary(Opcode::BIT_AND_64, UINT64_MAX, 0x100000000ULL), 0x100000000ULL);
+    value("64-bit or", binary(Opcode::BIT_OR_64, 1, 0x100000000ULL), 0x100000001ULL);
+    value("64-bit xor", binary(Opcode::BIT_XOR_64, UINT64_MAX, 1), UINT64_MAX - 1);
+    value("signed 32 bit not", unary(Opcode::BIT_NOT_I32, 0), UINT64_MAX);
+    value("unsigned 32 bit not", unary(Opcode::BIT_NOT_U32, 0), UINT32_MAX);
+    value("64-bit bit not", unary(Opcode::BIT_NOT_64, 0), UINT64_MAX);
+    value("signed 32 left shift", binary(Opcode::SHL_I32, 1, 31), static_cast<Value>(static_cast<int64_t>(INT32_MIN)));
+    value("unsigned 32 left shift", binary(Opcode::SHL_U32, 1, 31), 0x80000000ULL);
+    value("signed 32 right shift", binary(Opcode::SHR_I32, 0x80000000ULL, 31), UINT64_MAX);
+    value("unsigned 32 right shift", binary(Opcode::SHR_U32, UINT64_MAX, 31), 1);
+    value("64-bit left shift", binary(Opcode::SHL_64, 1, 63), 0x8000000000000000ULL);
+    value("signed 64 right shift", binary(Opcode::SHR_I64, 0x8000000000000000ULL, 63), UINT64_MAX);
+    value("unsigned 64 right shift", binary(Opcode::SHR_U64, UINT64_MAX, 63), 1);
+    value("signed 32 shift zero", binary(Opcode::SHR_I32, 0x80000000ULL, 0), static_cast<Value>(static_cast<int64_t>(INT32_MIN)));
+    value("signed 64 shift zero", binary(Opcode::SHR_I64, 0x8000000000000000ULL, 0), 0x8000000000000000ULL);
+    error("32-bit overshift", binary(Opcode::SHL_U32, 1, 32), Error::InvalidShift);
+    error("64-bit overshift", binary(Opcode::SHR_I64, 1, 64), Error::InvalidShift);
+    for (Opcode op : { Opcode::SHL_I32, Opcode::SHL_U32, Opcode::SHR_I32, Opcode::SHR_U32 })
+        error("all 32-bit shifts reject count 32", binary(op, 1, 32), Error::InvalidShift);
+    for (Opcode op : { Opcode::SHL_64, Opcode::SHR_I64, Opcode::SHR_U64 })
+        error("all 64-bit shifts reject count 64", binary(op, 1, 64), Error::InvalidShift);
+    error("negative shift count", binary(Opcode::SHL_64, 1, UINT64_MAX), Error::InvalidShift);
+    error("large shift count is not truncated", binary(Opcode::SHR_U32, 1, 0x100000000ULL), Error::InvalidShift);
+    error("bitwise underflow", run({ ins(Opcode::BIT_XOR_64), ins(Opcode::RET) }), Error::StackUnderflow);
+    error("bitwise not underflow", run({ ins(Opcode::BIT_NOT_U32), ins(Opcode::RET) }), Error::StackUnderflow);
+
     value("signed 32 immediate", run({ ins(Opcode::PUSH_I32, -1), ins(Opcode::RET) }), UINT64_MAX);
     value("unsigned 32 immediate", run({ ins(Opcode::PUSH_U32, -1), ins(Opcode::RET) }), UINT32_MAX);
     value("64-bit constant", run({ ins(Opcode::PUSH_POOL64, 0), ins(Opcode::RET) }, { 0xfedcba9876543210ULL }), 0xfedcba9876543210ULL);
@@ -197,6 +235,36 @@ int main() {
     }
     value("8192 arithmetic property checks", { Error::None, arithmetic_ok ? 1u : 0u }, 1);
 
+    bool bitwise_ok = true;
+    for (int i = 0; i < 512 && bitwise_ok; ++i) {
+        const uint64_t a = random(), b = random();
+        const uint32_t x = static_cast<uint32_t>(a), y = static_cast<uint32_t>(b);
+        const uint32_t shift32 = static_cast<uint32_t>(random() % 32);
+        const uint32_t shift64 = static_cast<uint32_t>(random() % 64);
+        const auto sign_extend = [](uint32_t bits) -> Value {
+            return static_cast<Value>(static_cast<int64_t>(std::bit_cast<int32_t>(bits)));
+        };
+        const std::array<std::pair<Result, Value>, 13> cases = {{
+            { binary(Opcode::BIT_AND_I32, a, b), sign_extend(x & y) },
+            { binary(Opcode::BIT_OR_U32, a, b), x | y },
+            { binary(Opcode::BIT_XOR_64, a, b), a ^ b },
+            { unary(Opcode::BIT_NOT_I32, a), sign_extend(~x) },
+            { unary(Opcode::BIT_NOT_U32, a), static_cast<uint32_t>(~x) },
+            { unary(Opcode::BIT_NOT_64, a), ~a },
+            { binary(Opcode::SHL_I32, a, shift32), sign_extend(x << shift32) },
+            { binary(Opcode::SHL_U32, a, shift32), static_cast<uint32_t>(x << shift32) },
+            { binary(Opcode::SHR_I32, a, shift32), static_cast<Value>(static_cast<int64_t>(std::bit_cast<int32_t>(x) >> shift32)) },
+            { binary(Opcode::SHR_U32, a, shift32), x >> shift32 },
+            { binary(Opcode::SHL_64, a, shift64), a << shift64 },
+            { binary(Opcode::SHR_I64, a, shift64), static_cast<Value>(std::bit_cast<int64_t>(a) >> shift64) },
+            { binary(Opcode::SHR_U64, a, shift64), a >> shift64 }
+        }};
+        for (const auto& [actual, expected] : cases) {
+            if (!actual.success() || actual.value != expected) { bitwise_ok = false; break; }
+        }
+    }
+    value("6656 bitwise and shift property checks", { Error::None, bitwise_ok ? 1u : 0u }, 1);
+
     bool conversion_ok = true;
     for (int i = 0; i < 2048 && conversion_ok; ++i) {
         const int32_t n = static_cast<int32_t>(random() & 0x1fffff) - 0x100000;
@@ -228,7 +296,7 @@ int main() {
             ins(Opcode::PUSH_POOL64, 1), ins(Opcode::PUSH_POOL64, 2) };
         std::vector<Value> constants;
         for (int i = 0; i < 32; ++i) {
-            const auto op = static_cast<Opcode>(random() % (static_cast<unsigned>(Opcode::F64_TO_U64) + 1));
+            const auto op = static_cast<Opcode>(random() % (static_cast<unsigned>(Opcode::SHR_U64) + 1));
             const int32_t operand = static_cast<int32_t>(random() % 40) - 4;
             code.push_back(ins(op, operand));
             constants.push_back(random());

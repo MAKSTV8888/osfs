@@ -97,7 +97,7 @@ C++20 / MSVC v143, x64.
 CMake/CTest: 9 групп passed в Debug, Release и ASan/UBSan, включая
 существующий compile → VM → result harness, frontend, старую reference VM,
 отдельный VM64 core, тестовый формат TV64 и тестовый AST → VM64 мост.
-На Linux последний содержит 100 проверок, включая sparse mapping выше 4 ГиБ;
+На Linux последний содержит 101 проверку, включая sparse mapping выше 4 ГиБ;
 при невозможности резервирования соответствующие проверки пропускаются.
 Команды и ограничения — в `BUILD.md`. Старая reference VM предназначена
 только для миграционных tests на текущем bytecode. Экспериментальный мост

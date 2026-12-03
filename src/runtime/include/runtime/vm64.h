@@ -1,7 +1,8 @@
 #pragma once
 
 // Experimental 64-bit reference core for the next guest ABI. It is not yet
-// connected to the C+ compiler, serialized images, or the Windows MASM VM.
+// connected to the production C+ compiler, image format, or Windows MASM VM.
+// A separate test-only AST bridge and TV64 serialization are available.
 #include <cstdint>
 #include <span>
 
@@ -33,7 +34,13 @@ namespace runtime::vm64 {
         I32_TO_F32, U32_TO_F32, I64_TO_F32, U64_TO_F32,
         I32_TO_F64, U32_TO_F64, I64_TO_F64, U64_TO_F64,
         F32_TO_I32, F32_TO_U32, F32_TO_I64, F32_TO_U64,
-        F64_TO_I32, F64_TO_U32, F64_TO_I64, F64_TO_U64
+        F64_TO_I32, F64_TO_U32, F64_TO_I64, F64_TO_U64,
+        BIT_AND_I32, BIT_OR_I32, BIT_XOR_I32,
+        BIT_AND_U32, BIT_OR_U32, BIT_XOR_U32,
+        BIT_AND_64, BIT_OR_64, BIT_XOR_64,
+        BIT_NOT_I32, BIT_NOT_U32, BIT_NOT_64,
+        SHL_I32, SHL_U32, SHR_I32, SHR_U32,
+        SHL_64, SHR_I64, SHR_U64
     };
 
     struct Instruction {
@@ -66,6 +73,7 @@ namespace runtime::vm64 {
         DivisionByZero,
         DivisionOverflow,
         InvalidConversion,
+        InvalidShift,
         StepLimit
     };
 

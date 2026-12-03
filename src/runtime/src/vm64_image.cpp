@@ -8,13 +8,14 @@
 namespace runtime::vm64 {
     namespace {
         constexpr uint32_t magic = 0x34365654; // "TV64" in little-endian bytes
-        constexpr uint32_t version = 1;
+        constexpr uint32_t version = 2;
+        constexpr size_t version1_opcode_count = 82;
         constexpr uint64_t header_size = 32;
         constexpr uint64_t function_header_size = 16;
         constexpr uint64_t instruction_size = 8;
 
-        // Version 1's wire IDs are the indices in this fixed table, not the
-        // underlying enum values. Do not reorder or extend without a new version.
+        // Wire IDs are indices in this table, not underlying enum values.
+        // Version 2 appends to the unchanged version 1 prefix.
         constexpr Opcode wire_opcodes[] = {
             Opcode::PUSH_I32, Opcode::PUSH_U32, Opcode::PUSH_POOL64, Opcode::POP, Opcode::DUP,
             Opcode::SWAP, Opcode::ADD_I32, Opcode::SUB_I32, Opcode::MUL_I32, Opcode::DIV_I32,
@@ -33,8 +34,16 @@ namespace runtime::vm64 {
             Opcode::I32_TO_F64, Opcode::U32_TO_F64, Opcode::I64_TO_F64, Opcode::U64_TO_F64, Opcode::F32_TO_I32,
             Opcode::F32_TO_U32, Opcode::F32_TO_I64, Opcode::F32_TO_U64, Opcode::F64_TO_I32, Opcode::F64_TO_U32,
             Opcode::F64_TO_I64, Opcode::F64_TO_U64,
+            Opcode::BIT_AND_I32, Opcode::BIT_OR_I32, Opcode::BIT_XOR_I32,
+            Opcode::BIT_AND_U32, Opcode::BIT_OR_U32, Opcode::BIT_XOR_U32,
+            Opcode::BIT_AND_64, Opcode::BIT_OR_64, Opcode::BIT_XOR_64,
+            Opcode::BIT_NOT_I32, Opcode::BIT_NOT_U32, Opcode::BIT_NOT_64,
+            Opcode::SHL_I32, Opcode::SHL_U32, Opcode::SHR_I32, Opcode::SHR_U32,
+            Opcode::SHL_64, Opcode::SHR_I64, Opcode::SHR_U64,
         };
         static_assert(sizeof(wire_opcodes) / sizeof(wire_opcodes[0]) <= 256);
+        static_assert(wire_opcodes[version1_opcode_count - 1] == Opcode::F64_TO_U64);
+        static_assert(wire_opcodes[version1_opcode_count] == Opcode::BIT_AND_I32);
 
         bool wire_id(Opcode opcode, uint8_t& id) {
             for (size_t i = 0; i < sizeof(wire_opcodes) / sizeof(wire_opcodes[0]); ++i) {
@@ -152,7 +161,7 @@ namespace runtime::vm64 {
         if (!reader.read(4, image_magic) || !reader.read(4, image_version) ||
             !reader.read(4, function_count) || !reader.read(4, constant_count) ||
             !reader.read(4, entry) || !reader.read(4, reserved) || !reader.read(8, declared_total) ||
-            image_magic != magic || image_version != version || reserved != 0) return ImageError::InvalidFormat;
+            image_magic != magic || (image_version != 1 && image_version != version) || reserved != 0) return ImageError::InvalidFormat;
         if (function_count > limits.max_functions || constant_count > limits.max_constants ||
             declared_total > limits.max_instructions) return ImageError::LimitExceeded;
         // Validate the minimum size before allocating vectors from untrusted counts.
@@ -184,7 +193,8 @@ namespace runtime::vm64 {
                 uint64_t opcode, zero, operand;
                 if (!reader.read(1, opcode) || !reader.read(3, zero) || !reader.read(4, operand) || zero != 0)
                     return ImageError::InvalidFormat;
-                if (opcode >= sizeof(wire_opcodes) / sizeof(wire_opcodes[0])) return ImageError::InvalidProgram;
+                const size_t opcode_count = image_version == 1 ? version1_opcode_count : sizeof(wire_opcodes) / sizeof(wire_opcodes[0]);
+                if (opcode >= opcode_count) return ImageError::InvalidProgram;
                 function.instructions.push_back({ wire_opcodes[opcode], std::bit_cast<int32_t>(static_cast<uint32_t>(operand)) });
             }
             result.functions.push_back(std::move(function));

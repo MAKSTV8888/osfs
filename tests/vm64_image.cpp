@@ -25,7 +25,7 @@ int main() {
     std::vector<uint8_t> bytes;
     check("encode program", encode_test_image(program, bytes) == ImageError::None);
     check("magic version and size", bytes.size() == 136 && bytes[0] == 'T' && bytes[1] == 'V' &&
-        bytes[2] == '6' && bytes[3] == '4' && bytes[4] == 1 && bytes[8] == 2 && bytes[12] == 1 && bytes[24] == 8);
+        bytes[2] == '6' && bytes[3] == '4' && bytes[4] == 2 && bytes[8] == 2 && bytes[12] == 1 && bytes[24] == 8);
     OwnedProgram decoded;
     check("decode program", decode_test_image(bytes, decoded) == ImageError::None);
     std::vector<uint8_t> memory(256);
@@ -50,11 +50,22 @@ int main() {
         0,0,0,0, 255,255,255,255, 36,0,0,0, 0,0,0,0
     };
     std::vector<uint8_t> encoded_negative;
-    check("golden little-endian encoding", encode_test_image({ negative_functions, {}, 0 }, encoded_negative) == ImageError::None && encoded_negative == golden);
+    auto golden_v2 = golden;
+    golden_v2[4] = 2;
+    check("golden v2 little-endian encoding", encode_test_image({ negative_functions, {}, 0 }, encoded_negative) == ImageError::None && encoded_negative == golden_v2);
     OwnedProgram negative;
     const bool negative_decoded = decode_test_image(golden, negative) == ImageError::None;
     const Result negative_result = negative_decoded ? negative.execute(memory) : Result{ Error::InvalidProgram, 0 };
     check("negative immediate decoded and executed", negative_result.success() && negative_result.value == UINT64_MAX);
+    bool upgrade_ok = false;
+    if (negative_decoded) {
+        const std::array<Function, 1> old_views = {{
+            { negative.functions[0].instructions, negative.functions[0].parameter_count, negative.functions[0].frame_size }
+        }};
+        std::vector<uint8_t> upgraded;
+        upgrade_ok = encode_test_image({ old_views, negative.constants, negative.entry_function }, upgraded) == ImageError::None && upgraded == golden_v2;
+    }
+    check("v1 decode reencodes canonically as v2", upgrade_ok);
 
     auto rejected = [&](const char* name, const std::vector<uint8_t>& bad, ImageError expected) {
         OwnedProgram output;
@@ -67,7 +78,7 @@ int main() {
         auto copy = bytes; copy[offset] = value; return copy;
     };
     rejected("wrong magic", mutate(0, 0), ImageError::InvalidFormat);
-    rejected("unknown version", mutate(4, 2), ImageError::InvalidFormat);
+    rejected("unknown version", mutate(4, 3), ImageError::InvalidFormat);
     rejected("header reserved bits", mutate(20, 1), ImageError::InvalidFormat);
     rejected("invalid entry", mutate(16, 2), ImageError::InvalidProgram);
     rejected("invalid constant index", mutate(60, 1), ImageError::InvalidProgram);
@@ -102,6 +113,42 @@ int main() {
     const std::array<Instruction, 2> invalid_jump = { ins(Opcode::JMP, 9), ins(Opcode::RET) };
     const std::array<Function, 1> invalid_functions = {{ { invalid_jump, 0, 0 } }};
     check("encoder validates jump", encode_test_image({ invalid_functions, {}, 0 }, preserved) == ImageError::InvalidProgram && preserved == std::vector<uint8_t>{ 99 });
+    const std::array<Instruction, 4> bit_code = { ins(Opcode::PUSH_I32, -1), ins(Opcode::PUSH_I32, 1), ins(Opcode::SHR_U32), ins(Opcode::RET) };
+    const std::array<Function, 1> bit_functions = {{ { bit_code, 0, 0 } }};
+    std::vector<uint8_t> bit_bytes;
+    const bool bit_encoded = encode_test_image({ bit_functions, {}, 0 }, bit_bytes) == ImageError::None;
+    OwnedProgram bit_program;
+    const bool bit_decoded = bit_encoded && decode_test_image(bit_bytes, bit_program) == ImageError::None;
+    const Result bit_result = bit_decoded ? bit_program.execute(memory) : Result{ Error::InvalidProgram, 0 };
+    check("v2 bitwise round trip and execute", bit_result.success() && bit_result.value == 0x7fffffffULL);
+    if (bit_encoded) {
+        bit_bytes[4] = 1;
+        rejected("v1 rejects v2 opcode", bit_bytes, ImageError::InvalidProgram);
+    }
+    else check("v1 rejects v2 opcode", false);
+
+    const std::array<Opcode, 19> v2_ops = {{
+        Opcode::BIT_AND_I32, Opcode::BIT_OR_I32, Opcode::BIT_XOR_I32,
+        Opcode::BIT_AND_U32, Opcode::BIT_OR_U32, Opcode::BIT_XOR_U32,
+        Opcode::BIT_AND_64, Opcode::BIT_OR_64, Opcode::BIT_XOR_64,
+        Opcode::BIT_NOT_I32, Opcode::BIT_NOT_U32, Opcode::BIT_NOT_64,
+        Opcode::SHL_I32, Opcode::SHL_U32, Opcode::SHR_I32, Opcode::SHR_U32,
+        Opcode::SHL_64, Opcode::SHR_I64, Opcode::SHR_U64
+    }};
+    bool versions_ok = true;
+    for (Opcode op : v2_ops) {
+        const std::array<Instruction, 2> code = { ins(op), ins(Opcode::RET) };
+        const std::array<Function, 1> function = {{ { code, 0, 0 } }};
+        std::vector<uint8_t> image;
+        OwnedProgram parsed;
+        if (encode_test_image({ function, {}, 0 }, image) != ImageError::None ||
+            decode_test_image(image, parsed) != ImageError::None ||
+            parsed.functions[0].instructions[0].opcode != op) { versions_ok = false; break; }
+        image[4] = 1;
+        if (decode_test_image(image, parsed) != ImageError::InvalidProgram) { versions_ok = false; break; }
+    }
+    check("all 19 new wire opcodes are v2-only", versions_ok);
+
     // Repeated byte mutations exercise the parser and canonical re-encoder.
     // A valid mutation may execute; all executions are explicitly bounded.
     uint64_t seed = 0x9e3779b97f4a7c15ULL;
