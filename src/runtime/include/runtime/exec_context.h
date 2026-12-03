@@ -15,8 +15,8 @@ namespace runtime {
     struct Frame {
         uint32_t function_index;
         uint32_t instruction_pointer;
-        uint32_t base_pointer;
-        uint32_t saved_sp;
+        uint64_t base_pointer;
+        uint64_t saved_sp;
     };
 
     // Function bytecode container
@@ -50,18 +50,18 @@ namespace runtime {
 
         // Linear memory
         uint8_t* memory;
-        uint32_t memory_size;
+        uint64_t memory_size;
 
         // Memory management
-        uint32_t heap_top;
-        uint32_t sp;
+        uint64_t heap_top;
+        uint64_t sp;
 
         // Module
         const Function* functions;
         uint32_t function_count;
 
         // Strings
-        const uint32_t* string_addresses;
+        const uint64_t* string_addresses;
         uint32_t string_count;
 
         // Syscall

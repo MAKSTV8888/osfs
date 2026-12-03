@@ -52,10 +52,10 @@ namespace runtime {
         uint8_t* memory_base;
 
         // Size of linear memory in bytes
-        uint32_t memory_size;
+        uint64_t memory_size;
 
         // Offset where heap starts (after read-only string data)
-        uint32_t heap_start;
+        uint64_t heap_start;
     };
 
     // Default stack size

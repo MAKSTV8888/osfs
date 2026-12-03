@@ -35,8 +35,11 @@ C++20 / MSVC v143, x64.
   существующим codegen.
 - Windows VM использует x64 MASM `src/runtime/src/execute.asm`. Для CMake
   tests добавлен C++ reference interpreter `src/runtime/src/execute_reference.cpp`.
-  Размер гостевой памяти, общая адресация, передача параметров, формат image
-  и интерфейс host ещё не перенесены на 64 бита. Цель — MSVC x64 / LLP64 (D-0012).
+  Размер гостевой памяти, адреса и позиции кадров/кучи переведены на 64 бита;
+  прямые инструкции памяти проверяют границы. Передача параметров пока через
+  32-битные ячейки кадров, генерация адресной арифметики и формат image ещё не
+  перенесены. Старый 32-битный syscall запрещён при памяти свыше 4 ГиБ;
+  новый интерфейс host не определён. Цель — MSVC x64 / LLP64 (D-0012).
 - `oslsp` реализует JSON-RPC/LSP transport, full document sync и диагностику
   через `oscc --check`. Hover/completion/definition/semantic tokens в
   `initialize` не объявлены.

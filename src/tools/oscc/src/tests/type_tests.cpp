@@ -1,5 +1,14 @@
 #include "test_helpers.h"
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__linux__)
+#include <sys/mman.h>
+#endif
+
 using namespace test;
 
 int run_type_tests() {
@@ -68,6 +77,69 @@ int run_type_tests() {
             ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
             ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD), ins(Opcode::PUSH_CONST, 0),
             ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+    }
+
+    {
+        // Reserve sparsely so the real production VM can exercise addresses and
+        // call frames above 4 GiB without allocating 4 GiB of physical RAM.
+        constexpr uint64_t high = 0x100000000ULL;
+        constexpr size_t committed = 131072;
+        uint8_t* region = nullptr;
+        const size_t length = static_cast<size_t>(high + committed);
+#if defined(_WIN32)
+        region = static_cast<uint8_t*>(VirtualAlloc(nullptr, length, MEM_RESERVE, PAGE_NOACCESS));
+        if (region && !VirtualAlloc(region + high, committed, MEM_COMMIT, PAGE_READWRITE)) {
+            VirtualFree(region, 0, MEM_RELEASE); region = nullptr;
+        }
+#elif defined(__linux__)
+        void* mapping = mmap(nullptr, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mapping != MAP_FAILED) {
+            region = static_cast<uint8_t*>(mapping);
+            if (mprotect(region + high, committed, PROT_READ | PROT_WRITE) != 0) {
+                munmap(region, length); region = nullptr;
+            }
+        }
+#endif
+        if (region) {
+            using shared::vm::Opcode;
+            const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
+            const auto run = [&](std::vector<oscc::vm::Instruction> code,
+                                 std::vector<oscc::vm::Instruction> callee = {}) {
+                oscc::vm::BytecodeModule module{};
+                module.functions.push_back({ "main", std::move(code), 0, 16 });
+                if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), 1, 4 });
+                oscc::codegen::ImageWriter writer;
+                auto image = writer.write_runtime_image(module, {});
+                auto config = runtime::create_default_config();
+                config.memory_base = region;
+                config.memory_size = length;
+                config.heap_start = high + 8;
+                config.syscall_handler = test_syscall_handler;
+                return runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
+            };
+            const auto memory = run({ ins(Opcode::PUSH_CONST, 8), ins(Opcode::ALLOCA), ins(Opcode::DUP),
+                ins(Opcode::PUSH_CONST, 42), ins(Opcode::STORE_64), ins(Opcode::LOAD_64), ins(Opcode::RET) });
+            check("production VM allocates and accesses memory above 4 GiB", memory.success && memory.exit_code == 42);
+            const auto narrow = run({ ins(Opcode::PUSH_CONST, 4), ins(Opcode::ALLOCA), ins(Opcode::DUP),
+                ins(Opcode::PUSH_CONST, 255), ins(Opcode::STORE_8), ins(Opcode::LOAD_U8), ins(Opcode::RET) });
+            check("production VM byte access above 4 GiB", narrow.success && narrow.exit_code == 255);
+            const auto word = run({ ins(Opcode::PUSH_CONST, 4), ins(Opcode::ALLOCA), ins(Opcode::DUP),
+                ins(Opcode::PUSH_CONST, 65535), ins(Opcode::STORE_16), ins(Opcode::LOAD_U16), ins(Opcode::RET) });
+            check("production VM word access above 4 GiB", word.success && word.exit_code == 65535);
+            const auto frame = run({ ins(Opcode::PUSH_CONST, 41), ins(Opcode::CALL, 1), ins(Opcode::STORE_LOCAL_32, 0),
+                ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_32), ins(Opcode::RET) },
+                { ins(Opcode::INC_LOCAL, 0), ins(Opcode::RET) });
+            check("production VM call and local frame above 4 GiB", frame.success && frame.exit_code == 42);
+            const auto bridge = run({ ins(Opcode::PUSH_CONST, 0), ins(Opcode::SYSCALL, 1), ins(Opcode::RET) });
+            check("legacy syscall rejects 64-bit memory size", !bridge.success && bridge.error_code == static_cast<int32_t>(runtime::ErrorCode::SyscallFailed));
+#if defined(_WIN32)
+            VirtualFree(region, 0, MEM_RELEASE);
+#elif defined(__linux__)
+            munmap(region, length);
+#endif
+        } else {
+            std::cout << "  [SKIP] production VM sparse memory above 4 GiB unavailable\n";
+        }
     }
 
     check("signed char assignment expression is narrowed",

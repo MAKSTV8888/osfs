@@ -19,7 +19,7 @@ namespace runtime {
 
         ExecResult fail(ErrorCode error_code);
 
-        void set_string_addresses(std::vector<uint32_t> addresses);
+        void set_string_addresses(std::vector<uint64_t> addresses);
 
     private:
         VMConfig _config;
@@ -30,7 +30,7 @@ namespace runtime {
         std::unique_ptr<int64_t[]> _globals;
 
         // String addresses
-        std::vector<uint32_t> _string_addresses;
+        std::vector<uint64_t> _string_addresses;
     };
 
 } // namespace runtime

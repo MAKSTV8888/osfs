@@ -38,21 +38,21 @@ namespace runtime {
         auto low32 = [](int64_t value) {
             return std::bit_cast<int32_t>(static_cast<uint32_t>(value));
         };
-        auto memory = [&](uint32_t address, uint32_t size) {
+        auto memory = [&](uint64_t address, uint32_t size) {
             if (!linear_memory::contains(ctx->memory, ctx->memory_size, address, size)) {
                 fail(ErrorCode::InvalidLocalIndex);
                 return false;
             }
             return true;
         };
-        auto read = [&](uint32_t address, uint32_t size) {
+        auto read = [&](uint64_t address, uint32_t size) {
             uint64_t value = 0;
             if (!linear_memory::read_le(ctx->memory, ctx->memory_size, address, size, value)) {
                 fail(ErrorCode::InvalidLocalIndex);
             }
             return static_cast<uint32_t>(value);
         };
-        auto write = [&](uint32_t address, uint32_t size, uint32_t value) {
+        auto write = [&](uint64_t address, uint32_t size, uint32_t value) {
             if (!linear_memory::write_le(ctx->memory, ctx->memory_size, address, size, value)) {
                 fail(ErrorCode::InvalidLocalIndex);
             }
@@ -177,7 +177,7 @@ namespace runtime {
                 if (callee.parameter_count > static_cast<uint32_t>(top)) { fail(ErrorCode::StackUnderflow); break; }
                 if (ctx->frame_count >= static_cast<int32_t>(MAX_FRAMES) || callee.frame_size > ctx->sp ||
                     ctx->sp - callee.frame_size < ctx->heap_top) { fail(ErrorCode::StackOverflow); break; }
-                const uint32_t base = ctx->sp - callee.frame_size;
+                const uint64_t base = ctx->sp - callee.frame_size;
                 if (callee.frame_size && !memory(base, callee.frame_size)) break;
                 if (static_cast<uint64_t>(callee.parameter_count) * 4 > callee.frame_size) { fail(ErrorCode::InvalidBytecode); break; }
                 Frame& next = ctx->frames[ctx->frame_count++];
@@ -199,18 +199,26 @@ namespace runtime {
             case Opcode::SYSCALL: syscall_bridge(ctx, operand); break;
             case Opcode::LOAD_STRING:
                 if (operand < 0 || static_cast<uint32_t>(operand) >= ctx->string_count) fail(ErrorCode::InvalidLocalIndex);
-                else push(static_cast<int32_t>(ctx->string_addresses[operand]));
+                else push(std::bit_cast<int64_t>(ctx->string_addresses[operand]));
                 break;
-            case Opcode::LOAD_LOCAL_ADDR: push(std::bit_cast<int32_t>(frame.base_pointer + static_cast<uint32_t>(operand))); break;
+            case Opcode::LOAD_LOCAL_ADDR: {
+                const uint64_t offset = static_cast<uint32_t>(operand);
+                if (offset > UINT64_MAX - frame.base_pointer) fail(ErrorCode::InvalidLocalIndex);
+                else push(std::bit_cast<int64_t>(frame.base_pointer + offset));
+                break;
+            }
             case Opcode::ALLOCA:
                 if (need(1)) {
                     const int32_t size = low32(stack[--top]);
                     if (size <= 0) { fail(ErrorCode::InvalidLocalIndex); break; }
-                    const uint64_t end = static_cast<uint64_t>(ctx->heap_top) + ((static_cast<uint64_t>(size) + 3) & ~3ull);
-                    if (end > ctx->memory_size || end > ctx->sp) { fail(ErrorCode::StackOverflow); break; }
-                    const uint32_t address = ctx->heap_top;
-                    ctx->heap_top = static_cast<uint32_t>(end);
-                    push(static_cast<int32_t>(address));
+                    const uint64_t aligned = (static_cast<uint64_t>(size) + 3) & ~uint64_t{3};
+                    if (ctx->heap_top > ctx->memory_size || aligned > ctx->memory_size - ctx->heap_top ||
+                        ctx->heap_top > ctx->sp || aligned > ctx->sp - ctx->heap_top) {
+                        fail(ErrorCode::StackOverflow); break;
+                    }
+                    const uint64_t address = ctx->heap_top;
+                    ctx->heap_top += aligned;
+                    push(std::bit_cast<int64_t>(address));
                 }
                 break;
             case Opcode::LOAD_64: {
@@ -236,7 +244,7 @@ namespace runtime {
             case Opcode::LOAD_I16: case Opcode::LOAD_U16: case Opcode::LOAD_32: {
                 if (!need(1)) break;
                 const uint32_t size = op == Opcode::LOAD_32 ? 4 : (op == Opcode::LOAD_I16 || op == Opcode::LOAD_U16 ? 2 : 1);
-                const uint32_t address = static_cast<uint32_t>(stack[top - 1]);
+                const uint64_t address = std::bit_cast<uint64_t>(stack[top - 1]);
                 if (!memory(address, size)) break;
                 uint32_t value = read(address, size);
                 if (op == Opcode::LOAD_I8 && (value & 0x80u)) value |= 0xffffff00u;
@@ -247,14 +255,16 @@ namespace runtime {
             case Opcode::STORE_8: case Opcode::STORE_16: case Opcode::STORE_32: {
                 if (!need(2)) break;
                 const uint32_t value = static_cast<uint32_t>(stack[--top]);
-                const uint32_t address = static_cast<uint32_t>(stack[--top]);
+                const uint64_t address = std::bit_cast<uint64_t>(stack[--top]);
                 const uint32_t size = op == Opcode::STORE_8 ? 1 : op == Opcode::STORE_16 ? 2 : 4;
                 if (memory(address, size)) write(address, size, value);
                 break;
             }
             case Opcode::LOAD_LOCAL_32: case Opcode::STORE_LOCAL_32: case Opcode::INC_LOCAL: {
                 if (op == Opcode::STORE_LOCAL_32 && !need(1)) break;
-                const uint32_t address = frame.base_pointer + static_cast<uint32_t>(operand);
+                const uint64_t offset = static_cast<uint32_t>(operand);
+                if (offset > UINT64_MAX - frame.base_pointer) { fail(ErrorCode::InvalidLocalIndex); break; }
+                const uint64_t address = frame.base_pointer + offset;
                 if (!memory(address, 4)) break;
                 if (op == Opcode::STORE_LOCAL_32) write(address, 4, static_cast<uint32_t>(stack[--top]));
                 else {
