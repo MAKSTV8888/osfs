@@ -37,7 +37,7 @@ namespace shared::app {
 
     // ==================== FILE HEADER ====================
 
-    #pragma pack(push, 1)
+#pragma pack(push, 1)
 
     // Application file header (appears at the start of every .app file)
     struct Header {
@@ -103,7 +103,7 @@ namespace shared::app {
         uint32_t local_count;
     };
 
-    #pragma pack(pop)
+#pragma pack(pop)
 
     static_assert(sizeof(Header) == 52 && sizeof(SectionHeader) == 36);
 
@@ -137,8 +137,7 @@ namespace shared::app {
     // Validates a section header against the total file size
     inline bool validate_section(const SectionHeader& section, uint64_t file_size) {
         // Subtraction avoids wrapping offset + size.
-        return section.size != 0 && section.offset <= file_size &&
-            section.size <= file_size - section.offset;
+        return section.size != 0 && section.offset <= file_size && section.size <= file_size - section.offset;
     }
 
     // OSAP v3 uses 64-bit offsets and sizes; this does not verify VM bytecode.
@@ -150,34 +149,50 @@ namespace shared::app {
     // On failure, out is unchanged. Caller owns the byte buffer and must keep
     // it alive. This is structural validation, not a security sandbox.
     inline bool find_code(const uint8_t* data, uint64_t size, CodeRange& out) {
-        if (!data || size < sizeof(Header) ||
-            size > (std::numeric_limits<std::size_t>::max)()) return false;
+        if (!data || size < sizeof(Header) || size > (std::numeric_limits<std::size_t>::max)()) {
+            return false;
+        }
         Header header{};
         std::memcpy(&header, data, sizeof(header));
-        if (!validate_header(header) || header.total_size != size ||
-            header.entry_offset != 0 || header.entry_function != 0) return false;
+        if (!validate_header(header) || header.total_size != size || header.entry_offset != 0 ||
+            header.entry_function != 0) {
+            return false;
+        }
         uint32_t reserved[4];
-        std::memcpy(reserved, reinterpret_cast<const uint8_t*>(&header) + offsetof(Header, reserved), sizeof(reserved));
-        for (uint32_t value : reserved) if (value != 0) return false;
-        const uint64_t table_end = sizeof(Header) + uint64_t{header.section_count} * sizeof(SectionHeader);
-        if (table_end > size) return false;
+        std::memcpy(
+            reserved, reinterpret_cast<const uint8_t*>(&header) + offsetof(Header, reserved), sizeof(reserved)
+        );
+        for (uint32_t value : reserved) {
+            if (value != 0) {
+                return false;
+            }
+        }
+        const uint64_t table_end = sizeof(Header) + uint64_t{ header.section_count } * sizeof(SectionHeader);
+        if (table_end > size) {
+            return false;
+        }
 
         SectionHeader sections[MAX_SECTIONS]{};
         for (uint32_t i = 0; i < header.section_count; ++i) {
-            const uint64_t at = sizeof(Header) + uint64_t{i} * sizeof(SectionHeader);
+            const uint64_t at = sizeof(Header) + uint64_t{ i } * sizeof(SectionHeader);
             std::memcpy(&sections[i], data + static_cast<std::size_t>(at), sizeof(SectionHeader));
-            if (!validate_section(sections[i], size) || sections[i].offset < table_end)
+            if (!validate_section(sections[i], size) || sections[i].offset < table_end) {
                 return false;
+            }
             const uint64_t start = sections[i].offset;
             const uint64_t end = start + sections[i].size;
             for (uint32_t j = 0; j < i; ++j) {
                 const uint64_t previous_start = sections[j].offset;
                 const uint64_t previous_end = previous_start + sections[j].size;
-                if (start < previous_end && previous_start < end) return false;
+                if (start < previous_end && previous_start < end) {
+                    return false;
+                }
             }
         }
         const SectionHeader& entry = sections[header.entry_section];
-        if (entry.type != static_cast<uint32_t>(SectionType::Code)) return false;
+        if (entry.type != static_cast<uint32_t>(SectionType::Code)) {
+            return false;
+        }
         out = { entry.offset, entry.size };
         return true;
     }

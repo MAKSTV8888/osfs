@@ -12,9 +12,12 @@ int run_preprocessor_tests() {
     // ---- Preprocessor ----
     std::cout << "\n-- Preprocessor --\n";
 
-    write_test_file("comment.cp", "/* comment\n#unknown ignored\n*/\n"
+    write_test_file(
+        "comment.cp",
+        "/* comment\n#unknown ignored\n*/\n"
         "/* prefix */ #define ANSWER 40 /* comment */\n"
-        "int main() { return ANSWER/**/+2; }\n");
+        "int main() { return ANSWER/**/+2; }\n"
+    );
     check("comments before directives and between tokens", compile_file_and_run("comment.cp") == 42);
 
     // local include
@@ -32,8 +35,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("local include",
-        compile_file_and_run("main.cp") == 5);
+    check("local include", compile_file_and_run("main.cp") == 5);
 
     // pragma once duplicate include
     write_test_file("once.hp", R"(
@@ -53,8 +55,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("pragma once duplicate include",
-        compile_file_and_run("main.cp") == 12);
+    check("pragma once duplicate include", compile_file_and_run("main.cp") == 12);
 
     // define basic
     write_test_file("main.cp", R"(
@@ -65,8 +66,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("define basic",
-        compile_file_and_run("main.cp") == 42);
+    check("define basic", compile_file_and_run("main.cp") == 42);
 
     // define chained
     write_test_file("main.cp", R"(
@@ -78,8 +78,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("define chained",
-        compile_file_and_run("main.cp") == 10);
+    check("define chained", compile_file_and_run("main.cp") == 10);
 
     // define in header
     write_test_file("config.hp", R"(
@@ -95,8 +94,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("define in header",
-        compile_file_and_run("main.cp") == 123);
+    check("define in header", compile_file_and_run("main.cp") == 123);
 
     // define in expression
     write_test_file("main.cp", R"(
@@ -107,8 +105,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("define in expression",
-        compile_file_and_run("main.cp") == 7);
+    check("define in expression", compile_file_and_run("main.cp") == 7);
 
     // parse error reports included file
     write_test_file("bad.hp", "int x =\n");
@@ -121,8 +118,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("parse error in included file",
-        parse_fails_in_file("main.cp", "bad.hp"));
+    check("parse error in included file", parse_fails_in_file("main.cp", "bad.hp"));
 
     // cyclic include
     write_test_file("a.hp", "#include \"b.hp\"\n");
@@ -136,14 +132,12 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("cyclic include detected",
-        preprocess_fails("main.cp", "cyclic"));
+    check("cyclic include detected", preprocess_fails("main.cp", "cyclic"));
 
     // cannot compile header directly
     write_test_file("direct.hp", "int x = 1;\n");
 
-    check("cannot compile header directly",
-        preprocess_fails("direct.hp", "cannot compile header"));
+    check("cannot compile header directly", preprocess_fails("direct.hp", "cannot compile header"));
 
     // system include
     write_test_file("sysroot/std/test.hp", R"(
@@ -162,8 +156,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("system include",
-        compile_file_and_run("main.cp") == 7);
+    check("system include", compile_file_and_run("main.cp") == 7);
 
     // ---- Preprocessor Multi-Error ----
     std::cout << "\n-- Preprocessor Multi-Error --\n";
@@ -177,8 +170,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("preprocessor collects multiple directive errors",
-        preprocess_error_count("multi_directive.cp", 2));
+    check("preprocessor collects multiple directive errors", preprocess_error_count("multi_directive.cp", 2));
 
     write_test_file("multi_token.cp", R"(
         int x = @;
@@ -189,8 +181,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("preprocessor collects multiple token errors",
-        preprocess_error_count("multi_token.cp", 2));
+    check("preprocessor collects multiple token errors", preprocess_error_count("multi_token.cp", 2));
 
     write_test_file("multi_mixed.cp", R"(
         #bad
@@ -201,8 +192,7 @@ int run_preprocessor_tests() {
         }
     )");
 
-    check("preprocessor collects directive and token errors",
-        preprocess_error_count("multi_mixed.cp", 2));
+    check("preprocessor collects directive and token errors", preprocess_error_count("multi_mixed.cp", 2));
 
     std::string sysroot;
 #ifdef _MSC_VER
@@ -213,7 +203,9 @@ int run_preprocessor_tests() {
         std::free(env_sysroot);
     }
 #else
-    if (const char* env_sysroot = std::getenv("OSCC_TEST_SYSROOT")) sysroot = env_sysroot;
+    if (const char* env_sysroot = std::getenv("OSCC_TEST_SYSROOT")) {
+        sysroot = env_sysroot;
+    }
 #endif
     if (!sysroot.empty()) {
         write_test_file("real_sysroot.cp", R"(
@@ -231,8 +223,12 @@ int run_preprocessor_tests() {
                        b[0] == 'a' && b[1] == 'a' && b[4] == 'd';
             }
         )");
-        check("actual sysroot typedefs and string functions execute", compile_file_and_run("real_sysroot.cp", sysroot) == 1);
-    } else {
+        check(
+            "actual sysroot typedefs and string functions execute",
+            compile_file_and_run("real_sysroot.cp", sysroot) == 1
+        );
+    }
+    else {
         std::cout << "  [SKIP] real sysroot execution (set OSCC_TEST_SYSROOT)\n";
     }
 

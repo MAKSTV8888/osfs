@@ -62,28 +62,38 @@ namespace oscc::codegen {
         using namespace oscc::frontend;
         emit(shared::vm::Opcode::LOAD_GLOBAL, index);
         if (type.pointer_depth || type.kind == TypeKind::FUNCTION_POINTER ||
-            type.kind == TypeKind::LONG_LONG || type.kind == TypeKind::DOUBLE || type.kind == TypeKind::FLOAT) return;
+            type.kind == TypeKind::LONG_LONG || type.kind == TypeKind::DOUBLE ||
+            type.kind == TypeKind::FLOAT) {
+            return;
+        }
         // A pointer may have written only the low bytes of a slot. Normalize
         // rather than trusting the remaining bytes left by an earlier store.
         emit(shared::vm::Opcode::I32_TO_I64);
-        if (type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT || type.kind == TypeKind::BOOL)
-            emit_implicit_conversion(Type{TypeKind::INT, 0}, type);
+        if (type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT || type.kind == TypeKind::BOOL) {
+            emit_implicit_conversion(Type{ TypeKind::INT, 0 }, type);
+        }
     }
 
     // Scalar float/int conversions are emitted explicitly so the VM can keep
     // using raw 32-bit stack slots for both integer values and float bit patterns.
     void BytecodeGenerator::emit_implicit_conversion(
-        oscc::frontend::Type source_type,
-        oscc::frontend::Type target_type
+        oscc::frontend::Type source_type, oscc::frontend::Type target_type
     ) {
-        const bool source_pointer = source_type.pointer_depth > 0 || source_type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
-        const bool target_pointer = target_type.pointer_depth > 0 || target_type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
+        const bool source_pointer =
+            source_type.pointer_depth > 0 || source_type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
+        const bool target_pointer =
+            target_type.pointer_depth > 0 || target_type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
         if (target_pointer) {
-            if (!source_pointer && source_type.kind != oscc::frontend::TypeKind::LONG_LONG)
-                emit(source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
+            if (!source_pointer && source_type.kind != oscc::frontend::TypeKind::LONG_LONG) {
+                emit(
+                    source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64
+                );
+            }
             return;
         }
-        if (source_pointer && target_type.kind == oscc::frontend::TypeKind::LONG_LONG) return;
+        if (source_pointer && target_type.kind == oscc::frontend::TypeKind::LONG_LONG) {
+            return;
+        }
         if (source_pointer) {
             if (target_type.kind == oscc::frontend::TypeKind::BOOL) {
                 emit(shared::vm::Opcode::PUSH_CONST, 0);
@@ -99,11 +109,19 @@ namespace oscc::codegen {
         }
 
         if (target_type.kind == oscc::frontend::TypeKind::DOUBLE) {
-            if (source_type.kind == oscc::frontend::TypeKind::FLOAT) emit(shared::vm::Opcode::F32_TO_F64);
+            if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
+                emit(shared::vm::Opcode::F32_TO_F64);
+            }
             else if (source_type.kind != oscc::frontend::TypeKind::DOUBLE) {
-                if (source_type.kind != oscc::frontend::TypeKind::LONG_LONG)
-                    emit(source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
-                emit(source_type.is_unsigned ? shared::vm::Opcode::U64_TO_F64 : shared::vm::Opcode::I64_TO_F64);
+                if (source_type.kind != oscc::frontend::TypeKind::LONG_LONG) {
+                    emit(
+                        source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64
+                                                : shared::vm::Opcode::I32_TO_I64
+                    );
+                }
+                emit(
+                    source_type.is_unsigned ? shared::vm::Opcode::U64_TO_F64 : shared::vm::Opcode::I64_TO_F64
+                );
             }
             return;
         }
@@ -141,7 +159,9 @@ namespace oscc::codegen {
             emit(source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
             return;
         }
-        if (source_wide && !target_wide) emit(shared::vm::Opcode::I32_TO_I64);
+        if (source_wide && !target_wide) {
+            emit(shared::vm::Opcode::I32_TO_I64);
+        }
 
         if (target_type.kind == oscc::frontend::TypeKind::BOOL) {
             if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
@@ -160,7 +180,10 @@ namespace oscc::codegen {
             if (source_type.is_unsigned) {
                 emit(shared::vm::Opcode::U32_TO_I64);
                 emit(shared::vm::Opcode::U64_TO_F32);
-            } else emit(shared::vm::Opcode::I2F);
+            }
+            else {
+                emit(shared::vm::Opcode::I2F);
+            }
             return;
         }
 
@@ -168,7 +191,10 @@ namespace oscc::codegen {
             if (target_type.is_unsigned) {
                 emit(shared::vm::Opcode::F32_TO_U64);
                 emit(shared::vm::Opcode::I32_TO_I64);
-            } else emit(shared::vm::Opcode::F2I);
+            }
+            else {
+                emit(shared::vm::Opcode::F2I);
+            }
         }
 
         // A narrow assignment expression has the converted value, not the
@@ -200,9 +226,9 @@ namespace oscc::codegen {
     }
 
     uint32_t BytecodeGenerator::reserve_frame(uint64_t bytes, uint32_t alignment) {
-        const uint64_t offset = (uint64_t{_local_memory_top} + alignment - 1) & ~uint64_t{alignment - 1};
+        const uint64_t offset = (uint64_t{ _local_memory_top } + alignment - 1) & ~uint64_t{ alignment - 1 };
         // Several local-address users still encode offsets in signed 32 bits.
-        if (offset > uint64_t{INT32_MAX} - 7 || bytes > uint64_t{INT32_MAX} - 7 - offset) {
+        if (offset > uint64_t{ INT32_MAX } - 7 || bytes > uint64_t{ INT32_MAX } - 7 - offset) {
             _module.valid = false;
             return 0;
         }
@@ -216,35 +242,61 @@ namespace oscc::codegen {
         const auto dst = reserve_frame(8, 8);
         const auto index = reserve_frame(8, 8);
         auto store = [&](uint32_t slot) {
-            emit(Opcode::LOAD_LOCAL_ADDR, slot); emit(Opcode::SWAP); emit(Opcode::STORE_64);
+            emit(Opcode::LOAD_LOCAL_ADDR, slot);
+            emit(Opcode::SWAP);
+            emit(Opcode::STORE_64);
         };
         auto load = [&](uint32_t slot) {
-            emit(Opcode::LOAD_LOCAL_ADDR, slot); emit(Opcode::LOAD_64);
+            emit(Opcode::LOAD_LOCAL_ADDR, slot);
+            emit(Opcode::LOAD_64);
         };
         auto copy_byte = [&]() {
-            load(src); load(index); emit(Opcode::ADD_I64); emit(Opcode::LOAD_U8);
-            load(dst); load(index); emit(Opcode::ADD_I64); emit(Opcode::SWAP); emit(Opcode::STORE_8);
+            load(src);
+            load(index);
+            emit(Opcode::ADD_I64);
+            emit(Opcode::LOAD_U8);
+            load(dst);
+            load(index);
+            emit(Opcode::ADD_I64);
+            emit(Opcode::SWAP);
+            emit(Opcode::STORE_8);
         };
-        store(dst); store(src);
+        store(dst);
+        store(src);
         // Copy backwards whenever destination is higher, which is safe for
         // overlap and non-overlap alike. Equal addresses use the forward path.
-        load(dst); load(src); emit(Opcode::UCMP_GT_I64);
+        load(dst);
+        load(src);
+        emit(Opcode::UCMP_GT_I64);
         const auto forward = emit_jump(Opcode::JMP_IF_FALSE);
-        emit(Opcode::PUSH_CONST, bytes); store(index);
+        emit(Opcode::PUSH_CONST, bytes);
+        store(index);
         const int32_t back_loop = current_offset();
-        load(index); emit(Opcode::PUSH_CONST, 0); emit(Opcode::CMP_NE_I64);
+        load(index);
+        emit(Opcode::PUSH_CONST, 0);
+        emit(Opcode::CMP_NE_I64);
         const auto back_done = emit_jump(Opcode::JMP_IF_FALSE);
-        load(index); emit(Opcode::PUSH_CONST, 1); emit(Opcode::SUB_I64); store(index);
-        copy_byte(); emit(Opcode::JMP, back_loop);
+        load(index);
+        emit(Opcode::PUSH_CONST, 1);
+        emit(Opcode::SUB_I64);
+        store(index);
+        copy_byte();
+        emit(Opcode::JMP, back_loop);
         patch_jump(back_done, current_offset());
         const auto done = emit_jump(Opcode::JMP);
         patch_jump(forward, current_offset());
-        emit(Opcode::PUSH_CONST, 0); store(index);
+        emit(Opcode::PUSH_CONST, 0);
+        store(index);
         const int32_t front_loop = current_offset();
-        load(index); emit(Opcode::PUSH_CONST, bytes); emit(Opcode::UCMP_LT_I64);
+        load(index);
+        emit(Opcode::PUSH_CONST, bytes);
+        emit(Opcode::UCMP_LT_I64);
         const auto front_done = emit_jump(Opcode::JMP_IF_FALSE);
         copy_byte();
-        load(index); emit(Opcode::PUSH_CONST, 1); emit(Opcode::ADD_I64); store(index);
+        load(index);
+        emit(Opcode::PUSH_CONST, 1);
+        emit(Opcode::ADD_I64);
+        store(index);
         emit(Opcode::JMP, front_loop);
         patch_jump(front_done, current_offset());
         patch_jump(done, current_offset());
@@ -252,9 +304,7 @@ namespace oscc::codegen {
     }
 
     void BytecodeGenerator::generate_initializer(
-        const oscc::frontend::Expression& initializer,
-        oscc::frontend::Type type,
-        uint32_t count
+        const oscc::frontend::Expression& initializer, oscc::frontend::Type type, uint32_t count
     ) {
         using namespace oscc::frontend;
         using shared::vm::Opcode;
@@ -265,7 +315,7 @@ namespace oscc::codegen {
         emit(Opcode::STORE_64);
 
         if (count || is_aggregate_type(type) || initializer.kind == ExprKind::INITIALIZER_LIST) {
-            const uint64_t bytes = uint64_t{get_type_size(type)} * (count ? count : 1);
+            const uint64_t bytes = uint64_t{ get_type_size(type) } * (count ? count : 1);
             if (bytes > UINT32_MAX) {
                 _module.valid = false;
                 return;
@@ -313,8 +363,9 @@ namespace oscc::codegen {
             const auto& list = static_cast<const InitializerListExpr&>(initializer);
             for (const auto& entry : list.entries) {
                 if (entry.value) {
-                    generate_initializer_entries(*entry.value, entry.target_type,
-                        entry.target_count, entry.offset, base_slot);
+                    generate_initializer_entries(
+                        *entry.value, entry.target_type, entry.target_count, entry.offset, base_slot
+                    );
                 }
             }
             return;
@@ -344,7 +395,8 @@ namespace oscc::codegen {
             emit_address(offset);
             emit_aggregate_copy(get_type_size(type));
             emit(Opcode::POP);
-        } else {
+        }
+        else {
             emit_address(offset);
             generate_expression_as(initializer, type);
             emit(get_store_opcode(type));
@@ -404,7 +456,7 @@ namespace oscc::codegen {
         if (!type.array_extents.empty() && type.array_pointer_depth == 0) {
             const uint32_t count = type.array_extents.front();
             type.array_extents.erase(type.array_extents.begin());
-            const uint64_t bytes = uint64_t{count} * get_type_size(type);
+            const uint64_t bytes = uint64_t{ count } * get_type_size(type);
             return bytes <= UINT32_MAX ? static_cast<uint32_t>(bytes) : 0;
         }
         uint32_t scalar_size = 0;
@@ -423,8 +475,7 @@ namespace oscc::codegen {
 
         case oscc::frontend::TypeKind::UNION: {
             StructLayout layout{};
-            if (lookup_struct(type.struct_name, layout) ||
-                _union_layouts.count(type.struct_name) > 0) {
+            if (lookup_struct(type.struct_name, layout) || _union_layouts.count(type.struct_name) > 0) {
                 if (_union_layouts.count(type.struct_name) > 0) {
                     return _union_layouts.at(type.struct_name).total_size;
                 }
@@ -442,7 +493,9 @@ namespace oscc::codegen {
             type.array_extents.clear();
         }
         target::ScalarKind kind{};
-        if (target::scalar_kind(type, kind)) return target::msvc_x64_scalar_layout(kind).alignment;
+        if (target::scalar_kind(type, kind)) {
+            return target::msvc_x64_scalar_layout(kind).alignment;
+        }
         const auto& layouts = type.kind == oscc::frontend::TypeKind::UNION ? _union_layouts : _struct_layouts;
         const auto found = layouts.find(type.struct_name);
         return found == layouts.end() ? 1u : found->second.alignment;
@@ -455,7 +508,8 @@ namespace oscc::codegen {
 
         switch (type.kind) {
         case oscc::frontend::TypeKind::LONG_LONG:
-        case oscc::frontend::TypeKind::DOUBLE: return shared::vm::Opcode::LOAD_64;
+        case oscc::frontend::TypeKind::DOUBLE:
+            return shared::vm::Opcode::LOAD_64;
         case oscc::frontend::TypeKind::CHAR:
             return type.is_unsigned ? shared::vm::Opcode::LOAD_U8 : shared::vm::Opcode::LOAD_I8;
 
@@ -477,7 +531,8 @@ namespace oscc::codegen {
 
         switch (type.kind) {
         case oscc::frontend::TypeKind::LONG_LONG:
-        case oscc::frontend::TypeKind::DOUBLE: return shared::vm::Opcode::STORE_64;
+        case oscc::frontend::TypeKind::DOUBLE:
+            return shared::vm::Opcode::STORE_64;
         case oscc::frontend::TypeKind::CHAR:
         case oscc::frontend::TypeKind::BOOL:
             return shared::vm::Opcode::STORE_8;
@@ -491,14 +546,15 @@ namespace oscc::codegen {
     }
 
     bool BytecodeGenerator::is_aggregate_type(oscc::frontend::Type type) const {
-        return type.pointer_depth == 0 &&
-            (type.kind == oscc::frontend::TypeKind::STRUCT ||
-                type.kind == oscc::frontend::TypeKind::UNION);
+        return type.pointer_depth == 0 && (type.kind == oscc::frontend::TypeKind::STRUCT ||
+                                           type.kind == oscc::frontend::TypeKind::UNION);
     }
 
     uint32_t BytecodeGenerator::get_index_element_size(const oscc::frontend::Expression& expression) const {
         auto element = expression.resolved_type;
-        if (element.pointer_depth == 0) return 0;
+        if (element.pointer_depth == 0) {
+            return 0;
+        }
         oscc::frontend::remove_pointer(element);
         return get_type_size(element);
     }

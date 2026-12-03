@@ -26,13 +26,18 @@ namespace oscc::codegen {
 
         _module.function_indices.resize(program.functions.size());
         uint32_t defined_count = 0;
-        for (const auto& function : program.functions)
-            if (function && !function->is_extern) ++defined_count;
+        for (const auto& function : program.functions) {
+            if (function && !function->is_extern) {
+                ++defined_count;
+            }
+        }
         _module.defined_function_count = defined_count;
         uint32_t next_defined = 0, next_import = defined_count;
         for (size_t i = 0; i < program.functions.size(); ++i) {
             const auto& function = program.functions[i];
-            if (!function) continue;
+            if (!function) {
+                continue;
+            }
             const uint32_t index = function->is_extern ? next_import++ : next_defined++;
             _module.function_indices[i] = index;
             _function_indices.emplace(function->name, static_cast<int32_t>(index));
@@ -48,8 +53,9 @@ namespace oscc::codegen {
 
             GlobalVarInfo global_var{};
             const auto& g = *program.globals[i];
-            const uint64_t bytes = uint64_t{get_type_size(g.type)} * (g.array_size ? g.array_size : 1);
-            const uint32_t slots = (g.array_size || is_aggregate_type(g.type)) ? static_cast<uint32_t>((bytes + 7) / 8) : 1;
+            const uint64_t bytes = uint64_t{ get_type_size(g.type) } * (g.array_size ? g.array_size : 1);
+            const uint32_t slots =
+                (g.array_size || is_aggregate_type(g.type)) ? static_cast<uint32_t>((bytes + 7) / 8) : 1;
             global_var.index = _next_global_index;
             global_var.type = g.type;
             global_var.is_array = g.array_size != 0;
@@ -93,7 +99,9 @@ namespace oscc::codegen {
 
             for (size_t i = 0; i < program.globals.size(); ++i) {
                 const auto& global = program.globals[i];
-                if (!global || global->is_extern) continue;
+                if (!global || global->is_extern) {
+                    continue;
+                }
                 if (global->initializer) {
                     emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, _module.global_indices[i]);
                     generate_initializer(*global->initializer, global->type, global->array_size);
@@ -124,7 +132,8 @@ namespace oscc::codegen {
         oscc::vm::BytecodeFunction bytecode_function;
         bytecode_function.name = function.name;
         const bool returns_aggregate = is_aggregate_type(function.return_type);
-        bytecode_function.parameter_count = static_cast<uint32_t>(function.parameters.size()) + (returns_aggregate ? 1u : 0u);
+        bytecode_function.parameter_count =
+            static_cast<uint32_t>(function.parameters.size()) + (returns_aggregate ? 1u : 0u);
 
         _module.functions.push_back(std::move(bytecode_function));
         _current_function = &_module.functions.back();
@@ -139,7 +148,7 @@ namespace oscc::codegen {
         // All physical arguments occupy eight-byte slots first. Aggregate
         // arguments arrive as addresses to caller-owned snapshots and are
         // copied to distinct callee storage before the function body runs.
-        reserve_frame(uint64_t{_current_function->parameter_count} * 8, 8);
+        reserve_frame(uint64_t{ _current_function->parameter_count } * 8, 8);
         for (size_t i = 0; i < function.parameters.size(); ++i) {
             const auto& parameter = function.parameters[i];
             const uint32_t slot = static_cast<uint32_t>((i + (returns_aggregate ? 1 : 0)) * 8);
@@ -150,7 +159,8 @@ namespace oscc::codegen {
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, destination);
                 emit_aggregate_copy(get_type_size(parameter.type));
                 emit(shared::vm::Opcode::POP);
-            } else {
+            }
+            else {
                 LocalVar local{};
                 local.bp_offset = slot;
                 local.type = parameter.type;
@@ -167,7 +177,10 @@ namespace oscc::codegen {
             if (returns_aggregate) {
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, 0);
                 emit(shared::vm::Opcode::LOAD_64);
-            } else emit(shared::vm::Opcode::PUSH_CONST, 0);
+            }
+            else {
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+            }
             emit(shared::vm::Opcode::RET);
         }
 

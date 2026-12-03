@@ -53,110 +53,208 @@ namespace oscc::linker {
             );
         }
 
-
-        std::string read_symbol_signature(const ObjectFile& object, const oscc::codegen::SymbolEntry& symbol) {
+        std::string read_symbol_signature(
+            const ObjectFile& object,
+            const oscc::codegen::SymbolEntry& symbol
+        ) {
             const uint8_t* names_base = object.data.data() + object.header->names_offset;
-            return std::string(reinterpret_cast<const char*>(names_base + symbol.signature_offset), symbol.signature_length);
+            return std::string(
+                reinterpret_cast<const char*>(names_base + symbol.signature_offset),
+                symbol.signature_length
+            );
         }
 
         const oscc::codegen::SymbolEntry* get_symbols(const ObjectFile& object) {
             return reinterpret_cast<const oscc::codegen::SymbolEntry*>(
                 object.data.data() + object.header->symbols_offset
-                );
+            );
         }
 
         const oscc::codegen::ObjectFunctionEntry* get_functions(const ObjectFile& object) {
             return reinterpret_cast<const oscc::codegen::ObjectFunctionEntry*>(
                 object.data.data() + object.header->functions_offset
-                );
+            );
         }
 
         const runtime::Instruction* get_instructions(const ObjectFile& object) {
             return reinterpret_cast<const runtime::Instruction*>(
                 object.data.data() + object.header->instructions_offset
-                );
+            );
         }
 
-        // Validate CPOB before interpreting any table entry. This is structural
-        // validation, not a bytecode verifier or a guarantee of safe execution.
+        // Validate CPOB before interpreting any table entry. This checks the
+        // serialized structure, not the safety of the bytecode it contains.
         bool validate_object(const ObjectFile& object) {
             using namespace oscc::codegen;
-            const ObjectHeader& h = *object.header;
-            const uint64_t size = object.data.size();
-            if (h.reserved || h.string_count > INT32_MAX) return false;
-            const auto fits = [size](uint64_t offset, uint64_t length) {
-                return offset <= size && length <= size - offset;
-            };
-            const uint64_t symbol_bytes = uint64_t{h.symbol_count} * sizeof(SymbolEntry);
-            const uint64_t function_bytes = uint64_t{h.function_count} * sizeof(ObjectFunctionEntry);
-            if (h.symbols_offset < sizeof(ObjectHeader) || !fits(h.symbols_offset, symbol_bytes) ||
-                !fits(h.functions_offset, function_bytes) || !fits(h.strings_offset, h.strings_size) ||
-                !fits(h.names_offset, h.names_size) || h.symbols_offset + symbol_bytes > h.functions_offset ||
-                h.functions_offset + function_bytes > h.instructions_offset || h.instructions_offset > h.strings_offset ||
-                h.strings_offset + h.strings_size > h.names_offset) return false;
-            const uint64_t strings_end = h.strings_offset + h.strings_size;
-            const uint64_t instruction_bytes = uint64_t{h.strings_offset} - h.instructions_offset;
-            if (instruction_bytes % sizeof(runtime::Instruction) != 0) return false;
 
-            uint64_t cursor = h.strings_offset;
-            for (uint32_t i = 0; i < h.string_count; ++i) {
-                if (strings_end - cursor < sizeof(uint32_t)) return false;
+            const ObjectHeader& header = *object.header;
+            const uint64_t file_size = object.data.size();
+
+            if (header.reserved != 0 || header.string_count > INT32_MAX) {
+                return false;
+            }
+
+            const auto fits_in_file = [file_size](uint64_t offset, uint64_t length) {
+                return offset <= file_size && length <= file_size - offset;
+            };
+
+            const uint64_t symbol_bytes = uint64_t{ header.symbol_count } * sizeof(SymbolEntry);
+            const uint64_t function_bytes = uint64_t{ header.function_count } * sizeof(ObjectFunctionEntry);
+
+            // Validate the individual ranges before adding offsets and sizes.
+            if (header.symbols_offset < sizeof(ObjectHeader) ||
+                !fits_in_file(header.symbols_offset, symbol_bytes) ||
+                !fits_in_file(header.functions_offset, function_bytes) ||
+                !fits_in_file(header.strings_offset, header.strings_size) ||
+                !fits_in_file(header.names_offset, header.names_size)) {
+                return false;
+            }
+
+            // Sections must be ordered and cannot overlap.
+            if (header.symbols_offset + symbol_bytes > header.functions_offset ||
+                header.functions_offset + function_bytes > header.instructions_offset ||
+                header.instructions_offset > header.strings_offset ||
+                header.strings_offset + header.strings_size > header.names_offset) {
+                return false;
+            }
+
+            const uint64_t strings_end = header.strings_offset + header.strings_size;
+            const uint64_t instruction_bytes = header.strings_offset - header.instructions_offset;
+
+            if (instruction_bytes % sizeof(runtime::Instruction) != 0) {
+                return false;
+            }
+
+            // Strings are stored consecutively as a length followed by bytes.
+            uint64_t cursor = header.strings_offset;
+
+            for (uint32_t i = 0; i < header.string_count; ++i) {
+                if (strings_end - cursor < sizeof(uint32_t)) {
+                    return false;
+                }
+
                 uint32_t length = 0;
                 std::memcpy(&length, object.data.data() + cursor, sizeof(length));
                 cursor += sizeof(length);
-                if (length > strings_end - cursor) return false;
+
+                if (length > strings_end - cursor) {
+                    return false;
+                }
+
                 cursor += length;
             }
-            if (cursor != strings_end) return false;
 
-            const auto* functions = get_functions(object);
-            for (uint32_t i = 0; i < h.function_count; ++i) {
-                const auto& f = functions[i];
-                const uint64_t count_bytes = uint64_t{f.instruction_count} * sizeof(runtime::Instruction);
-                if (f.instruction_offset % sizeof(runtime::Instruction) != 0 || f.instruction_offset > instruction_bytes ||
-                    count_bytes > instruction_bytes - f.instruction_offset ||
-                    uint64_t{f.parameter_count} * 8 > f.frame_size) return false;
+            if (cursor != strings_end) {
+                return false;
             }
 
-            std::vector<bool> payloads(h.function_count, false);
+            // Every function payload must fit in the instruction section and
+            // leave sufficient frame space for its parameters.
+            const ObjectFunctionEntry* functions = get_functions(object);
+
+            for (uint32_t i = 0; i < header.function_count; ++i) {
+                const ObjectFunctionEntry& function = functions[i];
+                const uint64_t count_bytes =
+                    uint64_t{ function.instruction_count } * sizeof(runtime::Instruction);
+
+                if (function.instruction_offset % sizeof(runtime::Instruction) != 0 ||
+                    function.instruction_offset > instruction_bytes ||
+                    count_bytes > instruction_bytes - function.instruction_offset ||
+                    uint64_t{ function.parameter_count } * 8 > function.frame_size) {
+                    return false;
+                }
+            }
+
+            std::vector<bool> payloads(header.function_count, false);
             std::unordered_set<uint32_t> function_indices;
             std::unordered_set<uint32_t> global_indices;
-            if (h.init_function_payload_index != INVALID_SYMBOL_INDEX) {
-                if (h.init_function_payload_index >= h.function_count ||
-                    functions[h.init_function_payload_index].parameter_count != 0) return false;
-                payloads[h.init_function_payload_index] = true;
-            }
-            const auto* symbols = get_symbols(object);
-            for (uint32_t i = 0; i < h.symbol_count; ++i) {
-                const auto& s = symbols[i];
-                if (!s.name_length || (s.name_offset > h.names_size || s.name_length > h.names_size - s.name_offset) ||
-                    s.object_index == INVALID_SYMBOL_INDEX ||
-                    (s.kind != static_cast<uint8_t>(SymbolKind::FUNCTION) && s.kind != static_cast<uint8_t>(SymbolKind::GLOBAL)) ||
-                    (s.binding != static_cast<uint8_t>(SymbolBinding::EXPORT) && s.binding != static_cast<uint8_t>(SymbolBinding::IMPORT) &&
-                        s.binding != static_cast<uint8_t>(SymbolBinding::LOCAL))) return false;
-                const bool local = s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL);
-                if ((local && (s.signature_offset || s.signature_length)) ||
-                    (!local && (!s.signature_length || s.signature_offset > h.names_size ||
-                                s.signature_length > h.names_size - s.signature_offset))) return false;
-                if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION)) {
-                    if (s.reserved || !function_indices.insert(static_cast<uint32_t>(s.object_index)).second) return false;
-                } else {
-                    const uint32_t start = s.object_index;
-                    const uint32_t count = s.parameter_count;
-                    if (!s.reserved || count != (uint64_t{s.reserved} + 7) / 8 || !count ||
-                        start >= runtime::MAX_GLOBALS || count > runtime::MAX_GLOBALS - start) return false;
-                    for (uint32_t n = 0; n < count; ++n)
-                        if (!global_indices.insert(start + n).second) return false;
+
+            if (header.init_function_payload_index != INVALID_SYMBOL_INDEX) {
+                const uint32_t init_index = header.init_function_payload_index;
+
+                if (init_index >= header.function_count ||
+                    functions[init_index].parameter_count != 0) {
+                    return false;
                 }
-                if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) &&
-                    (s.binding == static_cast<uint8_t>(SymbolBinding::EXPORT) || s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL))) {
-                    if (s.payload_index >= h.function_count || payloads[s.payload_index] ||
-                        functions[s.payload_index].parameter_count != s.parameter_count) return false;
-                    payloads[s.payload_index] = true;
-                }
-                else if (s.payload_index != INVALID_SYMBOL_INDEX) return false;
+
+                payloads[init_index] = true;
             }
-            for (bool mapped : payloads) if (!mapped) return false;
+
+            const SymbolEntry* symbols = get_symbols(object);
+
+            for (uint32_t i = 0; i < header.symbol_count; ++i) {
+                const SymbolEntry& symbol = symbols[i];
+                const bool is_function = symbol.kind == static_cast<uint8_t>(SymbolKind::FUNCTION);
+                const bool is_global = symbol.kind == static_cast<uint8_t>(SymbolKind::GLOBAL);
+                const bool is_local = symbol.binding == static_cast<uint8_t>(SymbolBinding::LOCAL);
+                const bool is_export = symbol.binding == static_cast<uint8_t>(SymbolBinding::EXPORT);
+                const bool is_import = symbol.binding == static_cast<uint8_t>(SymbolBinding::IMPORT);
+
+                if (symbol.name_length == 0 ||
+                    symbol.name_offset > header.names_size ||
+                    symbol.name_length > header.names_size - symbol.name_offset ||
+                    symbol.object_index == INVALID_SYMBOL_INDEX ||
+                    (!is_function && !is_global) ||
+                    (!is_local && !is_export && !is_import)) {
+                    return false;
+                }
+
+                if (is_local) {
+                    if (symbol.signature_offset != 0 || symbol.signature_length != 0) {
+                        return false;
+                    }
+                }
+                else if (symbol.signature_length == 0 ||
+                    symbol.signature_offset > header.names_size ||
+                    symbol.signature_length > header.names_size - symbol.signature_offset) {
+                    return false;
+                }
+
+                if (is_function) {
+                    const uint32_t index = symbol.object_index;
+
+                    if (symbol.reserved != 0 || !function_indices.insert(index).second) {
+                        return false;
+                    }
+                }
+                else {
+                    const uint32_t start = symbol.object_index;
+                    const uint32_t count = symbol.parameter_count;
+                    const uint64_t expected_slots = (uint64_t{ symbol.reserved } + 7) / 8;
+
+                    if (symbol.reserved == 0 || count == 0 || count != expected_slots ||
+                        start >= runtime::MAX_GLOBALS || count > runtime::MAX_GLOBALS - start) {
+                        return false;
+                    }
+
+                    for (uint32_t slot = 0; slot < count; ++slot) {
+                        if (!global_indices.insert(start + slot).second) {
+                            return false;
+                        }
+                    }
+                }
+
+                if (is_function && (is_export || is_local)) {
+                    const uint32_t payload_index = symbol.payload_index;
+
+                    if (payload_index >= header.function_count || payloads[payload_index] ||
+                        functions[payload_index].parameter_count != symbol.parameter_count) {
+                        return false;
+                    }
+
+                    payloads[payload_index] = true;
+                }
+                else if (symbol.payload_index != INVALID_SYMBOL_INDEX) {
+                    return false;
+                }
+            }
+
+            for (bool mapped : payloads) {
+                if (!mapped) {
+                    return false;
+                }
+            }
+
             return true;
         }
 
@@ -242,19 +340,29 @@ namespace oscc::linker {
             const auto* functions = get_functions(object);
             for (uint32_t i = 0; i < h.symbol_count; ++i) {
                 if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) {
-                    if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) ++function_count;
-                    else global_count += symbols[i].parameter_count;
+                    if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) {
+                        ++function_count;
+                    }
+                    else {
+                        global_count += symbols[i].parameter_count;
+                    }
                 }
                 else if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::EXPORT)) {
-                    if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) ++function_count;
-                    else global_count += symbols[i].parameter_count;
+                    if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) {
+                        ++function_count;
+                    }
+                    else {
+                        global_count += symbols[i].parameter_count;
+                    }
                 }
             }
             if (h.init_function_payload_index != oscc::codegen::INVALID_SYMBOL_INDEX) {
                 ++function_count;
                 instruction_count += 2;
             }
-            for (uint32_t i = 0; i < h.function_count; ++i) instruction_count += functions[i].instruction_count;
+            for (uint32_t i = 0; i < h.function_count; ++i) {
+                instruction_count += functions[i].instruction_count;
+            }
             string_bytes += h.strings_size;
             if (function_count > INT32_MAX || global_count > runtime::MAX_GLOBALS ||
                 instruction_count > UINT32_MAX || string_bytes > UINT32_MAX ||
@@ -328,10 +436,13 @@ namespace oscc::linker {
         std::vector<std::unordered_map<uint32_t, int32_t>> private_functions(objects.size());
         for (uint32_t obj_idx = 0; obj_idx < objects.size(); ++obj_idx) {
             const auto* symbols = get_symbols(objects[obj_idx]);
-            for (uint32_t i = 0; i < objects[obj_idx].header->symbol_count; ++i)
+            for (uint32_t i = 0; i < objects[obj_idx].header->symbol_count; ++i) {
                 if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION) &&
-                    symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL))
-                    private_functions[obj_idx][static_cast<uint32_t>(symbols[i].object_index)] = next_function_index++;
+                    symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) {
+                    const uint32_t index = symbols[i].object_index;
+                    private_functions[obj_idx][index] = next_function_index++;
+                }
+            }
         }
 
         // Assign private slots in object-index order, independent of symbol-table
@@ -343,8 +454,10 @@ namespace oscc::linker {
             for (uint32_t i = 0; i < objects[obj_idx].header->symbol_count; ++i) {
                 if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::GLOBAL) &&
                     symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) {
-                    ranges.emplace_back(static_cast<uint32_t>(symbols[i].object_index),
-                        static_cast<uint32_t>(symbols[i].parameter_count));
+                    ranges.emplace_back(
+                        static_cast<uint32_t>(symbols[i].object_index),
+                        static_cast<uint32_t>(symbols[i].parameter_count)
+                    );
                 }
             }
             std::sort(ranges.begin(), ranges.end());
@@ -386,12 +499,15 @@ namespace oscc::linker {
                 const auto binding = static_cast<oscc::codegen::SymbolBinding>(symbol.binding);
                 const auto kind = static_cast<oscc::codegen::SymbolKind>(symbol.kind);
                 if (binding == oscc::codegen::SymbolBinding::LOCAL) {
-                    if (kind == oscc::codegen::SymbolKind::FUNCTION)
-                        remap.function_remap[static_cast<uint32_t>(symbol.object_index)] = private_functions[obj_idx].at(static_cast<uint32_t>(symbol.object_index));
+                    if (kind == oscc::codegen::SymbolKind::FUNCTION) {
+                        const uint32_t index = symbol.object_index;
+                        remap.function_remap[index] = private_functions[obj_idx].at(index);
+                    }
                     else {
                         const uint32_t first = symbol.object_index;
-                        for (uint32_t n = 0; n < symbol.parameter_count; ++n)
+                        for (uint32_t n = 0; n < symbol.parameter_count; ++n) {
                             remap.global_remap[first + n] = private_globals[obj_idx].at(first + n);
+                        }
                     }
                     continue;
                 }
@@ -430,8 +546,9 @@ namespace oscc::linker {
                 }
                 else {
                     const uint32_t first = symbol.object_index;
-                    for (uint32_t n = 0; n < symbol.parameter_count; ++n)
+                    for (uint32_t n = 0; n < symbol.parameter_count; ++n) {
                         remap.global_remap[first + n] = resolved.final_index + n;
+                    }
                 }
             }
         }

@@ -2,10 +2,25 @@
 
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <cstddef>
-struct NativeProductionLayout { char a; long long b; char c; };
-struct NativeArrayInner { char c; int x; };
-struct NativeArrayFields { char head; NativeArrayInner items[3]; int* ptrs[2]; long long tail; };
-union NativeArrayUnion { char bytes[5]; long long values[2]; };
+struct NativeProductionLayout {
+    char a;
+    long long b;
+    char c;
+};
+struct NativeArrayInner {
+    char c;
+    int x;
+};
+struct NativeArrayFields {
+    char head;
+    NativeArrayInner items[3];
+    int* ptrs[2];
+    long long tail;
+};
+union NativeArrayUnion {
+    char bytes[5];
+    long long values[2];
+};
 static_assert(sizeof(NativeProductionLayout) == 24);
 static_assert(offsetof(NativeProductionLayout, b) == 8);
 static_assert(offsetof(NativeProductionLayout, c) == 16);
@@ -30,7 +45,8 @@ int run_struct_tests() {
 #if defined(_MSC_VER) && defined(_M_X64)
     NativeProductionLayout native_input{ 1, 38, 1 };
     const auto native_result = native_aggregate_transform(native_input, 2);
-    const int native_value = native_result.a + static_cast<int>(native_result.b) + native_result.c - native_input.c;
+    const int native_value =
+        native_result.a + static_cast<int>(native_result.b) + native_result.c - native_input.c;
     check("multidimensional member layout and independent fields", compile_and_run(R"(
         struct Values { int a[2][3], *p, last; };
         int main(void) {
@@ -50,134 +66,366 @@ int run_struct_tests() {
         }
     )") == 42);
 
-    check("unknown designated field rejected", compile_and_run(R"(
+    check(
+        "unknown designated field rejected",
+        compile_and_run(R"(
         struct Point { int x; int y; };
         int main(void) { Point p = {.z = 1}; return p.x; }
-    )").status == RunStatus::SemanticError);
+    )")
+                .status == RunStatus::SemanticError
+    );
 
-    check("MSVC native by-value result matches compiled aggregate semantics",
-        compile_and_run("struct P { char a; long long b; char c; }; P f(P p, int n) { p.b=p.b+n; p.c=p.c+1; return p; } int main() { P a; a.a=1; a.b=38; a.c=1; P b=f(a,2); return b.a+(int)b.b+b.c-a.c; }") == native_value);
+    check(
+        "MSVC native by-value result matches compiled aggregate semantics",
+        compile_and_run(
+            "struct P { char a; long long b; char c; }; P f(P p, int n) { p.b=p.b+n; p.c=p.c+1; return p; } "
+            "int main() { P a; a.a=1; a.b=38; a.c=1; P b=f(a,2); return b.a+(int)b.b+b.c-a.c; }"
+        ) == native_value
+    );
 #endif
 
 #if defined(_MSC_VER) && defined(_M_X64)
-    check("MSVC array field size and offsets", compile_and_run(
-        "struct I { char c; int x; }; struct S { char head; I items[3]; int* ptrs[2]; long long tail; }; "
-        "int main() { S s; return sizeof(s)==56 && sizeof(s.items)==24 && sizeof(s.ptrs)==16 && "
-        "(char*)&s.items[0]-(char*)&s==4 && (char*)&s.ptrs[0]-(char*)&s==32 && (char*)&s.tail-(char*)&s==48; }") ==
-        (sizeof(NativeArrayFields) == 56 && offsetof(NativeArrayFields, items) == 4 &&
-         offsetof(NativeArrayFields, ptrs) == 32 && offsetof(NativeArrayFields, tail) == 48));
-    check("MSVC union array field size", compile_and_run(
-        "union U { char bytes[5]; long long values[2]; }; int main() { union U u; return sizeof(u)==16 && sizeof(u.values)==16; }") ==
-        (sizeof(NativeArrayUnion) == 16));
+    check(
+        "MSVC array field size and offsets",
+        compile_and_run(
+            "struct I { char c; int x; }; struct S { char head; I items[3]; int* ptrs[2]; long long tail; }; "
+            "int main() { S s; return sizeof(s)==56 && sizeof(s.items)==24 && sizeof(s.ptrs)==16 && "
+            "(char*)&s.items[0]-(char*)&s==4 && (char*)&s.ptrs[0]-(char*)&s==32 && "
+            "(char*)&s.tail-(char*)&s==48; }"
+        ) == (sizeof(NativeArrayFields) == 56 && offsetof(NativeArrayFields, items) == 4 &&
+              offsetof(NativeArrayFields, ptrs) == 32 && offsetof(NativeArrayFields, tail) == 48)
+    );
+    check(
+        "MSVC union array field size",
+        compile_and_run(
+            "union U { char bytes[5]; long long values[2]; }; int main() { union U u; return sizeof(u)==16 "
+            "&& sizeof(u.values)==16; }"
+        ) == (sizeof(NativeArrayUnion) == 16)
+    );
 #endif
-    check("array fields layout, sizeof, and nested member addresses", compile_and_run(
-        "struct I { char c; int x; }; struct S { char head; I items[3]; int* ptrs[2]; long long tail; }; "
-        "int main() { S s; s.items[2].x=40; s.tail=2; return sizeof(s)==56 && sizeof(s.items)==24 && sizeof(s.ptrs)==16 && "
-        "(char*)&s.items[0]-(char*)&s==4 && (char*)&s.ptrs[0]-(char*)&s==32 && s.items[2].x+(int)s.tail==42; }") == 1);
-    check("array field decays to element pointer", compile_and_run(
-        "struct S { int values[3]; }; int read(int* p) { return p[2]; } int main() { S s; s.values[2]=42; return read(s.values); }") == 42);
-    check("array field of pointers uses 64-bit elements", compile_and_run(
-        "struct S { int* p[2]; }; int main() { int x=42; S s; s.p[1]=&x; return *s.p[1]; }") == 42);
-    check("union arrays alias same storage", compile_and_run(
-        "union U { char bytes[16]; long long values[2]; }; int main() { union U u; u.values[1]=42; return (int)u.values[1] + u.bytes[0]; }") == 42);
-    check("aggregate copy and calls preserve array fields", compile_and_run(
-        "struct S { int a[3]; long long x; }; S f(S s) { s.a[2]=s.a[2]+2; return s; } "
-        "int main() { S a; a.a[2]=40; a.x=7; S b=f(a); return b.a[2] + a.a[2] - 40; }") == 42);
-    check("global and static array fields", compile_and_run(
-        "struct S { char pad; int a[4]; }; S g; int f() { static S s; s.a[3]=s.a[3]+20; return s.a[3]; } "
-        "int main() { g.a[3]=2; f(); return f()+g.a[3]; }") == 42);
-    check("sizeof array field does not evaluate its object", compile_and_run(
-        "struct S { int a[5]; }; S g; int calls; S* get() { calls=calls+1; return &g; } "
-        "int main() { int n=sizeof(get()->a); return n==20 && calls==0; }") == 1);
-    check("const aggregate pointer cannot modify array field", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; const S* p=&s; p->a[0]=1; return 0; }").status == RunStatus::SemanticError);
-    check("const pointer to mutable aggregate can modify array field", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; S* const p=&s; p->a[1]=42; return s.a[1]; }") == 42);
-    check("const aggregate array element member cannot be modified", compile_and_run(
-        "struct I { int x; }; struct S { I a[2]; }; int main() { S s; const S* p=&s; p->a[0].x=1; return 0; }").status == RunStatus::SemanticError);
-    check("const array element address cannot drop const", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; const S* p=&s; int* q=&p->a[0]; return 0; }").status == RunStatus::SemanticError);
-    check("const element array cannot be modified", compile_and_run(
-        "struct S { const int a[2]; }; int main() { S s; s.a[0]=1; return 0; }").status == RunStatus::SemanticError);
-    check("mutable nested array element member", compile_and_run(
-        "struct I { int x; }; struct S { I a[2]; }; int main() { S s; s.a[0].x=42; return s.a[0].x; }") == 42);
-    check("const aggregate array element read", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; s.a[1]=42; const S* p=&s; return p->a[1]; }") == 42);
-    check("array element address retains const for const pointer", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; s.a[1]=42; const S* p=&s; const int* q=&p->a[1]; return *q; }") == 42);
-    check("array field itself is not assignable", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; int a[2]; s.a=a; return 0; }").status == RunStatus::SemanticError);
-    check("address of whole array field is diagnosed", compile_and_run(
-        "struct S { int a[2]; }; int main() { S s; int** p=&s.a; return 0; }").status == RunStatus::SemanticError);
-    check("zero array field bound rejected", compile_and_run(
-        "struct S { int a[0]; }; int main() { return 0; }").status == RunStatus::ParseError);
-    check("flexible array field rejected", compile_and_run(
-        "struct S { int a[]; }; int main() { return 0; }").status == RunStatus::ParseError);
-    check("multidimensional array fields supported", compile_and_run(
-        "struct S { int a[2][3]; }; int main() { S s; s.a[1][2] = 42; return s.a[1][2]; }") == 42);
-    check("expression bound array fields rejected", compile_and_run(
-        "struct S { int a[1+2]; }; int main() { return 0; }").status == RunStatus::ParseError);
-    check("oversized array field layout rejected", compile_and_run(
-        "struct S { long long a[4294967295]; }; int main() { return 0; }").status == RunStatus::SemanticError);
-    check("qualified pointer array field explicitly rejected", compile_and_run(
-        "struct S { const int* a[2]; }; int main() { return 0; }").status == RunStatus::SemanticError);
+    check(
+        "array fields layout, sizeof, and nested member addresses",
+        compile_and_run(
+            "struct I { char c; int x; }; struct S { char head; I items[3]; int* ptrs[2]; long long tail; }; "
+            "int main() { S s; s.items[2].x=40; s.tail=2; return sizeof(s)==56 && sizeof(s.items)==24 && "
+            "sizeof(s.ptrs)==16 && "
+            "(char*)&s.items[0]-(char*)&s==4 && (char*)&s.ptrs[0]-(char*)&s==32 && "
+            "s.items[2].x+(int)s.tail==42; }"
+        ) == 1
+    );
+    check(
+        "array field decays to element pointer",
+        compile_and_run(
+            "struct S { int values[3]; }; int read(int* p) { return p[2]; } int main() { S s; "
+            "s.values[2]=42; return read(s.values); }"
+        ) == 42
+    );
+    check(
+        "array field of pointers uses 64-bit elements",
+        compile_and_run(
+            "struct S { int* p[2]; }; int main() { int x=42; S s; s.p[1]=&x; return *s.p[1]; }"
+        ) == 42
+    );
+    check(
+        "union arrays alias same storage",
+        compile_and_run(
+            "union U { char bytes[16]; long long values[2]; }; int main() { union U u; u.values[1]=42; "
+            "return (int)u.values[1] + u.bytes[0]; }"
+        ) == 42
+    );
+    check(
+        "aggregate copy and calls preserve array fields",
+        compile_and_run(
+            "struct S { int a[3]; long long x; }; S f(S s) { s.a[2]=s.a[2]+2; return s; } "
+            "int main() { S a; a.a[2]=40; a.x=7; S b=f(a); return b.a[2] + a.a[2] - 40; }"
+        ) == 42
+    );
+    check(
+        "global and static array fields",
+        compile_and_run(
+            "struct S { char pad; int a[4]; }; S g; int f() { static S s; s.a[3]=s.a[3]+20; return s.a[3]; } "
+            "int main() { g.a[3]=2; f(); return f()+g.a[3]; }"
+        ) == 42
+    );
+    check(
+        "sizeof array field does not evaluate its object",
+        compile_and_run(
+            "struct S { int a[5]; }; S g; int calls; S* get() { calls=calls+1; return &g; } "
+            "int main() { int n=sizeof(get()->a); return n==20 && calls==0; }"
+        ) == 1
+    );
+    check(
+        "const aggregate pointer cannot modify array field",
+        compile_and_run("struct S { int a[2]; }; int main() { S s; const S* p=&s; p->a[0]=1; return 0; }")
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "const pointer to mutable aggregate can modify array field",
+        compile_and_run(
+            "struct S { int a[2]; }; int main() { S s; S* const p=&s; p->a[1]=42; return s.a[1]; }"
+        ) == 42
+    );
+    check(
+        "const aggregate array element member cannot be modified",
+        compile_and_run(
+            "struct I { int x; }; struct S { I a[2]; }; int main() { S s; const S* p=&s; p->a[0].x=1; return "
+            "0; }"
+        )
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "const array element address cannot drop const",
+        compile_and_run(
+            "struct S { int a[2]; }; int main() { S s; const S* p=&s; int* q=&p->a[0]; return 0; }"
+        )
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "const element array cannot be modified",
+        compile_and_run("struct S { const int a[2]; }; int main() { S s; s.a[0]=1; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "mutable nested array element member",
+        compile_and_run(
+            "struct I { int x; }; struct S { I a[2]; }; int main() { S s; s.a[0].x=42; return s.a[0].x; }"
+        ) == 42
+    );
+    check(
+        "const aggregate array element read",
+        compile_and_run(
+            "struct S { int a[2]; }; int main() { S s; s.a[1]=42; const S* p=&s; return p->a[1]; }"
+        ) == 42
+    );
+    check(
+        "array element address retains const for const pointer",
+        compile_and_run(
+            "struct S { int a[2]; }; int main() { S s; s.a[1]=42; const S* p=&s; const int* q=&p->a[1]; "
+            "return *q; }"
+        ) == 42
+    );
+    check(
+        "array field itself is not assignable",
+        compile_and_run("struct S { int a[2]; }; int main() { S s; int a[2]; s.a=a; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "address of whole array field is diagnosed",
+        compile_and_run("struct S { int a[2]; }; int main() { S s; int** p=&s.a; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "zero array field bound rejected",
+        compile_and_run("struct S { int a[0]; }; int main() { return 0; }").status == RunStatus::ParseError
+    );
+    check(
+        "flexible array field rejected",
+        compile_and_run("struct S { int a[]; }; int main() { return 0; }").status == RunStatus::ParseError
+    );
+    check(
+        "multidimensional array fields supported",
+        compile_and_run("struct S { int a[2][3]; }; int main() { S s; s.a[1][2] = 42; return s.a[1][2]; }") ==
+            42
+    );
+    check(
+        "expression bound array fields rejected",
+        compile_and_run("struct S { int a[1+2]; }; int main() { return 0; }").status == RunStatus::ParseError
+    );
+    check(
+        "oversized array field layout rejected",
+        compile_and_run("struct S { long long a[4294967295]; }; int main() { return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "qualified pointer array field explicitly rejected",
+        compile_and_run("struct S { const int* a[2]; }; int main() { return 0; }").status ==
+            RunStatus::SemanticError
+    );
 
-    check("aggregate assignment copies all fields and keeps independent storage",
-        compile_and_run("struct P { char a; long long b; int c; }; int main() { P x; P y; x.a = 2; x.b = 40; x.c = 9; y = x; x.b = 1; return y.a + (int)y.b; }") == 42);
-    check("aggregate initialization copies value",
-        compile_and_run("struct P { int x; long long y; }; int main() { P a; a.x = 2; a.y = 40; P b = a; a.x = 0; return b.x + (int)b.y; }") == 42);
-    check("aggregate assignment expression and chaining",
-        compile_and_run("struct P { char c; long long x; }; int main() { P a; P b; P c; a.x = 42; (c = b = a).c = 0; return (int)c.x + (int)b.x - 42; }") == 42);
-    check("aggregate copy through pointers and self assignment",
-        compile_and_run("struct P { char c; long long x; }; int main() { P a; P b; P* p = &a; P* q = &b; a.x = 42; *q = *p; *q = *q; return (int)b.x; }") == 42);
-    check("union copies complete wide representation",
-        compile_and_run("union U { long long x; char c; }; int main() { U a; U b; a.x = 4294967296; b = a; return b.x == 4294967296; }") == 1);
-    check("global aggregate assignment",
-        compile_and_run("struct S { int a; long long b; }; S x; S y; int main() { x.a = 2; x.b = 40; y = x; return y.a + (int)y.b; }") == 42);
-    check("one-byte aggregate parameter and return",
-        compile_and_run("struct B { char c; }; B f(B b) { return b; } int main() { B a; a.c=42; B b=f(a); return b.c; }") == 42);
-    check("union parameter and return preserve wide value",
-        compile_and_run("union U { long long x; char c; }; U f(U u) { return u; } int main() { U a; a.x=4294967296; U b=f(a); return b.x == 4294967296; }") == 1);
-    check("nested aggregates copy and return",
-        compile_and_run("struct Inner { int n; long long x; }; struct Outer { char c; Inner inner; }; Outer f(Outer x) { x.inner.n=x.inner.n+2; return x; } int main() { Outer a; a.inner.n=40; Outer b=f(a); return b.inner.n; }") == 42);
-    check("aggregate parameters are independent copies",
-        compile_and_run("struct P { char c; long long x; }; int f(P p) { p.x = 2; return (int)p.x; } int main() { P p; p.x = 40; return f(p) + (int)p.x; }") == 42);
-    check("aggregate arguments mixed with scalars",
-        compile_and_run("struct P { int x; long long y; }; int f(int a, P p, char b, P q) { return a + p.x + (int)p.y + b + q.x; } int main() { P p; P q; p.x=10; p.y=20; q.x=5; return f(3,p,4,q); }") == 42);
-    check("aggregate argument snapshot before later argument side effects",
-        compile_and_run("struct P { int x; }; int change(P* p) { p->x = 2; return 0; } int f(P p, int n) { return p.x + n; } int main() { P p; p.x=42; return f(p, change(&p)); }") == 42);
-    check("aggregate return and member access",
-        compile_and_run("struct P { char c; long long x; }; P make(int x) { P p; p.c=2; p.x=x; return p; } int main() { P a = make(40); return a.c + (int)make(40).x; }") == 42);
-    check("aggregate return through nested and recursive calls",
-        compile_and_run("struct P { int x; long long y; }; P f(P p, int n) { if (n == 0) return p; p.x = p.x + 1; return f(p, n-1); } int main() { P p; p.x=39; p.y=8; P q = f(p,3); return q.x; }") == 42);
-    check("conditional function pointer expression carries aggregate ABI",
-        compile_and_run("struct P { int x; }; P add(P p) { p.x=p.x+2; return p; } int main() { P (*f)(P)=add; P p; p.x=40; P r=(true ? f : f)(p); return r.x; }") == 42);
-    check("return slots are independent at separate call sites",
-        compile_and_run("struct P { int x; }; P make(int n) { P p; p.x=n; return p; } int main() { P a=make(2); P b=make(40); return a.x+b.x; }") == 42);
-    check("aggregate conditional requires same type",
-        compile_and_run("struct A { int x; }; struct B { int x; }; int main() { A a; B b; A c=true ? a : b; return 0; }").status == RunStatus::SemanticError);
-    check("oversized local frame fails safely",
-        compile_and_run("int main() { char a[2147483647]; return 0; }").status == RunStatus::ImageError);
-    check("aggregate function pointer argument and return",
-        compile_and_run("struct P { int x; long long y; }; P f(P p) { p.x = p.x + 2; return p; } int main() { P (*fn)(P) = f; P p; p.x=40; P r = fn(p); return r.x + p.x - 40; }") == 42);
-    check("aggregate copies preserve overlap in both directions",
-        compile_and_run("struct P { long long x; long long y; }; int main() { char raw[40]; P* a=(P*)&raw[0]; P* b=(P*)&raw[8]; a->x=20; a->y=22; *b=*a; if(b->x != 20 || b->y != 22) return 0; *a=*b; return (int)(a->x+a->y); }") == 42);
-    check("aggregate assignment evaluates index once",
-        compile_and_run("struct P { int x; }; int main() { P a[2]; P x; int i=0; x.x=41; a[i++] = x; return a[0].x + i; }") == 42);
-    check("global aggregate initializer copies value",
-        compile_and_run("struct P { int x; long long y; }; P make() { P a; a.x=2; a.y=40; return a; } P b = make(); int main() { return b.x + (int)b.y; }") == 42);
-    check("static aggregate initialized once by value",
-        compile_and_run("struct P { int x; long long y; }; int f(P p) { static P saved = p; saved.x=saved.x+1; return saved.x; } int main() { P p; p.x=40; f(p); p.x=2; return f(p); }") == 42);
-    check("incomplete aggregate parameter is diagnosed", compile_and_run("extern int f(struct Missing p); int main() { return 0; }").status == RunStatus::SemanticError);
-    check("main cannot return aggregate", compile_and_run("struct P { int x; }; P main() { P p; return p; }").status == RunStatus::SemanticError);
+    check(
+        "aggregate assignment copies all fields and keeps independent storage",
+        compile_and_run(
+            "struct P { char a; long long b; int c; }; int main() { P x; P y; x.a = 2; x.b = 40; x.c = 9; y "
+            "= x; x.b = 1; return y.a + (int)y.b; }"
+        ) == 42
+    );
+    check(
+        "aggregate initialization copies value",
+        compile_and_run(
+            "struct P { int x; long long y; }; int main() { P a; a.x = 2; a.y = 40; P b = a; a.x = 0; return "
+            "b.x + (int)b.y; }"
+        ) == 42
+    );
+    check(
+        "aggregate assignment expression and chaining",
+        compile_and_run(
+            "struct P { char c; long long x; }; int main() { P a; P b; P c; a.x = 42; (c = b = a).c = 0; "
+            "return (int)c.x + (int)b.x - 42; }"
+        ) == 42
+    );
+    check(
+        "aggregate copy through pointers and self assignment",
+        compile_and_run(
+            "struct P { char c; long long x; }; int main() { P a; P b; P* p = &a; P* q = &b; a.x = 42; *q = "
+            "*p; *q = *q; return (int)b.x; }"
+        ) == 42
+    );
+    check(
+        "union copies complete wide representation",
+        compile_and_run(
+            "union U { long long x; char c; }; int main() { U a; U b; a.x = 4294967296; b = a; return b.x == "
+            "4294967296; }"
+        ) == 1
+    );
+    check(
+        "global aggregate assignment",
+        compile_and_run(
+            "struct S { int a; long long b; }; S x; S y; int main() { x.a = 2; x.b = 40; y = x; return y.a + "
+            "(int)y.b; }"
+        ) == 42
+    );
+    check(
+        "one-byte aggregate parameter and return",
+        compile_and_run(
+            "struct B { char c; }; B f(B b) { return b; } int main() { B a; a.c=42; B b=f(a); return b.c; }"
+        ) == 42
+    );
+    check(
+        "union parameter and return preserve wide value",
+        compile_and_run(
+            "union U { long long x; char c; }; U f(U u) { return u; } int main() { U a; a.x=4294967296; U "
+            "b=f(a); return b.x == 4294967296; }"
+        ) == 1
+    );
+    check(
+        "nested aggregates copy and return",
+        compile_and_run(
+            "struct Inner { int n; long long x; }; struct Outer { char c; Inner inner; }; Outer f(Outer x) { "
+            "x.inner.n=x.inner.n+2; return x; } int main() { Outer a; a.inner.n=40; Outer b=f(a); return "
+            "b.inner.n; }"
+        ) == 42
+    );
+    check(
+        "aggregate parameters are independent copies",
+        compile_and_run(
+            "struct P { char c; long long x; }; int f(P p) { p.x = 2; return (int)p.x; } int main() { P p; "
+            "p.x = 40; return f(p) + (int)p.x; }"
+        ) == 42
+    );
+    check(
+        "aggregate arguments mixed with scalars",
+        compile_and_run(
+            "struct P { int x; long long y; }; int f(int a, P p, char b, P q) { return a + p.x + (int)p.y + "
+            "b + q.x; } int main() { P p; P q; p.x=10; p.y=20; q.x=5; return f(3,p,4,q); }"
+        ) == 42
+    );
+    check(
+        "aggregate argument snapshot before later argument side effects",
+        compile_and_run(
+            "struct P { int x; }; int change(P* p) { p->x = 2; return 0; } int f(P p, int n) { return p.x + "
+            "n; } int main() { P p; p.x=42; return f(p, change(&p)); }"
+        ) == 42
+    );
+    check(
+        "aggregate return and member access",
+        compile_and_run(
+            "struct P { char c; long long x; }; P make(int x) { P p; p.c=2; p.x=x; return p; } int main() { "
+            "P a = make(40); return a.c + (int)make(40).x; }"
+        ) == 42
+    );
+    check(
+        "aggregate return through nested and recursive calls",
+        compile_and_run(
+            "struct P { int x; long long y; }; P f(P p, int n) { if (n == 0) return p; p.x = p.x + 1; return "
+            "f(p, n-1); } int main() { P p; p.x=39; p.y=8; P q = f(p,3); return q.x; }"
+        ) == 42
+    );
+    check(
+        "conditional function pointer expression carries aggregate ABI",
+        compile_and_run(
+            "struct P { int x; }; P add(P p) { p.x=p.x+2; return p; } int main() { P (*f)(P)=add; P p; "
+            "p.x=40; P r=(true ? f : f)(p); return r.x; }"
+        ) == 42
+    );
+    check(
+        "return slots are independent at separate call sites",
+        compile_and_run(
+            "struct P { int x; }; P make(int n) { P p; p.x=n; return p; } int main() { P a=make(2); P "
+            "b=make(40); return a.x+b.x; }"
+        ) == 42
+    );
+    check(
+        "aggregate conditional requires same type",
+        compile_and_run(
+            "struct A { int x; }; struct B { int x; }; int main() { A a; B b; A c=true ? a : b; return 0; }"
+        )
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "oversized local frame fails safely",
+        compile_and_run("int main() { char a[2147483647]; return 0; }").status == RunStatus::ImageError
+    );
+    check(
+        "aggregate function pointer argument and return",
+        compile_and_run(
+            "struct P { int x; long long y; }; P f(P p) { p.x = p.x + 2; return p; } int main() { P (*fn)(P) "
+            "= f; P p; p.x=40; P r = fn(p); return r.x + p.x - 40; }"
+        ) == 42
+    );
+    check(
+        "aggregate copies preserve overlap in both directions",
+        compile_and_run(
+            "struct P { long long x; long long y; }; int main() { char raw[40]; P* a=(P*)&raw[0]; P* "
+            "b=(P*)&raw[8]; a->x=20; a->y=22; *b=*a; if(b->x != 20 || b->y != 22) return 0; *a=*b; return "
+            "(int)(a->x+a->y); }"
+        ) == 42
+    );
+    check(
+        "aggregate assignment evaluates index once",
+        compile_and_run(
+            "struct P { int x; }; int main() { P a[2]; P x; int i=0; x.x=41; a[i++] = x; return a[0].x + i; }"
+        ) == 42
+    );
+    check(
+        "global aggregate initializer copies value",
+        compile_and_run(
+            "struct P { int x; long long y; }; P make() { P a; a.x=2; a.y=40; return a; } P b = make(); int "
+            "main() { return b.x + (int)b.y; }"
+        ) == 42
+    );
+    check(
+        "static aggregate initialized once by value",
+        compile_and_run(
+            "struct P { int x; long long y; }; int f(P p) { static P saved = p; saved.x=saved.x+1; return "
+            "saved.x; } int main() { P p; p.x=40; f(p); p.x=2; return f(p); }"
+        ) == 42
+    );
+    check(
+        "incomplete aggregate parameter is diagnosed",
+        compile_and_run("extern int f(struct Missing p); int main() { return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "main cannot return aggregate",
+        compile_and_run("struct P { int x; }; P main() { P p; return p; }").status == RunStatus::SemanticError
+    );
 
-    check("static struct spans slots and persists",
-        compile_and_run("struct S { char a; long long b; int c; }; int f() { static S s; s.b = s.b + 20; s.c = 2; return (int)s.b + s.c; } int main() { f(); return f(); }") == 42);
-    check("static array of structs uses element layout",
-        compile_and_run("struct S { char a; long long b; }; int main() { static S a[3]; a[2].b = 42; return (int)a[2].b; }") == 42);
+    check(
+        "static struct spans slots and persists",
+        compile_and_run(
+            "struct S { char a; long long b; int c; }; int f() { static S s; s.b = s.b + 20; s.c = 2; return "
+            "(int)s.b + s.c; } int main() { f(); return f(); }"
+        ) == 42
+    );
+    check(
+        "static array of structs uses element layout",
+        compile_and_run(
+            "struct S { char a; long long b; }; int main() { static S a[3]; a[2].b = 42; return (int)a[2].b; "
+            "}"
+        ) == 42
+    );
 
-    check("struct basic",
-        compile_and_run(R"(
+    check("struct basic", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -191,8 +439,7 @@ int run_struct_tests() {
             }
         )") == 30);
 
-    check("struct multiple vars",
-        compile_and_run(R"(
+    check("struct multiple vars", compile_and_run(R"(
             struct Vec2 {
                 int x;
                 int y;
@@ -209,8 +456,7 @@ int run_struct_tests() {
             }
         )") == 10);
 
-    check("struct sizeof",
-        compile_and_run(R"(
+    check("struct sizeof", compile_and_run(R"(
             struct Data {
                 int a;
                 int b;
@@ -222,8 +468,7 @@ int run_struct_tests() {
             }
         )") == 12);
 
-    check("struct in function",
-        compile_and_run(R"(
+    check("struct in function", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -241,8 +486,7 @@ int run_struct_tests() {
             }
         )") == 300);
 
-    check("struct nested",
-        compile_and_run(R"(
+    check("struct nested", compile_and_run(R"(
             struct Vec2 {
                 int x;
                 int y;
@@ -263,8 +507,7 @@ int run_struct_tests() {
             }
         )") == 330);
 
-    check("struct array",
-        compile_and_run(R"(
+    check("struct array", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -282,8 +525,7 @@ int run_struct_tests() {
             }
         )") == 10);
 
-    check("struct pass by pointer",
-        compile_and_run(R"(
+    check("struct pass by pointer", compile_and_run(R"(
             struct Data {
                 int a;
                 int b;
@@ -301,8 +543,7 @@ int run_struct_tests() {
             }
         )") == 100);
 
-    check("struct return field",
-        compile_and_run(R"(
+    check("struct return field", compile_and_run(R"(
             struct Pair {
                 int first;
                 int second;
@@ -320,8 +561,7 @@ int run_struct_tests() {
             }
         )") == 20);
 
-    check("struct with bool",
-        compile_and_run(R"(
+    check("struct with bool", compile_and_run(R"(
             struct Flags {
                 bool active;
                 bool visible;
@@ -340,8 +580,7 @@ int run_struct_tests() {
             }
         )") == 99);
 
-    check("struct sizeof variable",
-        compile_and_run(R"(
+    check("struct sizeof variable", compile_and_run(R"(
             struct Vec3 {
                 int x;
                 int y;
@@ -354,8 +593,7 @@ int run_struct_tests() {
             }
         )") == 12);
 
-    check("struct char fields",
-        compile_and_run(R"(
+    check("struct char fields", compile_and_run(R"(
             struct Color {
                 char r;
                 char g;
@@ -386,15 +624,18 @@ int run_struct_tests() {
     check("64-bit locals are aligned with trailing narrow local", compile_and_run(R"(
         int main() { long long x; char tail; return (long long)&x % 8 == 0; }
     )") == 1);
-    check("invalid recursive struct by value is diagnosed", compile_and_run(R"(
+    check(
+        "invalid recursive struct by value is diagnosed",
+        compile_and_run(R"(
         struct Cycle { Cycle next; }; int main() { return 0; }
-    )").status != RunStatus::Success);
+    )")
+                .status != RunStatus::Success
+    );
 
     // ---- Union ----
     std::cout << "\n-- Union --\n";
 
-    check("union basic",
-        compile_and_run(R"(
+    check("union basic", compile_and_run(R"(
             union Value {
                 int i;
                 char c;
@@ -407,8 +648,7 @@ int run_struct_tests() {
             }
         )") == 65);
 
-    check("union sizeof",
-        compile_and_run(R"(
+    check("union sizeof", compile_and_run(R"(
             union Value {
                 int i;
                 char c;
@@ -419,8 +659,7 @@ int run_struct_tests() {
             }
         )") == 4);
 
-    check("union overwrite",
-        compile_and_run(R"(
+    check("union overwrite", compile_and_run(R"(
             union Value {
                 int i;
                 char c;
@@ -434,8 +673,7 @@ int run_struct_tests() {
             }
         )") == 42);
 
-    check("union pointer",
-        compile_and_run(R"(
+    check("union pointer", compile_and_run(R"(
             union Value {
                 int i;
                 char c;
@@ -449,8 +687,7 @@ int run_struct_tests() {
             }
         )") == 100);
 
-    check("union in function",
-        compile_and_run(R"(
+    check("union in function", compile_and_run(R"(
             union Num {
                 int x;
                 short s;
@@ -470,8 +707,7 @@ int run_struct_tests() {
     // ---- Arrow Operator ----
     std::cout << "\n-- Arrow Operator --\n";
 
-    check("deref struct pointer dot",
-        compile_and_run(R"(
+    check("deref struct pointer dot", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -486,8 +722,7 @@ int run_struct_tests() {
             }
         )") == 30);
 
-    check("arrow basic",
-        compile_and_run(R"(
+    check("arrow basic", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -502,8 +737,7 @@ int run_struct_tests() {
             }
         )") == 20);
 
-    check("arrow write",
-        compile_and_run(R"(
+    check("arrow write", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -520,8 +754,7 @@ int run_struct_tests() {
             }
         )") == 100);
 
-    check("arrow in function",
-        compile_and_run(R"(
+    check("arrow in function", compile_and_run(R"(
             struct Rect {
                 int w;
                 int h;
@@ -539,8 +772,7 @@ int run_struct_tests() {
             }
         )") == 42);
 
-    check("arrow nested struct",
-        compile_and_run(R"(
+    check("arrow nested struct", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -562,8 +794,7 @@ int run_struct_tests() {
             }
         )") == 21);
 
-    check("arrow char field",
-        compile_and_run(R"(
+    check("arrow char field", compile_and_run(R"(
             struct Color {
                 char r;
                 char g;
@@ -580,8 +811,7 @@ int run_struct_tests() {
             }
         )") == 60);
 
-    check("arrow chain read write",
-        compile_and_run(R"(
+    check("arrow chain read write", compile_and_run(R"(
             struct Vec2 {
                 int x;
                 int y;
@@ -604,8 +834,7 @@ int run_struct_tests() {
     // ---- Typedef ----
     std::cout << "\n-- Typedef --\n";
 
-    check("typedef basic",
-        compile_and_run(R"(
+    check("typedef basic", compile_and_run(R"(
             typedef int i32;
 
             i32 main() {
@@ -614,8 +843,7 @@ int run_struct_tests() {
             }
         )") == 42);
 
-    check("typedef pointer",
-        compile_and_run(R"(
+    check("typedef pointer", compile_and_run(R"(
             typedef int* IntPtr;
 
             int main() {
@@ -628,8 +856,7 @@ int run_struct_tests() {
             }
         )") == 20);
 
-    check("typedef struct",
-        compile_and_run(R"(
+    check("typedef struct", compile_and_run(R"(
             struct Vec2 {
                 int x;
                 int y;
@@ -648,16 +875,14 @@ int run_struct_tests() {
     // ---- BP Memory Layout ----
     std::cout << "\n-- BP Memory Layout --\n";
 
-    check("local scalar read",
-        compile_and_run(R"(
+    check("local scalar read", compile_and_run(R"(
             int main() {
                 int x = 42;
                 return x;
             }
         )") == 42);
 
-    check("local scalar write",
-        compile_and_run(R"(
+    check("local scalar write", compile_and_run(R"(
             int main() {
                 int x = 10;
                 x = 99;
@@ -665,24 +890,21 @@ int run_struct_tests() {
             }
         )") == 99);
 
-    check("char local",
-        compile_and_run(R"(
+    check("char local", compile_and_run(R"(
             int main() {
                 char c = 65;
                 return c;
             }
         )") == 65);
 
-    check("bool local",
-        compile_and_run(R"(
+    check("bool local", compile_and_run(R"(
             int main() {
                 bool b = true;
                 return b;
             }
         )") == 1);
 
-    check("multiple locals",
-        compile_and_run(R"(
+    check("multiple locals", compile_and_run(R"(
             int main() {
                 int a = 1;
                 int b = 2;
@@ -691,8 +913,7 @@ int run_struct_tests() {
             }
         )") == 6);
 
-    check("address of local scalar",
-        compile_and_run(R"(
+    check("address of local scalar", compile_and_run(R"(
             int main() {
                 int x = 10;
                 int* p = &x;
@@ -700,8 +921,7 @@ int run_struct_tests() {
             }
         )") == 10);
 
-    check("store through pointer",
-        compile_and_run(R"(
+    check("store through pointer", compile_and_run(R"(
             int main() {
                 int x = 10;
                 int* p = &x;
@@ -710,8 +930,7 @@ int run_struct_tests() {
             }
         )") == 25);
 
-    check("post increment",
-        compile_and_run(R"(
+    check("post increment", compile_and_run(R"(
             int main() {
                 int x = 1;
                 int a = x++;
@@ -719,8 +938,7 @@ int run_struct_tests() {
             }
         )") == 12);
 
-    check("pre increment",
-        compile_and_run(R"(
+    check("pre increment", compile_and_run(R"(
             int main() {
                 int x = 1;
                 int a = ++x;
@@ -728,8 +946,7 @@ int run_struct_tests() {
             }
         )") == 22);
 
-    check("post decrement",
-        compile_and_run(R"(
+    check("post decrement", compile_and_run(R"(
             int main() {
                 int x = 5;
                 int a = x--;
@@ -737,8 +954,7 @@ int run_struct_tests() {
             }
         )") == 54);
 
-    check("pre decrement",
-        compile_and_run(R"(
+    check("pre decrement", compile_and_run(R"(
             int main() {
                 int x = 5;
                 int a = --x;
@@ -746,8 +962,7 @@ int run_struct_tests() {
             }
         )") == 44);
 
-    check("local array",
-        compile_and_run(R"(
+    check("local array", compile_and_run(R"(
             int main() {
                 int arr[3];
                 arr[0] = 10;
@@ -757,8 +972,7 @@ int run_struct_tests() {
             }
         )") == 60);
 
-    check("local struct",
-        compile_and_run(R"(
+    check("local struct", compile_and_run(R"(
             struct Point {
                 int x;
                 int y;
@@ -772,8 +986,7 @@ int run_struct_tests() {
             }
         )") == 7);
 
-    check("nested function call with locals",
-        compile_and_run(R"(
+    check("nested function call with locals", compile_and_run(R"(
             int add(int a, int b) {
                 int sum = a + b;
                 return sum;
@@ -786,8 +999,7 @@ int run_struct_tests() {
             }
         )") == 30);
 
-    check("recursion with locals",
-        compile_and_run(R"(
+    check("recursion with locals", compile_and_run(R"(
             int fact(int n) {
                 if (n <= 1) {
                     return 1;
@@ -801,8 +1013,7 @@ int run_struct_tests() {
             }
         )") == 120);
 
-    check("pointer to array element",
-        compile_and_run(R"(
+    check("pointer to array element", compile_and_run(R"(
             int main() {
                 int arr[3];
                 arr[0] = 100;
@@ -813,8 +1024,7 @@ int run_struct_tests() {
             }
         )") == 200);
 
-    check("char array",
-        compile_and_run(R"(
+    check("char array", compile_and_run(R"(
             int main() {
                 char buf[4];
                 buf[0] = 10;

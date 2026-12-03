@@ -26,9 +26,12 @@ namespace {
 
     const char* type_str(user::FileType type) {
         switch (type) {
-        case user::FileType::File:      return "FILE";
-        case user::FileType::Directory: return "DIR ";
-        default:                        return "??? ";
+        case user::FileType::File:
+            return "FILE";
+        case user::FileType::Directory:
+            return "DIR ";
+        default:
+            return "??? ";
         }
     }
 
@@ -49,42 +52,58 @@ namespace {
         }
 
         for (uint32_t i = 0; i < count; ++i) {
-            std::cout << type_str(entries[i].type) << "  "
-                << entries[i].size << "\t"
-                << entries[i].name << "\n";
+            std::cout << type_str(entries[i].type) << "  " << entries[i].size << "\t" << entries[i].name
+                      << "\n";
         }
     }
 
     void cmd_mkdir(const std::vector<std::string>& args) {
-        if (args.size() < 2) { std::cout << "usage: mkdir <path>\n"; return; }
-        if (user::filesystem::create_dir(args[1].c_str()) != user::Status::OK)
+        if (args.size() < 2) {
+            std::cout << "usage: mkdir <path>\n";
+            return;
+        }
+        if (user::filesystem::create_dir(args[1].c_str()) != user::Status::OK) {
             std::cout << "mkdir: failed\n";
+        }
     }
 
     void cmd_touch(const std::vector<std::string>& args) {
-        if (args.size() < 2) { std::cout << "usage: touch <path>\n"; return; }
-        if (user::filesystem::create_file(args[1].c_str()) != user::Status::OK)
+        if (args.size() < 2) {
+            std::cout << "usage: touch <path>\n";
+            return;
+        }
+        if (user::filesystem::create_file(args[1].c_str()) != user::Status::OK) {
             std::cout << "touch: failed\n";
+        }
     }
 
     void cmd_write(const std::vector<std::string>& args) {
-        if (args.size() < 3) { std::cout << "usage: write <path> <text>\n"; return; }
+        if (args.size() < 3) {
+            std::cout << "usage: write <path> <text>\n";
+            return;
+        }
         std::string text;
         for (size_t i = 2; i < args.size(); ++i) {
-            if (i > 2) text += " ";
+            if (i > 2) {
+                text += " ";
+            }
             text += args[i];
         }
-        if (user::filesystem::write_file(args[1].c_str(), text.c_str(),
-            static_cast<uint32_t>(text.size())) != user::Status::OK)
+        if (user::filesystem::write_file(args[1].c_str(), text.c_str(), static_cast<uint32_t>(text.size())) !=
+            user::Status::OK) {
             std::cout << "write: failed\n";
+        }
     }
 
     void cmd_read(const std::vector<std::string>& args) {
-        if (args.size() < 2) { std::cout << "usage: read <path>\n"; return; }
+        if (args.size() < 2) {
+            std::cout << "usage: read <path>\n";
+            return;
+        }
         char buffer[49152]{};
         uint32_t bytes_read = 0;
-        if (user::filesystem::read_file(args[1].c_str(), buffer,
-            sizeof(buffer) - 1, &bytes_read) != user::Status::OK) {
+        if (user::filesystem::read_file(args[1].c_str(), buffer, sizeof(buffer) - 1, &bytes_read) !=
+            user::Status::OK) {
             std::cout << "read: failed\n";
             return;
         }
@@ -93,15 +112,23 @@ namespace {
     }
 
     void cmd_rm(const std::vector<std::string>& args) {
-        if (args.size() < 2) { std::cout << "usage: rm <path>\n"; return; }
-        if (user::filesystem::remove(args[1].c_str()) != user::Status::OK)
+        if (args.size() < 2) {
+            std::cout << "usage: rm <path>\n";
+            return;
+        }
+        if (user::filesystem::remove(args[1].c_str()) != user::Status::OK) {
             std::cout << "rm: failed\n";
+        }
     }
 
     void cmd_rename(const std::vector<std::string>& args) {
-        if (args.size() < 3) { std::cout << "usage: rename <old> <new>\n"; return; }
-        if (user::filesystem::rename(args[1].c_str(), args[2].c_str()) != user::Status::OK)
+        if (args.size() < 3) {
+            std::cout << "usage: rename <old> <new>\n";
+            return;
+        }
+        if (user::filesystem::rename(args[1].c_str(), args[2].c_str()) != user::Status::OK) {
             std::cout << "rename: failed\n";
+        }
     }
 
     void cmd_stat(const std::vector<std::string>& args) {
@@ -117,8 +144,12 @@ namespace {
         }
 
         const char* type_name = "unknown";
-        if (info.type == 1) type_name = "file";
-        if (info.type == 2) type_name = "directory";
+        if (info.type == 1) {
+            type_name = "file";
+        }
+        if (info.type == 2) {
+            type_name = "directory";
+        }
 
         std::cout << "  path    : " << args[1] << "\n";
         std::cout << "  type    : " << type_name << "\n";
@@ -207,8 +238,9 @@ namespace {
             std::cout << "usage: import <host_path> <image_path>\n";
             return;
         }
-        if (user::filesystem::import_file(args[1].c_str(), args[2].c_str()) != user::Status::OK)
+        if (user::filesystem::import_file(args[1].c_str(), args[2].c_str()) != user::Status::OK) {
             std::cout << "import: failed\n";
+        }
     }
 
     void cmd_export(const std::vector<std::string>& args) {
@@ -216,8 +248,9 @@ namespace {
             std::cout << "usage: export <image_path> <host_path>\n";
             return;
         }
-        if (user::filesystem::export_file(args[1].c_str(), args[2].c_str()) != user::Status::OK)
+        if (user::filesystem::export_file(args[1].c_str(), args[2].c_str()) != user::Status::OK) {
             std::cout << "export: failed\n";
+        }
     }
 
 } // namespace
@@ -238,28 +271,76 @@ extern "C" __declspec(dllexport) int cmd_main() {
 
     while (true) {
         std::cout << "osfs> ";
-        if (!std::getline(std::cin, line)) break;
+        if (!std::getline(std::cin, line)) {
+            break;
+        }
 
         const auto args = split(line);
-        if (args.empty()) continue;
+        if (args.empty()) {
+            continue;
+        }
 
         const std::string& cmd = args[0];
 
-        if (cmd == "exit")   break;
-        if (cmd == "ls") { cmd_ls(args);     continue; }
-        if (cmd == "mkdir") { cmd_mkdir(args);   continue; }
-        if (cmd == "touch") { cmd_touch(args);   continue; }
-        if (cmd == "write") { cmd_write(args);   continue; }
-        if (cmd == "read") { cmd_read(args);    continue; }
-        if (cmd == "rm") { cmd_rm(args);      continue; }
-        if (cmd == "rename") { cmd_rename(args);  continue; }
-        if (cmd == "stat") { cmd_stat(args);    continue; }
-        if (cmd == "info") { cmd_info(args);    continue; }
-        if (cmd == "help") { cmd_help(args);    continue; }
-        if (cmd == "run") { cmd_run(args);     continue; }
-        if (cmd == "import") { cmd_import(args);  continue; }
-        if (cmd == "export") { cmd_export(args);  continue; }
-        if (cmd == "cls") { cmd_cls(args); continue; }
+        if (cmd == "exit") {
+            break;
+        }
+        if (cmd == "ls") {
+            cmd_ls(args);
+            continue;
+        }
+        if (cmd == "mkdir") {
+            cmd_mkdir(args);
+            continue;
+        }
+        if (cmd == "touch") {
+            cmd_touch(args);
+            continue;
+        }
+        if (cmd == "write") {
+            cmd_write(args);
+            continue;
+        }
+        if (cmd == "read") {
+            cmd_read(args);
+            continue;
+        }
+        if (cmd == "rm") {
+            cmd_rm(args);
+            continue;
+        }
+        if (cmd == "rename") {
+            cmd_rename(args);
+            continue;
+        }
+        if (cmd == "stat") {
+            cmd_stat(args);
+            continue;
+        }
+        if (cmd == "info") {
+            cmd_info(args);
+            continue;
+        }
+        if (cmd == "help") {
+            cmd_help(args);
+            continue;
+        }
+        if (cmd == "run") {
+            cmd_run(args);
+            continue;
+        }
+        if (cmd == "import") {
+            cmd_import(args);
+            continue;
+        }
+        if (cmd == "export") {
+            cmd_export(args);
+            continue;
+        }
+        if (cmd == "cls") {
+            cmd_cls(args);
+            continue;
+        }
 
         std::cout << "unknown command: " << cmd << "\n";
     }

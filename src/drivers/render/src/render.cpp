@@ -15,12 +15,16 @@ namespace render {
     namespace {
 
         std::wstring Utf8ToWide(const char* text) {
-            if (!text) return L"";
+            if (!text) {
+                return L"";
+            }
 
             int len = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
-            if (len <= 1) return L"";          // len includes null terminator
+            if (len <= 1) {
+                return L""; // len includes null terminator
+            }
 
-            std::wstring w(len - 1, L'\0');     // reserve without null
+            std::wstring w(len - 1, L'\0'); // reserve without null
             MultiByteToWideChar(CP_UTF8, 0, text, -1, &w[0], len);
 
             return w;
@@ -32,9 +36,7 @@ namespace render {
             }
 
             ID2D1SolidColorBrush* brush = nullptr;
-            g_pRenderTarget->CreateSolidColorBrush(
-                D2D1::ColorF(color.r, color.g, color.b, color.a),
-                &brush);
+            g_pRenderTarget->CreateSolidColorBrush(D2D1::ColorF(color.r, color.g, color.b, color.a), &brush);
 
             return brush;
         }
@@ -56,16 +58,15 @@ namespace render {
     // ---------- public API ----------
 
     bool Init(HWND hwnd, int width, int height) {
-        HRESULT hr = D2D1CreateFactory(
-            D2D1_FACTORY_TYPE_SINGLE_THREADED,
-            IID_PPV_ARGS(&g_pD2DFactory));
+        HRESULT hr = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, IID_PPV_ARGS(&g_pD2DFactory));
         if (FAILED(hr)) {
             return false;
         }
 
         D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
             D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)
+        );
 
         D2D1_HWND_RENDER_TARGET_PROPERTIES hwndProps =
             D2D1::HwndRenderTargetProperties(hwnd, D2D1::SizeU(width, height));
@@ -78,7 +79,8 @@ namespace render {
         hr = DWriteCreateFactory(
             DWRITE_FACTORY_TYPE_SHARED,
             __uuidof(IDWriteFactory),
-            reinterpret_cast<IUnknown**>(&g_pDWriteFactory));
+            reinterpret_cast<IUnknown**>(&g_pDWriteFactory)
+        );
         if (FAILED(hr)) {
             return false;
         }
@@ -91,7 +93,8 @@ namespace render {
             DWRITE_FONT_STRETCH_NORMAL,
             18.0f,
             L"",
-            &g_pTextFormat);
+            &g_pTextFormat
+        );
         if (FAILED(hr)) {
             return false;
         }
@@ -100,10 +103,22 @@ namespace render {
     }
 
     void Shutdown() {
-        if (g_pTextFormat) { g_pTextFormat->Release();    g_pTextFormat = nullptr; }
-        if (g_pDWriteFactory) { g_pDWriteFactory->Release(); g_pDWriteFactory = nullptr; }
-        if (g_pRenderTarget) { g_pRenderTarget->Release();  g_pRenderTarget = nullptr; }
-        if (g_pD2DFactory) { g_pD2DFactory->Release();    g_pD2DFactory = nullptr; }
+        if (g_pTextFormat) {
+            g_pTextFormat->Release();
+            g_pTextFormat = nullptr;
+        }
+        if (g_pDWriteFactory) {
+            g_pDWriteFactory->Release();
+            g_pDWriteFactory = nullptr;
+        }
+        if (g_pRenderTarget) {
+            g_pRenderTarget->Release();
+            g_pRenderTarget = nullptr;
+        }
+        if (g_pD2DFactory) {
+            g_pD2DFactory->Release();
+            g_pD2DFactory = nullptr;
+        }
     }
 
     void DrawRect(int x, int y, int w, int h, Color color) {
@@ -173,12 +188,7 @@ namespace render {
         // 3. Draw
         UINT32 textSize = static_cast<UINT32>(wideText.size());
         g_pRenderTarget->DrawTextW(
-            wideText.c_str(),
-            textSize,
-            g_pTextFormat,
-            &layout,
-            brush,
-            D2D1_DRAW_TEXT_OPTIONS_NONE
+            wideText.c_str(), textSize, g_pTextFormat, &layout, brush, D2D1_DRAW_TEXT_OPTIONS_NONE
         );
 
         brush->Release();

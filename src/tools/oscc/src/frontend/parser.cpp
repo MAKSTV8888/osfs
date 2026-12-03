@@ -57,8 +57,8 @@ namespace oscc::frontend {
 
     Parser::Parser(std::vector<Token> tokens)
         : _tokens(std::move(tokens)),
-        _token_index(0),
-        _current_token{ TokenType::END_OF_FILE, "", "", 0, 0 } {
+          _token_index(0),
+          _current_token{ TokenType::END_OF_FILE, "", "", 0, 0 } {
         advance();
     }
 
@@ -72,13 +72,7 @@ namespace oscc::frontend {
 
     void Parser::advance() {
         if (_token_index >= _tokens.size()) {
-            _current_token = Token{
-                TokenType::END_OF_FILE,
-                "",
-                "",
-                0,
-                0
-            };
+            _current_token = Token{ TokenType::END_OF_FILE, "", "", 0, 0 };
             return;
         }
 
@@ -154,11 +148,7 @@ namespace oscc::frontend {
         }
 
         if (has_unsigned && has_signed) {
-            add_error(
-                "type cannot be both signed and unsigned",
-                _current_token.line,
-                _current_token.column
-            );
+            add_error("type cannot be both signed and unsigned", _current_token.line, _current_token.column);
         }
 
         if (match(TokenType::INT)) {
@@ -175,49 +165,45 @@ namespace oscc::frontend {
             if (match(TokenType::LONG)) {
                 type.kind = TypeKind::LONG_LONG;
                 match(TokenType::INT);
-            } else if (match(TokenType::DOUBLE)) {
-                if (has_unsigned || has_signed) add_error("double cannot be signed or unsigned", _current_token.line, _current_token.column);
+            }
+            else if (match(TokenType::DOUBLE)) {
+                if (has_unsigned || has_signed) {
+                    add_error(
+                        "double cannot be signed or unsigned", _current_token.line, _current_token.column
+                    );
+                }
                 type.kind = TypeKind::DOUBLE; // MSVC x64 long double has the same representation.
-            } else {
+            }
+            else {
                 type.kind = TypeKind::LONG;
                 match(TokenType::INT);
             }
         }
         else if (match(TokenType::VOID)) {
             if (has_unsigned || has_signed) {
-                add_error(
-                    "void cannot be signed or unsigned",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("void cannot be signed or unsigned", _current_token.line, _current_token.column);
             }
 
             type.kind = TypeKind::VOID;
         }
         else if (match(TokenType::BOOL)) {
             if (has_unsigned || has_signed) {
-                add_error(
-                    "bool cannot be signed or unsigned",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("bool cannot be signed or unsigned", _current_token.line, _current_token.column);
             }
 
             type.kind = TypeKind::BOOL;
         }
         else if (match(TokenType::FLOAT)) {
             if (has_unsigned || has_signed) {
-                add_error(
-                    "float cannot be signed or unsigned",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("float cannot be signed or unsigned", _current_token.line, _current_token.column);
             }
 
             type.kind = TypeKind::FLOAT;
         }
         else if (match(TokenType::DOUBLE)) {
-            if (has_unsigned || has_signed) add_error("double cannot be signed or unsigned", _current_token.line, _current_token.column);
+            if (has_unsigned || has_signed) {
+                add_error("double cannot be signed or unsigned", _current_token.line, _current_token.column);
+            }
             type.kind = TypeKind::DOUBLE;
         }
         else if (has_unsigned || has_signed) {
@@ -225,11 +211,7 @@ namespace oscc::frontend {
         }
         else if (match(TokenType::STRUCT)) {
             if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected struct name after 'struct'",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("expected struct name after 'struct'", _current_token.line, _current_token.column);
             }
             else {
                 type.kind = TypeKind::STRUCT;
@@ -239,11 +221,7 @@ namespace oscc::frontend {
         }
         else if (match(TokenType::ENUM)) {
             if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected enum name after 'enum'",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("expected enum name after 'enum'", _current_token.line, _current_token.column);
             }
             else {
                 type.kind = TypeKind::ENUM;
@@ -253,11 +231,7 @@ namespace oscc::frontend {
         }
         else if (match(TokenType::UNION)) {
             if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected union name after 'union'",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("expected union name after 'union'", _current_token.line, _current_token.column);
             }
             else {
                 type.kind = TypeKind::UNION;
@@ -291,10 +265,16 @@ namespace oscc::frontend {
 
         // A typedef carries signedness and qualifiers. A leading const
         // qualifies the named type, before any additional pointer declarator.
-        if (!is_alias) type.is_unsigned = has_unsigned;
-        if (has_const) type.is_const = true;
+        if (!is_alias) {
+            type.is_unsigned = has_unsigned;
+        }
+        if (has_const) {
+            type.is_const = true;
+        }
 
-        if (include_pointers) parse_pointer_declarator(type);
+        if (include_pointers) {
+            parse_pointer_declarator(type);
+        }
         return type;
     }
 
@@ -305,7 +285,9 @@ namespace oscc::frontend {
                 type.is_const = false;
             }
             ++type.pointer_depth;
-            if (match(TokenType::CONST)) type.is_const = true;
+            if (match(TokenType::CONST)) {
+                type.is_const = true;
+            }
         }
     }
 
@@ -320,8 +302,12 @@ namespace oscc::frontend {
 
         std::vector<Type> param_types;
         const auto parameters = parse_parameter_list();
-        for (const auto& parameter : parameters) param_types.push_back(parameter.type);
-        if (!expect(TokenType::RPAREN)) return false;
+        for (const auto& parameter : parameters) {
+            param_types.push_back(parameter.type);
+        }
+        if (!expect(TokenType::RPAREN)) {
+            return false;
+        }
 
         out_type.fn_param_types = std::move(param_types);
         return true;
@@ -339,13 +325,12 @@ namespace oscc::frontend {
 
             // A storage-class token can be a recovery boundary but is not yet
             // a valid top-level declaration. Always make progress in that case.
-            if (_token_index == token_index_before &&
-                !check(TokenType::END_OF_FILE) &&
+            if (_token_index == token_index_before && !check(TokenType::END_OF_FILE) &&
                 !check(TokenType::FILE_END) &&
                 (!is_current_declaration_start() || _token_index == iteration_start)) {
                 advance();
             }
-            };
+        };
 
         while (!check(TokenType::END_OF_FILE)) {
             iteration_start = _token_index;
@@ -363,7 +348,8 @@ namespace oscc::frontend {
             }
 
             if (check(TokenType::ENUM) && _token_index + 1 < _tokens.size() &&
-                (_tokens[_token_index + 1].type == TokenType::LBRACE || _tokens[_token_index].type == TokenType::CLASS)) {
+                (_tokens[_token_index + 1].type == TokenType::LBRACE ||
+                 _tokens[_token_index].type == TokenType::CLASS)) {
                 auto enum_def = parse_enum_definition();
                 if (!enum_def) {
                     recover_top_level();
@@ -405,11 +391,7 @@ namespace oscc::frontend {
             const bool is_static = !is_extern && match(TokenType::STATIC);
 
             if (!is_current_type_start()) {
-                add_error(
-                    "expected declaration",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("expected declaration", _current_token.line, _current_token.column);
                 recover_top_level();
                 continue;
             }
@@ -418,10 +400,8 @@ namespace oscc::frontend {
             Type type = base_type;
             parse_pointer_declarator(type);
 
-            const bool is_function_pointer_decl =
-                check(TokenType::LPAREN) &&
-                _token_index < _tokens.size() &&
-                _tokens[_token_index].type == TokenType::STAR;
+            const bool is_function_pointer_decl = check(TokenType::LPAREN) && _token_index < _tokens.size() &&
+                                                  _tokens[_token_index].type == TokenType::STAR;
 
             // Check for function pointer declaration: type (*name)(params)
             if (is_function_pointer_decl) {
@@ -469,7 +449,8 @@ namespace oscc::frontend {
                         recover_top_level();
                         continue;
                     }
-                } else if (!try_parse_function_pointer_type(fp_type)) {
+                }
+                else if (!try_parse_function_pointer_type(fp_type)) {
                     recover_top_level();
                     continue;
                 }
@@ -490,11 +471,7 @@ namespace oscc::frontend {
                 }
 
                 if (is_extern && initializer) {
-                    add_error(
-                        "extern variable cannot have an initializer",
-                        fp_name_line,
-                        fp_name_col
-                    );
+                    add_error("extern variable cannot have an initializer", fp_name_line, fp_name_col);
                 }
 
                 auto global = std::make_unique<GlobalVar>();
@@ -511,11 +488,7 @@ namespace oscc::frontend {
             }
 
             if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected identifier",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("expected identifier", _current_token.line, _current_token.column);
                 recover_top_level();
                 continue;
             }
@@ -528,7 +501,10 @@ namespace oscc::frontend {
             if (check(TokenType::LPAREN)) {
                 advance();
                 auto parameters = parse_parameter_list();
-                if (!expect(TokenType::RPAREN)) { recover_top_level(); continue; }
+                if (!expect(TokenType::RPAREN)) {
+                    recover_top_level();
+                    continue;
+                }
                 auto function = std::make_unique<Function>();
                 function->return_type = type;
                 function->is_static = is_static;
@@ -538,14 +514,19 @@ namespace oscc::frontend {
                 function->column = name_column;
                 if (match(TokenType::SEMICOLON)) {
                     function->is_extern = true; // declaration, resolved locally or by the linker
-                } else {
+                }
+                else {
                     if (is_extern) {
                         add_error("extern function definition is not supported", name_line, name_column);
-                        recover_top_level(); continue;
+                        recover_top_level();
+                        continue;
                     }
                     function->is_extern = false;
                     function->body = parse_block_statement();
-                    if (!function->body) { recover_top_level(); continue; }
+                    if (!function->body) {
+                        recover_top_level();
+                        continue;
+                    }
                 }
                 program->functions.push_back(std::move(function));
             }
@@ -555,32 +536,55 @@ namespace oscc::frontend {
                     uint32_t array_size = 0;
                     bool inferred_array = false;
                     if (match(TokenType::LBRACKET)) {
-                        if (check(TokenType::RBRACKET)) inferred_array = true;
+                        if (check(TokenType::RBRACKET)) {
+                            inferred_array = true;
+                        }
                         else {
-                            int64_t bits = 0; Type literal_type{};
+                            int64_t bits = 0;
+                            Type literal_type{};
                             if (!check(TokenType::INT_LITERAL) ||
                                 !parse_integer_literal(_current_token.value, bits, literal_type) ||
-                                std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                                add_error("array size must be positive and in range", _current_token.line, _current_token.column);
-                                valid = false; break;
+                                std::bit_cast<uint64_t>(bits) == 0 ||
+                                std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
+                                add_error(
+                                    "array size must be positive and in range",
+                                    _current_token.line,
+                                    _current_token.column
+                                );
+                                valid = false;
+                                break;
                             }
                             array_size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
                             advance();
                         }
-                        if (!expect(TokenType::RBRACKET)) { valid = false; break; }
-                        if (!parse_array_extents(type)) { valid = false; break; }
+                        if (!expect(TokenType::RBRACKET)) {
+                            valid = false;
+                            break;
+                        }
+                        if (!parse_array_extents(type)) {
+                            valid = false;
+                            break;
+                        }
                     }
                     ExprPtr initializer;
                     if (match(TokenType::ASSIGN)) {
                         initializer = parse_initializer();
-                        if (!initializer) { valid = false; break; }
+                        if (!initializer) {
+                            valid = false;
+                            break;
+                        }
                     }
                     if (inferred_array) {
                         array_size = initializer ? infer_array_bound(*initializer) : 0;
-                        if (!array_size) { add_error("array requires an inferable bound", name_line, name_column); valid = false; break; }
+                        if (!array_size) {
+                            add_error("array requires an inferable bound", name_line, name_column);
+                            valid = false;
+                            break;
+                        }
                     }
-                    if (is_extern && initializer)
+                    if (is_extern && initializer) {
                         add_error("extern variable cannot have an initializer", name_line, name_column);
+                    }
                     auto global = std::make_unique<GlobalVar>();
                     global->type = type;
                     global->name = std::move(name);
@@ -591,19 +595,24 @@ namespace oscc::frontend {
                     global->line = name_line;
                     global->column = name_column;
                     program->globals.push_back(std::move(global));
-                    if (!match(TokenType::COMMA)) break;
+                    if (!match(TokenType::COMMA)) {
+                        break;
+                    }
                     type = base_type;
                     parse_pointer_declarator(type);
                     if (!check(TokenType::IDENTIFIER)) {
                         add_error("expected identifier", _current_token.line, _current_token.column);
-                        valid = false; break;
+                        valid = false;
+                        break;
                     }
                     name = _current_token.value;
                     name_line = _current_token.line;
                     name_column = _current_token.column;
                     advance();
                 }
-                if (!valid || !expect(TokenType::SEMICOLON)) recover_top_level();
+                if (!valid || !expect(TokenType::SEMICOLON)) {
+                    recover_top_level();
+                }
             }
         }
 
@@ -612,12 +621,21 @@ namespace oscc::frontend {
         const auto same_type = [&](const auto& self, const Type& a, const Type& b) -> bool {
             if (a.kind != b.kind || a.pointer_depth != b.pointer_depth || a.struct_name != b.struct_name ||
                 a.is_unsigned != b.is_unsigned || a.is_pointee_const != b.is_pointee_const ||
-                a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth) return false;
-            if (a.kind != TypeKind::FUNCTION_POINTER) return true;
+                a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth) {
+                return false;
+            }
+            if (a.kind != TypeKind::FUNCTION_POINTER) {
+                return true;
+            }
             if (!a.fn_return_type || !b.fn_return_type || !self(self, *a.fn_return_type, *b.fn_return_type) ||
-                a.fn_param_types.size() != b.fn_param_types.size()) return false;
-            for (size_t i = 0; i < a.fn_param_types.size(); ++i)
-                if (!self(self, a.fn_param_types[i], b.fn_param_types[i])) return false;
+                a.fn_param_types.size() != b.fn_param_types.size()) {
+                return false;
+            }
+            for (size_t i = 0; i < a.fn_param_types.size(); ++i) {
+                if (!self(self, a.fn_param_types[i], b.fn_param_types[i])) {
+                    return false;
+                }
+            }
             return true;
         };
         std::vector<std::unique_ptr<Function>> canonical;
@@ -631,33 +649,47 @@ namespace oscc::frontend {
             }
             auto& first = canonical[found->second];
             bool compatible = same_type(same_type, first->return_type, function->return_type) &&
-                first->parameters.size() == function->parameters.size();
-            if (compatible) for (size_t i = 0; i < first->parameters.size(); ++i)
-                if (!same_type(same_type, first->parameters[i].type, function->parameters[i].type)) compatible = false;
+                              first->parameters.size() == function->parameters.size();
+            if (compatible) {
+                for (size_t i = 0; i < first->parameters.size(); ++i) {
+                    if (!same_type(same_type, first->parameters[i].type, function->parameters[i].type)) {
+                        compatible = false;
+                    }
+                }
+            }
             // A later declaration without static inherits previous internal
             // linkage; a first external declaration cannot become static.
-            if (!first->is_static && function->is_static) compatible = false;
-            if (first->is_static) function->is_static = true;
-            if (!compatible) add_error("incompatible function declarations for '" + function->name + "'", function->line, function->column);
-            else if (!first->is_extern && !function->is_extern)
-                add_error("duplicate function definition '" + function->name + "'", function->line, function->column);
-            else if (first->is_extern && !function->is_extern) first = std::move(function);
+            if (!first->is_static && function->is_static) {
+                compatible = false;
+            }
+            if (first->is_static) {
+                function->is_static = true;
+            }
+            if (!compatible) {
+                add_error(
+                    "incompatible function declarations for '" + function->name + "'",
+                    function->line,
+                    function->column
+                );
+            }
+            else if (!first->is_extern && !function->is_extern) {
+                add_error(
+                    "duplicate function definition '" + function->name + "'", function->line, function->column
+                );
+            }
+            else if (first->is_extern && !function->is_extern) {
+                first = std::move(function);
+            }
         }
         program->functions = std::move(canonical);
         return program;
     }
 
     bool Parser::is_type_specifier_token(TokenType type) const {
-        return type == TokenType::INT ||
-            type == TokenType::CHAR ||
-            type == TokenType::VOID ||
-            type == TokenType::BOOL ||
-            type == TokenType::FLOAT ||
-            type == TokenType::DOUBLE ||
-            type == TokenType::SHORT ||
-            type == TokenType::LONG ||
-            type == TokenType::UNSIGNED ||
-            type == TokenType::SIGNED;
+        return type == TokenType::INT || type == TokenType::CHAR || type == TokenType::VOID ||
+               type == TokenType::BOOL || type == TokenType::FLOAT || type == TokenType::DOUBLE ||
+               type == TokenType::SHORT || type == TokenType::LONG || type == TokenType::UNSIGNED ||
+               type == TokenType::SIGNED;
     }
 
     bool Parser::is_type_qualifier_token(TokenType type) const {
@@ -669,10 +701,8 @@ namespace oscc::frontend {
     }
 
     bool Parser::is_named_type_name(const std::string& name) const {
-        return _struct_names.count(name) > 0 ||
-            _enum_names.count(name) > 0 ||
-            _union_names.count(name) > 0 ||
-            _type_aliases.count(name) > 0;
+        return _struct_names.count(name) > 0 || _enum_names.count(name) > 0 || _union_names.count(name) > 0 ||
+               _type_aliases.count(name) > 0;
     }
 
     bool Parser::is_type_start_token(TokenType type, const std::string& value) const {
@@ -680,9 +710,7 @@ namespace oscc::frontend {
             return true;
         }
 
-        if (type == TokenType::STRUCT ||
-            type == TokenType::ENUM ||
-            type == TokenType::UNION) {
+        if (type == TokenType::STRUCT || type == TokenType::ENUM || type == TokenType::UNION) {
             return true;
         }
 
@@ -738,14 +766,9 @@ namespace oscc::frontend {
                 return;
             }
 
-            if (check(TokenType::IF) ||
-                check(TokenType::WHILE) ||
-                check(TokenType::DO) ||
-                check(TokenType::FOR) ||
-                check(TokenType::RETURN) ||
-                check(TokenType::BREAK) ||
-                check(TokenType::CONTINUE) ||
-                check(TokenType::SWITCH)) {
+            if (check(TokenType::IF) || check(TokenType::WHILE) || check(TokenType::DO) ||
+                check(TokenType::FOR) || check(TokenType::RETURN) || check(TokenType::BREAK) ||
+                check(TokenType::CONTINUE) || check(TokenType::SWITCH)) {
                 return;
             }
 

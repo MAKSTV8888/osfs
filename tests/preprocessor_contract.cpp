@@ -14,7 +14,9 @@ static bool write_file(const fs::path& path, const std::string& contents) {
 }
 
 int main(int argc, char* argv[]) {
-    if (argc != 2) return 1;
+    if (argc != 2) {
+        return 1;
+    }
 
     const fs::path input = fs::path(argv[1]) / "preprocessor_contract_fixture.cp";
     const fs::path header = fs::path(argv[1]) / "preprocessor_contract_fixture.hp";
@@ -28,29 +30,39 @@ int main(int argc, char* argv[]) {
         }
     } cleanup{ input, header };
 
-    if (!write_file(input, "int main() { return @1; }\n")) return 1;
+    if (!write_file(input, "int main() { return @1; }\n")) {
+        return 1;
+    }
     oscc::frontend::Preprocessor preprocessor("");
     if (preprocessor.process(input.string()) || !preprocessor.has_errors()) {
         std::cerr << "invalid token must fail process()\n";
         return 1;
     }
 
-    if (!write_file(input, "int main() { return 0; }\n")) return 1;
+    if (!write_file(input, "int main() { return 0; }\n")) {
+        return 1;
+    }
     if (!preprocessor.process(input.string()) || preprocessor.has_errors()) {
         std::cerr << "valid input must succeed after a failed run\n";
         return 1;
     }
 
     if (!write_file(header, "#unknown x\n") ||
-        !write_file(input, "#include \"preprocessor_contract_fixture.hp\"\n")) return 1;
+        !write_file(input, "#include \"preprocessor_contract_fixture.hp\"\n")) {
+        return 1;
+    }
     if (preprocessor.process(input.string()) || !preprocessor.has_errors()) {
         std::cerr << "error in an include must fail process()\n";
         return 1;
     }
 
-    if (!write_file(header, "#define VALUE 1\n") ||
-        !write_file(input, "#include \"preprocessor_contract_fixture.hp\"\n"
-                           "int main() { return VALUE; }\n")) return 1;
+    if (!write_file(header, "#define VALUE 1\n") || !write_file(
+                                                        input,
+                                                        "#include \"preprocessor_contract_fixture.hp\"\n"
+                                                        "int main() { return VALUE; }\n"
+                                                    )) {
+        return 1;
+    }
     if (!preprocessor.process(input.string()) || preprocessor.has_errors()) {
         std::cerr << "valid include must succeed after an include error\n";
         return 1;

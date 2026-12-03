@@ -44,7 +44,8 @@ char* memmove(char* dst, const char* src, size_t count) {
             i--;
             dst[i] = src[i];
         }
-    } else {
+    }
+    else {
         i = 0;
         while (i < count) {
             dst[i] = src[i];

@@ -93,10 +93,8 @@ namespace oscc::frontend {
         Type type = base_type;
         parse_pointer_declarator(type);
 
-        const bool is_function_pointer_decl =
-            check(TokenType::LPAREN) &&
-            _token_index < _tokens.size() &&
-            _tokens[_token_index].type == TokenType::STAR;
+        const bool is_function_pointer_decl = check(TokenType::LPAREN) && _token_index < _tokens.size() &&
+                                              _tokens[_token_index].type == TokenType::STAR;
 
         if (is_function_pointer_decl) {
             Type fp_type{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
@@ -111,11 +109,7 @@ namespace oscc::frontend {
             }
 
             if (!check(TokenType::IDENTIFIER)) {
-                add_error(
-                    "expected variable name",
-                    _current_token.line,
-                    _current_token.column
-                );
+                add_error("expected variable name", _current_token.line, _current_token.column);
                 return nullptr;
             }
 
@@ -130,8 +124,11 @@ namespace oscc::frontend {
                 fp_type = type;
                 ++fp_type.pointer_depth;
                 ++fp_type.array_pointer_depth;
-                if (!parse_array_extents(fp_type)) return nullptr;
-            } else if (!try_parse_function_pointer_type(fp_type)) {
+                if (!parse_array_extents(fp_type)) {
+                    return nullptr;
+                }
+            }
+            else if (!try_parse_function_pointer_type(fp_type)) {
                 return nullptr;
             }
 
@@ -149,13 +146,7 @@ namespace oscc::frontend {
             }
 
             return std::make_unique<VarDeclStmt>(
-                fp_type,
-                std::move(name),
-                0,
-                is_static,
-                std::move(initializer),
-                line,
-                column
+                fp_type, std::move(name), 0, is_static, std::move(initializer), line, column
             );
         }
 
@@ -171,36 +162,69 @@ namespace oscc::frontend {
             uint32_t array_size = 0;
             bool inferred_array = false;
             if (match(TokenType::LBRACKET)) {
-                if (check(TokenType::RBRACKET)) inferred_array = true;
+                if (check(TokenType::RBRACKET)) {
+                    inferred_array = true;
+                }
                 else {
-                    int64_t bits = 0; Type literal_type{};
-                    if (!check(TokenType::INT_LITERAL) || !parse_integer_literal(_current_token.value, bits, literal_type) ||
+                    int64_t bits = 0;
+                    Type literal_type{};
+                    if (!check(TokenType::INT_LITERAL) ||
+                        !parse_integer_literal(_current_token.value, bits, literal_type) ||
                         std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                        add_error("array size must be positive and in range", _current_token.line, _current_token.column); return nullptr;
+                        add_error(
+                            "array size must be positive and in range",
+                            _current_token.line,
+                            _current_token.column
+                        );
+                        return nullptr;
                     }
                     array_size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
                     advance();
                 }
-                if (!expect(TokenType::RBRACKET)) return nullptr;
-                if (!parse_array_extents(type)) return nullptr;
+                if (!expect(TokenType::RBRACKET)) {
+                    return nullptr;
+                }
+                if (!parse_array_extents(type)) {
+                    return nullptr;
+                }
             }
             ExprPtr initializer;
             if (match(TokenType::ASSIGN)) {
                 initializer = parse_initializer();
-                if (!initializer) return nullptr;
+                if (!initializer) {
+                    return nullptr;
+                }
             }
             if (inferred_array) {
                 array_size = initializer ? infer_array_bound(*initializer) : 0;
-                if (!array_size) { add_error("array requires an inferable bound", name_line, name_column); return nullptr; }
+                if (!array_size) {
+                    add_error("array requires an inferable bound", name_line, name_column);
+                    return nullptr;
+                }
             }
-            declarations.push_back(std::make_unique<VarDeclStmt>(type, std::move(name), array_size, is_static,
-                std::move(initializer), name_line, name_column));
-            if (!match(TokenType::COMMA)) break;
+            declarations.push_back(
+                std::make_unique<VarDeclStmt>(
+                    type,
+                    std::move(name),
+                    array_size,
+                    is_static,
+                    std::move(initializer),
+                    name_line,
+                    name_column
+                )
+            );
+            if (!match(TokenType::COMMA)) {
+                break;
+            }
             type = base_type;
             parse_pointer_declarator(type);
         }
-        if (!expect(TokenType::SEMICOLON)) return nullptr;
-        if (declarations.size() == 1) return std::move(declarations.front());
+        if (!expect(TokenType::SEMICOLON)) {
+            return nullptr;
+        }
+        if (declarations.size() == 1) {
+            return std::move(declarations.front());
+        }
         return std::make_unique<DeclGroupStmt>(std::move(declarations), line, column);
     }
 
@@ -239,11 +263,7 @@ namespace oscc::frontend {
         }
 
         return std::make_unique<IfStmt>(
-            std::move(condition),
-            std::move(then_branch),
-            std::move(else_branch),
-            line,
-            column
+            std::move(condition), std::move(then_branch), std::move(else_branch), line, column
         );
     }
 
@@ -392,12 +412,7 @@ namespace oscc::frontend {
         }
 
         return std::make_unique<ForStmt>(
-            std::move(init),
-            std::move(condition),
-            std::move(update),
-            std::move(body),
-            line,
-            column
+            std::move(init), std::move(condition), std::move(update), std::move(body), line, column
         );
     }
 
@@ -435,11 +450,7 @@ namespace oscc::frontend {
         }
 
         if (!check(TokenType::SEMICOLON)) {
-            add_error(
-                "expected ';' after expression",
-                expression->line,
-                expression->column
-            );
+            add_error("expected ';' after expression", expression->line, expression->column);
             return nullptr;
         }
 
@@ -497,10 +508,8 @@ namespace oscc::frontend {
 
                 std::vector<StmtPtr> body;
 
-                while (!check(TokenType::CASE) &&
-                    !check(TokenType::DEFAULT) &&
-                    !check(TokenType::RBRACE) &&
-                    !check(TokenType::END_OF_FILE)) {
+                while (!check(TokenType::CASE) && !check(TokenType::DEFAULT) && !check(TokenType::RBRACE) &&
+                       !check(TokenType::END_OF_FILE)) {
                     if (check(TokenType::FILE_END)) {
                         advance();
                         continue;
@@ -534,10 +543,8 @@ namespace oscc::frontend {
 
                 std::vector<StmtPtr> body;
 
-                while (!check(TokenType::CASE) &&
-                    !check(TokenType::DEFAULT) &&
-                    !check(TokenType::RBRACE) &&
-                    !check(TokenType::END_OF_FILE)) {
+                while (!check(TokenType::CASE) && !check(TokenType::DEFAULT) && !check(TokenType::RBRACE) &&
+                       !check(TokenType::END_OF_FILE)) {
                     if (check(TokenType::FILE_END)) {
                         advance();
                         continue;
@@ -559,11 +566,7 @@ namespace oscc::frontend {
                 continue;
             }
 
-            add_error(
-                "expected 'case' or 'default' in switch",
-                _current_token.line,
-                _current_token.column
-            );
+            add_error("expected 'case' or 'default' in switch", _current_token.line, _current_token.column);
             return nullptr;
         }
 
@@ -572,11 +575,7 @@ namespace oscc::frontend {
         }
 
         return std::make_unique<SwitchStmt>(
-            std::move(condition),
-            std::move(cases),
-            std::move(default_clause),
-            line,
-            column
+            std::move(condition), std::move(cases), std::move(default_clause), line, column
         );
     }
 

@@ -13,11 +13,17 @@ namespace oscc::codegen {
             layout.name = struct_def->name;
             target::AggregateLayout resolved;
             std::string error;
-            if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::STRUCT, layout.name, resolved, error)) continue;
+            if (!target::resolve_aggregate_layout(
+                    program, oscc::frontend::TypeKind::STRUCT, layout.name, resolved, error
+                )) {
+                continue;
+            }
             layout.total_size = static_cast<uint32_t>(resolved.size);
             layout.alignment = static_cast<uint32_t>(resolved.alignment);
             layout.fields = struct_def->fields;
-            for (const auto offset : resolved.offsets) layout.field_offsets.push_back(static_cast<uint32_t>(offset));
+            for (const auto offset : resolved.offsets) {
+                layout.field_offsets.push_back(static_cast<uint32_t>(offset));
+            }
 
             _struct_layouts.emplace(struct_def->name, std::move(layout));
         }
@@ -50,11 +56,17 @@ namespace oscc::codegen {
             layout.name = union_def->name;
             target::AggregateLayout resolved;
             std::string error;
-            if (!target::resolve_aggregate_layout(program, oscc::frontend::TypeKind::UNION, layout.name, resolved, error)) continue;
+            if (!target::resolve_aggregate_layout(
+                    program, oscc::frontend::TypeKind::UNION, layout.name, resolved, error
+                )) {
+                continue;
+            }
             layout.total_size = static_cast<uint32_t>(resolved.size);
             layout.alignment = static_cast<uint32_t>(resolved.alignment);
             layout.fields = union_def->fields;
-            for (const auto offset : resolved.offsets) layout.field_offsets.push_back(static_cast<uint32_t>(offset));
+            for (const auto offset : resolved.offsets) {
+                layout.field_offsets.push_back(static_cast<uint32_t>(offset));
+            }
 
             _union_layouts.emplace(union_def->name, std::move(layout));
         }
@@ -77,9 +89,12 @@ namespace oscc::codegen {
         uint32_t& out_offset,
         oscc::frontend::Type& out_type
     ) const {
-        const auto& layouts = aggregate_kind == oscc::frontend::TypeKind::UNION ? _union_layouts : _struct_layouts;
+        const auto& layouts =
+            aggregate_kind == oscc::frontend::TypeKind::UNION ? _union_layouts : _struct_layouts;
         const auto found = layouts.find(struct_name);
-        if (found == layouts.end()) return false;
+        if (found == layouts.end()) {
+            return false;
+        }
         const auto& layout = found->second;
         for (size_t i = 0; i < layout.fields.size(); ++i) {
             if (layout.fields[i].name == field_name) {

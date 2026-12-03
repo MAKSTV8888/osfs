@@ -4,9 +4,9 @@
 
 namespace display {
 
-    static HWND                    g_hwnd = nullptr;
-    static int                     g_width = 0;
-    static int                     g_height = 0;
+    static HWND g_hwnd = nullptr;
+    static int g_width = 0;
+    static int g_height = 0;
     static ID3D11Device* g_pd3dDevice = nullptr;
     static ID3D11DeviceContext* g_pd3dContext = nullptr;
     static IDXGISwapChain* g_pSwapChain = nullptr;
@@ -41,10 +41,19 @@ namespace display {
             L"OSFS_Display_Window",
             L"OSFS",
             WS_OVERLAPPEDWINDOW,
-            100, 100, width, height,
-            nullptr, nullptr, hInstance, nullptr);
+            100,
+            100,
+            width,
+            height,
+            nullptr,
+            nullptr,
+            hInstance,
+            nullptr
+        );
 
-        if (!g_hwnd) return false;
+        if (!g_hwnd) {
+            return false;
+        }
 
         DXGI_SWAP_CHAIN_DESC sd = {};
         sd.BufferCount = 1;
@@ -60,12 +69,23 @@ namespace display {
 
         D3D_FEATURE_LEVEL featureLevel;
         HRESULT hr = D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-            nullptr, 0, D3D11_SDK_VERSION,
-            &sd, &g_pSwapChain, &g_pd3dDevice,
-            &featureLevel, &g_pd3dContext);
+            nullptr,
+            D3D_DRIVER_TYPE_HARDWARE,
+            nullptr,
+            0,
+            nullptr,
+            0,
+            D3D11_SDK_VERSION,
+            &sd,
+            &g_pSwapChain,
+            &g_pd3dDevice,
+            &featureLevel,
+            &g_pd3dContext
+        );
 
-        if (FAILED(hr)) return false;
+        if (FAILED(hr)) {
+            return false;
+        }
 
         ID3D11Texture2D* pBackBuffer = nullptr;
         g_pSwapChain->GetBuffer(0, IID_PPV_ARGS(&pBackBuffer));
@@ -81,28 +101,55 @@ namespace display {
     }
 
     void Shutdown() {
-        if (g_pRenderView) { g_pRenderView->Release();   g_pRenderView = nullptr; }
-        if (g_pSwapChain) { g_pSwapChain->Release();    g_pSwapChain = nullptr; }
-        if (g_pd3dContext) { g_pd3dContext->Release();   g_pd3dContext = nullptr; }
-        if (g_pd3dDevice) { g_pd3dDevice->Release();    g_pd3dDevice = nullptr; }
-        if (g_hwnd) { DestroyWindow(g_hwnd);       g_hwnd = nullptr; }
+        if (g_pRenderView) {
+            g_pRenderView->Release();
+            g_pRenderView = nullptr;
+        }
+        if (g_pSwapChain) {
+            g_pSwapChain->Release();
+            g_pSwapChain = nullptr;
+        }
+        if (g_pd3dContext) {
+            g_pd3dContext->Release();
+            g_pd3dContext = nullptr;
+        }
+        if (g_pd3dDevice) {
+            g_pd3dDevice->Release();
+            g_pd3dDevice = nullptr;
+        }
+        if (g_hwnd) {
+            DestroyWindow(g_hwnd);
+            g_hwnd = nullptr;
+        }
     }
 
-    HWND GetHwnd() { return g_hwnd; }
-    int  GetWidth() { return g_width; }
-    int  GetHeight() { return g_height; }
+    HWND GetHwnd() {
+        return g_hwnd;
+    }
+    int GetWidth() {
+        return g_width;
+    }
+    int GetHeight() {
+        return g_height;
+    }
 
-    ID3D11Device* GetDevice() { return g_pd3dDevice; }
-    ID3D11DeviceContext* GetContext() { return g_pd3dContext; }
+    ID3D11Device* GetDevice() {
+        return g_pd3dDevice;
+    }
+    ID3D11DeviceContext* GetContext() {
+        return g_pd3dContext;
+    }
 
     void BeginFrame() {
-        if (g_pd3dContext && g_pRenderView)
+        if (g_pd3dContext && g_pRenderView) {
             g_pd3dContext->OMSetRenderTargets(1, &g_pRenderView, nullptr);
+        }
     }
 
     void EndFrame() {
-        if (g_pSwapChain)
+        if (g_pSwapChain) {
             g_pSwapChain->Present(1, 0);
+        }
     }
 
     void Clear(float r, float g, float b, float a) {

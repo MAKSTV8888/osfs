@@ -41,19 +41,26 @@ namespace oscc::semantic {
 
             if (_globals.find(global->name) != _globals.end()) {
                 report_error(
-                    "global variable '" + global->name + "' is already defined",
-                    global->line,
-                    global->column
+                    "global variable '" + global->name + "' is already defined", global->line, global->column
                 );
                 continue;
             }
 
             if (!_allow_extended_aggregates && (global->array_size || is_aggregate_type(global->type))) {
-                const uint64_t bytes = uint64_t{compute_type_size(global->type)} * (global->array_size ? global->array_size : 1);
-                if (!bytes || bytes > uint64_t{runtime::MAX_GLOBALS} * 8)
-                    report_error("global object exceeds available global storage or has unknown type", global->line, global->column);
+                const uint64_t bytes = uint64_t{ compute_type_size(global->type) } *
+                                       (global->array_size ? global->array_size : 1);
+                if (!bytes || bytes > uint64_t{ runtime::MAX_GLOBALS } * 8) {
+                    report_error(
+                        "global object exceeds available global storage or has unknown type",
+                        global->line,
+                        global->column
+                    );
+                }
             }
-            _globals.emplace(global->name, VariableSymbol{ global->type, global->array_size != 0, global->array_size, true });
+            _globals.emplace(
+                global->name,
+                VariableSymbol{ global->type, global->array_size != 0, global->array_size, true }
+            );
 
             if (global->is_extern) {
                 if (global->initializer) {
@@ -67,29 +74,46 @@ namespace oscc::semantic {
                 continue;
             }
 
-            if (global->initializer) analyze_initializer(*global->initializer, global->type, global->array_size);
+            if (global->initializer) {
+                analyze_initializer(*global->initializer, global->type, global->array_size);
+            }
 
             if (global->type.is_const && !global->initializer) {
                 report_error(
-                    "const variable '" + global->name + "' must be initialized",
-                    global->line,
-                    global->column
+                    "const variable '" + global->name + "' must be initialized", global->line, global->column
                 );
             }
         }
 
         for (const auto& function : program.functions) {
-            if (!function) continue;
-            if (function->is_static && function->is_extern)
+            if (!function) {
+                continue;
+            }
+            if (function->is_static && function->is_extern) {
                 report_error("static function declared but not defined", function->line, function->column);
-            if (is_aggregate_type(function->return_type) && !compute_type_size(function->return_type))
-                report_error("aggregate function return has incomplete or invalid type", function->line, function->column);
-            for (const auto& parameter : function->parameters)
-                if (is_aggregate_type(parameter.type) && !compute_type_size(parameter.type))
-                    report_error("aggregate function parameter has incomplete or invalid type", function->line, function->column);
-            if (function->name == "main" && is_aggregate_type(function->return_type))
+            }
+            if (is_aggregate_type(function->return_type) && !compute_type_size(function->return_type)) {
+                report_error(
+                    "aggregate function return has incomplete or invalid type",
+                    function->line,
+                    function->column
+                );
+            }
+            for (const auto& parameter : function->parameters) {
+                if (is_aggregate_type(parameter.type) && !compute_type_size(parameter.type)) {
+                    report_error(
+                        "aggregate function parameter has incomplete or invalid type",
+                        function->line,
+                        function->column
+                    );
+                }
+            }
+            if (function->name == "main" && is_aggregate_type(function->return_type)) {
                 report_error("main cannot return an aggregate", function->line, function->column);
-            if (!function->is_extern) analyze_function(*function);
+            }
+            if (!function->is_extern) {
+                analyze_function(*function);
+            }
         }
 
         return _errors.empty();

@@ -49,7 +49,7 @@ FUNC_PARAM_COUNT    equ 12
 FUNC_FRAME_SIZE     equ 16
 FUNC_SIZE           equ 24
 
-; Instruction layout (packed, 5 bytes)
+; Instruction layout (packed, 9 bytes)
 INSTR_OPCODE        equ 0
 INSTR_OPERAND       equ 1
 INSTR_SIZE          equ 9

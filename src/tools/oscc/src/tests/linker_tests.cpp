@@ -150,7 +150,7 @@ int run_linker_tests() {
             static int helper(void) { data[3] = 22; return data[3]; }
             int main(void) { return left() + helper(); }
         )");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
 
     check("private function address relocates locally", [&]() {
@@ -162,25 +162,31 @@ int run_linker_tests() {
             int left(void); static int value(void) { return 2; }
             int main(void) { return left() + value(); }
         )");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
 
     check("private function cannot satisfy an external import", [&]() {
-        auto a = compile_module("static int hidden(void) { return 42; } int visible(void) { return hidden(); }");
+        auto a =
+            compile_module("static int hidden(void) { return 42; } int visible(void) { return hidden(); }");
         auto b = compile_module("int hidden(void); int main(void) { return hidden(); }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "undefined symbol: hidden");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "undefined symbol: hidden");
     }());
 
     check("old v10 objects require recompilation", [&]() {
         auto compiled = compile_module("int main(void) { return 0; }");
-        if (!compiled.success) return false;
+        if (!compiled.success) {
+            return false;
+        }
         auto object = write_object(compiled);
-        if (object.size() < sizeof(oscc::codegen::ObjectHeader)) return false;
+        if (object.size() < sizeof(oscc::codegen::ObjectHeader)) {
+            return false;
+        }
         oscc::codegen::ObjectHeader header{};
         std::memcpy(&header, object.data(), sizeof(header));
         header.version = 10;
         std::memcpy(object.data(), &header, sizeof(header));
-        return link_fails({object}, "unsupported object file version");
+        return link_fails({ object }, "unsupported object file version");
     }());
 
     check("linked initialized global and static arrays", [&]() {
@@ -193,27 +199,27 @@ int run_linker_tests() {
             int get(void);
             int main(void) { static int more[] = {1, 2}; return get() + more[0]; }
         )");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
 
     check("linked multidimensional array signature mismatch rejected", [&]() {
         auto a = compile_module("int data[2][3];");
         auto b = compile_module("extern int data[2][4]; int main(void) { return data[0][0]; }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "storage size mismatch");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "storage size mismatch");
     }());
 
     // ---- Basic link ----
     std::cout << "-- Basic Link --\n";
 
-    check("link two modules with extern function",
-        [&]() {
-            auto math = compile_module(R"(
+    check("link two modules with extern function", [&]() {
+        auto math = compile_module(R"(
                 int add(int a, int b) {
                     return a + b;
                 }
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern int add(int a, int b);
 
                 int main() {
@@ -221,17 +227,18 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!math.success || !main_mod.success) return false;
+        if (!math.success || !main_mod.success) {
+            return false;
+        }
 
-            auto math_obj = write_object(math);
-            auto main_obj = write_object(main_mod);
+        auto math_obj = write_object(math);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ math_obj, main_obj }) == 5;
-        }());
+        return link_and_run({ math_obj, main_obj }) == 5;
+    }());
 
-    check("link with multiple functions",
-        [&]() {
-            auto math = compile_module(R"(
+    check("link with multiple functions", [&]() {
+        auto math = compile_module(R"(
                 int add(int a, int b) {
                     return a + b;
                 }
@@ -241,7 +248,7 @@ int run_linker_tests() {
                 }
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern int add(int a, int b);
                 extern int multiply(int a, int b);
 
@@ -250,29 +257,30 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!math.success || !main_mod.success) return false;
+        if (!math.success || !main_mod.success) {
+            return false;
+        }
 
-            auto math_obj = write_object(math);
-            auto main_obj = write_object(main_mod);
+        auto math_obj = write_object(math);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ math_obj, main_obj }) == 25;
-        }());
+        return link_and_run({ math_obj, main_obj }) == 25;
+    }());
 
-    check("link three modules",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link three modules", [&]() {
+        auto mod_a = compile_module(R"(
                 int get_ten() {
                     return 10;
                 }
             )");
 
-            auto mod_b = compile_module(R"(
+        auto mod_b = compile_module(R"(
                 int get_twenty() {
                     return 20;
                 }
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern int get_ten();
                 extern int get_twenty();
 
@@ -281,21 +289,22 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!mod_a.success || !mod_b.success || !main_mod.success) return false;
+        if (!mod_a.success || !mod_b.success || !main_mod.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto obj_b = write_object(mod_b);
-            auto main_obj = write_object(main_mod);
+        auto obj_a = write_object(mod_a);
+        auto obj_b = write_object(mod_b);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ obj_a, obj_b, main_obj }) == 30;
-        }());
+        return link_and_run({ obj_a, obj_b, main_obj }) == 30;
+    }());
 
     // ---- Link errors ----
     std::cout << "\n-- Link Errors --\n";
 
-    check("link error: undefined symbol",
-        [&]() {
-            auto main_mod = compile_module(R"(
+    check("link error: undefined symbol", [&]() {
+        auto main_mod = compile_module(R"(
                 extern int missing_func();
 
                 int main() {
@@ -303,53 +312,56 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!main_mod.success) return false;
+        if (!main_mod.success) {
+            return false;
+        }
 
-            auto main_obj = write_object(main_mod);
+        auto main_obj = write_object(main_mod);
 
-            return link_fails({ main_obj }, "undefined symbol");
-        }());
+        return link_fails({ main_obj }, "undefined symbol");
+    }());
 
-    check("link error: no main",
-        [&]() {
-            auto mod = compile_module(R"(
+    check("link error: no main", [&]() {
+        auto mod = compile_module(R"(
                 int helper() {
                     return 42;
                 }
             )");
 
-            if (!mod.success) return false;
+        if (!mod.success) {
+            return false;
+        }
 
-            auto obj = write_object(mod);
+        auto obj = write_object(mod);
 
-            return link_fails({ obj }, "main");
-        }());
+        return link_fails({ obj }, "main");
+    }());
 
-    check("link error: duplicate symbol",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link error: duplicate symbol", [&]() {
+        auto mod_a = compile_module(R"(
                 int foo() {
                     return 1;
                 }
             )");
 
-            auto mod_b = compile_module(R"(
+        auto mod_b = compile_module(R"(
                 int foo() {
                     return 2;
                 }
             )");
 
-            if (!mod_a.success || !mod_b.success) return false;
+        if (!mod_a.success || !mod_b.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto obj_b = write_object(mod_b);
+        auto obj_a = write_object(mod_a);
+        auto obj_b = write_object(mod_b);
 
-            return link_fails({ obj_a, obj_b }, "duplicate symbol");
-        }());
+        return link_fails({ obj_a, obj_b }, "duplicate symbol");
+    }());
 
-    check("link error: undefined global variable",
-        [&]() {
-            auto main_mod = compile_module(R"(
+    check("link error: undefined global variable", [&]() {
+        auto main_mod = compile_module(R"(
                 extern int missing_var;
 
                 int main() {
@@ -357,20 +369,21 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!main_mod.success) return false;
+        if (!main_mod.success) {
+            return false;
+        }
 
-            auto main_obj = write_object(main_mod);
+        auto main_obj = write_object(main_mod);
 
-            return link_fails({ main_obj }, "undefined symbol");
-        }());
+        return link_fails({ main_obj }, "undefined symbol");
+    }());
 
-    check("link error: duplicate global variable",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link error: duplicate global variable", [&]() {
+        auto mod_a = compile_module(R"(
                 int shared_var = 1;
             )");
 
-            auto mod_b = compile_module(R"(
+        auto mod_b = compile_module(R"(
                 int shared_var = 2;
 
                 int main() {
@@ -378,24 +391,25 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!mod_a.success || !mod_b.success) return false;
+        if (!mod_a.success || !mod_b.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto obj_b = write_object(mod_b);
+        auto obj_a = write_object(mod_a);
+        auto obj_b = write_object(mod_b);
 
-            return link_fails({ obj_a, obj_b }, "duplicate symbol");
-        }());
+        return link_fails({ obj_a, obj_b }, "duplicate symbol");
+    }());
 
     // ---- Globals and Strings ----
     std::cout << "\n-- Globals and Strings --\n";
 
-    check("link modules with extern global variable",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link modules with extern global variable", [&]() {
+        auto mod_a = compile_module(R"(
                 int shared_val = 42;
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern int shared_val;
 
                 int main() {
@@ -403,24 +417,25 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!mod_a.success || !main_mod.success) return false;
+        if (!mod_a.success || !main_mod.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto main_obj = write_object(main_mod);
+        auto obj_a = write_object(mod_a);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ obj_a, main_obj }) == 42;
-        }());
+        return link_and_run({ obj_a, main_obj }) == 42;
+    }());
 
-    check("link modules modifying shared global variable",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link modules modifying shared global variable", [&]() {
+        auto mod_a = compile_module(R"(
                 int counter = 10;
                 void inc_counter() {
                     counter = counter + 5;
                 }
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern int counter;
                 extern void inc_counter();
 
@@ -430,23 +445,24 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!mod_a.success || !main_mod.success) return false;
+        if (!mod_a.success || !main_mod.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto main_obj = write_object(main_mod);
+        auto obj_a = write_object(mod_a);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ obj_a, main_obj }) == 15;
-        }());
+        return link_and_run({ obj_a, main_obj }) == 15;
+    }());
 
-    check("link modules passing string pointers",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link modules passing string pointers", [&]() {
+        auto mod_a = compile_module(R"(
                 char* get_message() {
                     return "hello";
                 }
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern char* get_message();
 
                 int main() {
@@ -455,23 +471,24 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!mod_a.success || !main_mod.success) return false;
+        if (!mod_a.success || !main_mod.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto main_obj = write_object(main_mod);
+        auto obj_a = write_object(mod_a);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ obj_a, main_obj }) == 101;
-        }());
+        return link_and_run({ obj_a, main_obj }) == 101;
+    }());
 
-    check("link modules with multiple strings",
-        [&]() {
-            auto mod_a = compile_module(R"(
+    check("link modules with multiple strings", [&]() {
+        auto mod_a = compile_module(R"(
                 char* get_a() {
                     return "test";
                 }
             )");
 
-            auto main_mod = compile_module(R"(
+        auto main_mod = compile_module(R"(
                 extern char* get_a();
                 char* get_b() {
                     return "test";
@@ -485,143 +502,199 @@ int run_linker_tests() {
                 }
             )");
 
-            if (!mod_a.success || !main_mod.success) return false;
+        if (!mod_a.success || !main_mod.success) {
+            return false;
+        }
 
-            auto obj_a = write_object(mod_a);
-            auto main_obj = write_object(main_mod);
+        auto obj_a = write_object(mod_a);
+        auto main_obj = write_object(main_mod);
 
-            return link_and_run({ obj_a, main_obj }) == 217;
-        }());
+        return link_and_run({ obj_a, main_obj }) == 217;
+    }());
 
-    check("distinct strings in separate modules are relocated",
-        [&]() {
-            auto a = compile_module("char* first() { return \"apple\"; }");
-            auto b = compile_module("extern char* first(); int main() { char* a = first(); char* b = \"zebra\"; return a[0] + b[0]; }");
-            if (!a.success || !b.success) return false;
-            return link_and_run({ write_object(a), write_object(b) }) == 219;
-        }());
+    check("distinct strings in separate modules are relocated", [&]() {
+        auto a = compile_module("char* first() { return \"apple\"; }");
+        auto b = compile_module(
+            "extern char* first(); int main() { char* a = first(); char* b = \"zebra\"; return a[0] + b[0]; }"
+        );
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_and_run({ write_object(a), write_object(b) }) == 219;
+    }());
 
-    check("local function pointer is relocated between modules",
-        [&]() {
-            auto a = compile_module("int unrelated() { return 99; }");
-            auto b = compile_module("int add(int x) { return x + 1; } int main() { int (*f)(int) = add; return f(41); }");
-            if (!a.success || !b.success) return false;
-            return link_and_run({ write_object(a), write_object(b) }) == 42;
-        }());
+    check("local function pointer is relocated between modules", [&]() {
+        auto a = compile_module("int unrelated() { return 99; }");
+        auto b = compile_module(
+            "int add(int x) { return x + 1; } int main() { int (*f)(int) = add; return f(41); }"
+        );
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
 
-    check("imported function pointer is relocated",
-        [&]() {
-            auto a = compile_module("int unrelated() { return 99; } int add(int x) { return x + 1; }");
-            auto b = compile_module("extern int add(int x); int main() { int (*f)(int) = add; return f(41); }");
-            if (!a.success || !b.success) return false;
-            return link_and_run({ write_object(a), write_object(b) }) == 42;
-        }());
+    check("imported function pointer is relocated", [&]() {
+        auto a = compile_module("int unrelated() { return 99; } int add(int x) { return x + 1; }");
+        auto b = compile_module("extern int add(int x); int main() { int (*f)(int) = add; return f(41); }");
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
 
-    check("private static slots relocated independently per module",
-        [&]() {
-            auto a = compile_module("int tick() { static int x = 10; x = x + 1; return x; }");
-            auto b = compile_module("extern int tick(); int main() { static int x = 30; x = x + 1; return tick() + x; }");
-            if (!a.success || !b.success) return false;
-            return link_and_run({ write_object(a), write_object(b) }) == 42;
-        }());
+    check("private static slots relocated independently per module", [&]() {
+        auto a = compile_module("int tick() { static int x = 10; x = x + 1; return x; }");
+        auto b = compile_module(
+            "extern int tick(); int main() { static int x = 30; x = x + 1; return tick() + x; }"
+        );
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
 
-    check("global function pointer initializer is relocated",
-        [&]() {
-            auto a = compile_module("int unused() { return 99; } int add(int x) { return x + 1; }");
-            auto b = compile_module("extern int add(int x); int (*f)(int) = add; int main() { return f(41); }");
-            if (!a.success || !b.success) return false;
-            return link_and_run({ write_object(a), write_object(b) }) == 42;
-        }());
+    check("global function pointer initializer is relocated", [&]() {
+        auto a = compile_module("int unused() { return 99; } int add(int x) { return x + 1; }");
+        auto b = compile_module("extern int add(int x); int (*f)(int) = add; int main() { return f(41); }");
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
 
-    check("import kind mismatch rejected",
-        [&]() {
-            auto a = compile_module("int item = 42;");
-            auto b = compile_module("extern int item(); int main() { return item(); }");
-            if (!a.success || !b.success) return false;
-            return link_fails({ write_object(a), write_object(b) }, "symbol kind mismatch");
-        }());
+    check("import kind mismatch rejected", [&]() {
+        auto a = compile_module("int item = 42;");
+        auto b = compile_module("extern int item(); int main() { return item(); }");
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_fails({ write_object(a), write_object(b) }, "symbol kind mismatch");
+    }());
 
-    check("import function parameter count mismatch rejected",
-        [&]() {
-            auto a = compile_module("int add(int x, int y) { return x + y; }");
-            auto b = compile_module("extern int add(int x); int main() { return add(42); }");
-            if (!a.success || !b.success) return false;
-            return link_fails({ write_object(a), write_object(b) }, "parameter count mismatch");
-        }());
+    check("import function parameter count mismatch rejected", [&]() {
+        auto a = compile_module("int add(int x, int y) { return x + y; }");
+        auto b = compile_module("extern int add(int x); int main() { return add(42); }");
+        if (!a.success || !b.success) {
+            return false;
+        }
+        return link_fails({ write_object(a), write_object(b) }, "parameter count mismatch");
+    }());
 
-    check("malformed CPO sections and tables rejected",
-        [&]() {
-            auto compiled = compile_module("int main() { char* s = \"abc\"; return s[0]; }");
-            if (!compiled.success) return false;
-            const auto valid = write_object(compiled);
-            if (valid.size() < sizeof(oscc::codegen::ObjectHeader)) return false;
-            oscc::codegen::ObjectHeader header{};
-            std::memcpy(&header, valid.data(), sizeof(header));
-            auto header_case = [&](const oscc::codegen::ObjectHeader& changed) {
-                auto bad = valid;
-                std::memcpy(bad.data(), &changed, sizeof(changed));
-                return link_fails({ bad }, "invalid object file structure");
-            };
-            auto bad = header; bad.symbols_offset = UINT64_MAX;
-            if (!header_case(bad)) return false;
-            bad = header; bad.symbol_count = UINT32_MAX;
-            if (!header_case(bad)) return false;
-            bad = header; bad.instructions_offset = bad.functions_offset;
-            if (!header_case(bad)) return false;
-            bad = header; bad.strings_size = UINT64_MAX;
-            if (!header_case(bad)) return false;
-            bad = header; bad.string_count++;
-            if (!header_case(bad)) return false;
-            bad = header; bad.init_function_payload_index = 0;
-            if (!header_case(bad)) return false;
-            bad = header; bad.reserved = 1;
-            if (!header_case(bad)) return false;
-            auto truncated = valid; truncated.pop_back();
-            if (!link_fails({ truncated }, "invalid object file structure")) return false;
-            auto bad_string = valid;
-            const uint32_t oversized = UINT32_MAX;
-            std::memcpy(bad_string.data() + header.strings_offset, &oversized, sizeof(oversized));
-            if (!link_fails({ bad_string }, "invalid object file structure")) return false;
-            auto bad_symbol = valid;
-            oscc::codegen::SymbolEntry symbol{};
-            std::memcpy(&symbol, bad_symbol.data() + header.symbols_offset, sizeof(symbol));
-            symbol.name_offset = UINT64_MAX;
-            std::memcpy(bad_symbol.data() + header.symbols_offset, &symbol, sizeof(symbol));
-            if (!link_fails({ bad_symbol }, "invalid object file structure")) return false;
-            auto small_frame = valid;
-            oscc::codegen::ObjectFunctionEntry frame_function{};
-            std::memcpy(&frame_function, small_frame.data() + header.functions_offset, sizeof(frame_function));
-            frame_function.parameter_count = 1; frame_function.frame_size = 4;
-            std::memcpy(small_frame.data() + header.functions_offset, &frame_function, sizeof(frame_function));
-            if (!link_fails({small_frame}, "invalid object file structure")) return false;
-            auto bad_function = valid;
-            oscc::codegen::ObjectFunctionEntry function{};
-            std::memcpy(&function, bad_function.data() + header.functions_offset, sizeof(function));
-            function.instruction_count = UINT32_MAX;
-            std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
-            if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 9;
-            auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
-            return link_fails({ old }, "unsupported object file version");
-        }());
+    check("malformed CPO sections and tables rejected", [&]() {
+        auto compiled = compile_module("int main() { char* s = \"abc\"; return s[0]; }");
+        if (!compiled.success) {
+            return false;
+        }
+        const auto valid = write_object(compiled);
+        if (valid.size() < sizeof(oscc::codegen::ObjectHeader)) {
+            return false;
+        }
+        oscc::codegen::ObjectHeader header{};
+        std::memcpy(&header, valid.data(), sizeof(header));
+        auto header_case = [&](const oscc::codegen::ObjectHeader& changed) {
+            auto bad = valid;
+            std::memcpy(bad.data(), &changed, sizeof(changed));
+            return link_fails({ bad }, "invalid object file structure");
+        };
+        auto bad = header;
+        bad.symbols_offset = UINT64_MAX;
+        if (!header_case(bad)) {
+            return false;
+        }
+        bad = header;
+        bad.symbol_count = UINT32_MAX;
+        if (!header_case(bad)) {
+            return false;
+        }
+        bad = header;
+        bad.instructions_offset = bad.functions_offset;
+        if (!header_case(bad)) {
+            return false;
+        }
+        bad = header;
+        bad.strings_size = UINT64_MAX;
+        if (!header_case(bad)) {
+            return false;
+        }
+        bad = header;
+        bad.string_count++;
+        if (!header_case(bad)) {
+            return false;
+        }
+        bad = header;
+        bad.init_function_payload_index = 0;
+        if (!header_case(bad)) {
+            return false;
+        }
+        bad = header;
+        bad.reserved = 1;
+        if (!header_case(bad)) {
+            return false;
+        }
+        auto truncated = valid;
+        truncated.pop_back();
+        if (!link_fails({ truncated }, "invalid object file structure")) {
+            return false;
+        }
+        auto bad_string = valid;
+        const uint32_t oversized = UINT32_MAX;
+        std::memcpy(bad_string.data() + header.strings_offset, &oversized, sizeof(oversized));
+        if (!link_fails({ bad_string }, "invalid object file structure")) {
+            return false;
+        }
+        auto bad_symbol = valid;
+        oscc::codegen::SymbolEntry symbol{};
+        std::memcpy(&symbol, bad_symbol.data() + header.symbols_offset, sizeof(symbol));
+        symbol.name_offset = UINT64_MAX;
+        std::memcpy(bad_symbol.data() + header.symbols_offset, &symbol, sizeof(symbol));
+        if (!link_fails({ bad_symbol }, "invalid object file structure")) {
+            return false;
+        }
+        auto small_frame = valid;
+        oscc::codegen::ObjectFunctionEntry frame_function{};
+        std::memcpy(&frame_function, small_frame.data() + header.functions_offset, sizeof(frame_function));
+        frame_function.parameter_count = 1;
+        frame_function.frame_size = 4;
+        std::memcpy(small_frame.data() + header.functions_offset, &frame_function, sizeof(frame_function));
+        if (!link_fails({ small_frame }, "invalid object file structure")) {
+            return false;
+        }
+        auto bad_function = valid;
+        oscc::codegen::ObjectFunctionEntry function{};
+        std::memcpy(&function, bad_function.data() + header.functions_offset, sizeof(function));
+        function.instruction_count = UINT32_MAX;
+        std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
+        if (!link_fails({ bad_function }, "invalid object file structure")) {
+            return false;
+        }
+        bad = header;
+        bad.version = 9;
+        auto old = valid;
+        std::memcpy(old.data(), &bad, sizeof(bad));
+        return link_fails({ old }, "unsupported object file version");
+    }());
 
-    check("invalid object relocation rejected instead of truncated",
-        [&]() {
-            auto compiled = compile_module("int main() { return 42; }");
-            if (!compiled.success) return false;
-            auto object = write_object(compiled);
-            oscc::codegen::ObjectHeader header{};
-            std::memcpy(&header, object.data(), sizeof(header));
-            runtime::Instruction instruction{};
-            instruction.opcode = oscc::codegen::OBJECT_FUNCTION_ADDRESS;
-            instruction.operand = INT64_C(4294967296);
-            std::memcpy(object.data() + header.instructions_offset, &instruction, sizeof(instruction));
-            return link_fails({ object }, "invalid function index");
-        }());
+    check("invalid object relocation rejected instead of truncated", [&]() {
+        auto compiled = compile_module("int main() { return 42; }");
+        if (!compiled.success) {
+            return false;
+        }
+        auto object = write_object(compiled);
+        oscc::codegen::ObjectHeader header{};
+        std::memcpy(&header, object.data(), sizeof(header));
+        runtime::Instruction instruction{};
+        instruction.opcode = oscc::codegen::OBJECT_FUNCTION_ADDRESS;
+        instruction.operand = INT64_C(4294967296);
+        std::memcpy(object.data() + header.instructions_offset, &instruction, sizeof(instruction));
+        return link_fails({ object }, "invalid function index");
+    }());
 
     check("64-bit constants and opcode 61 survive direct and object image paths", [&]() {
         auto compiled = compile_module("int main() { return 42; }");
-        if (!compiled.success || compiled.module.functions.empty()) return false;
+        if (!compiled.success || compiled.module.functions.empty()) {
+            return false;
+        }
         using shared::vm::Opcode;
         auto& code = compiled.module.functions[0].instructions;
         code = { oscc::vm::make_instruction(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)),
@@ -632,148 +705,215 @@ int run_linker_tests() {
                  oscc::vm::make_instruction(Opcode::RET) };
         oscc::codegen::ImageWriter writer;
         return run_image(writer.write_runtime_image(compiled.module, compiled.string_table)) == 1 &&
-               link_and_run({write_object(compiled)}) == 1;
+               link_and_run({ write_object(compiled) }) == 1;
     }());
 
     check("wide local symbol index is relocated", [&]() {
         auto compiled = compile_module("int f() { return 42; } int main() { return f(); }");
-        if (!compiled.success) return false;
+        if (!compiled.success) {
+            return false;
+        }
         auto object = write_object(compiled);
-        oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
+        oscc::codegen::ObjectHeader h{};
+        std::memcpy(&h, object.data(), sizeof(h));
         for (uint32_t i = 0; i < h.symbol_count; ++i) {
             oscc::codegen::SymbolEntry symbol{};
             auto* ptr = object.data() + h.symbols_offset + i * sizeof(symbol);
             std::memcpy(&symbol, ptr, sizeof(symbol));
-            if (symbol.object_index == 0 && symbol.kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) {
+            if (symbol.object_index == 0 &&
+                symbol.kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) {
                 symbol.object_index = 65536;
                 std::memcpy(ptr, &symbol, sizeof(symbol));
             }
         }
         for (uint64_t i = h.instructions_offset; i < h.strings_offset; i += sizeof(runtime::Instruction)) {
-            runtime::Instruction inst{}; std::memcpy(&inst, object.data() + i, sizeof(inst));
+            runtime::Instruction inst{};
+            std::memcpy(&inst, object.data() + i, sizeof(inst));
             if (inst.opcode == static_cast<uint8_t>(shared::vm::Opcode::CALL) && inst.operand == 0) {
-                inst.operand = 65536; std::memcpy(object.data() + i, &inst, sizeof(inst));
+                inst.operand = 65536;
+                std::memcpy(object.data() + i, &inst, sizeof(inst));
             }
         }
-        return link_and_run({object}) == 42;
+        return link_and_run({ object }) == 42;
     }());
 
     check("linked OSAP carries the wide runtime image", [&]() {
         auto compiled = compile_module("int main() { return 42; }");
-        if (!compiled.success) return false;
+        if (!compiled.success) {
+            return false;
+        }
         compiled.module.functions[0].instructions = {
             oscc::vm::make_instruction(shared::vm::Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)),
-            oscc::vm::make_instruction(shared::vm::Opcode::RET) };
+            oscc::vm::make_instruction(shared::vm::Opcode::RET)
+        };
         auto object = write_object(compiled);
         auto path = test_file_path("wide_app.cpo");
-        { std::ofstream file(path, std::ios::binary); file.write(reinterpret_cast<const char*>(object.data()), object.size()); }
-        oscc::linker::Linker linker; const auto image = linker.link({path});
+        {
+            std::ofstream file(path, std::ios::binary);
+            file.write(reinterpret_cast<const char*>(object.data()), object.size());
+        }
+        oscc::linker::Linker linker;
+        const auto image = linker.link({ path });
         std::filesystem::remove(path);
-        if (image.empty() || linker.has_errors()) return false;
-        oscc::codegen::AppWriter writer; const auto app = writer.write_app(image);
+        if (image.empty() || linker.has_errors()) {
+            return false;
+        }
+        oscc::codegen::AppWriter writer;
+        const auto app = writer.write_app(image);
         shared::app::CodeRange range{};
-        if (!shared::app::find_code(app.data(), app.size(), range)) return false;
+        if (!shared::app::find_code(app.data(), app.size(), range)) {
+            return false;
+        }
         std::vector<uint8_t> memory(1024);
-        auto config = runtime::create_default_config(); config.memory_base = memory.data(); config.memory_size = memory.size();
+        auto config = runtime::create_default_config();
+        config.memory_base = memory.data();
+        config.memory_size = memory.size();
         const auto result = runtime::execute_image(app.data() + range.offset, range.size, config);
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
     }());
 
     check("linked bitwise operations and literals", [&]() {
-        auto a = compile_module("unsigned long long f(unsigned long long x) { return (x ^ 0xff00ULL) >> 8; }");
-        auto b = compile_module("extern unsigned long long f(unsigned long long x); int main() { return f(0xd500ULL); }");
-        return a.success && b.success && link_and_run({write_object(a),write_object(b)}) == 42;
+        auto a =
+            compile_module("unsigned long long f(unsigned long long x) { return (x ^ 0xff00ULL) >> 8; }");
+        auto b = compile_module(
+            "extern unsigned long long f(unsigned long long x); int main() { return f(0xd500ULL); }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
     check("linked address of imported function", [&]() {
         auto a = compile_module("int f(int x) { return x+2; }");
         auto b = compile_module("extern int f(int x); int main() { int (*p)(int)=&f; return p(40); }");
-        return a.success && b.success && link_and_run({write_object(a),write_object(b)}) == 42;
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
     check("linked array field through aggregate calls", [&]() {
-        auto a=compile_module("struct S { char c; int a[3]; }; S f(S s) { s.a[2]=s.a[2]+2; return s; }");
-        auto b=compile_module("struct S { char c; int a[3]; }; extern S f(S s); int main() { S a; a.a[2]=40; S b=f(a); return b.a[2]; }");
-        return a.success && b.success && link_and_run({write_object(a),write_object(b)}) == 42;
+        auto a = compile_module("struct S { char c; int a[3]; }; S f(S s) { s.a[2]=s.a[2]+2; return s; }");
+        auto b = compile_module(
+            "struct S { char c; int a[3]; }; extern S f(S s); int main() { S a; a.a[2]=40; S b=f(a); return "
+            "b.a[2]; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
     check("different array bounds with identical layout are rejected", [&]() {
-        auto a=compile_module("struct S { char a[3]; int b; }; int f(S s) { return s.b; }");
-        auto b=compile_module("struct S { char a[4]; int b; }; extern int f(S s); int main() { S s; return f(s); }");
-        return a.success && b.success && link_fails({write_object(a),write_object(b)}, "ABI signature mismatch");
+        auto a = compile_module("struct S { char a[3]; int b; }; int f(S s) { return s.b; }");
+        auto b = compile_module(
+            "struct S { char a[4]; int b; }; extern int f(S s); int main() { S s; return f(s); }"
+        );
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
     check("global aggregate array bound mismatch is rejected", [&]() {
-        auto a=compile_module("struct S { char a[3]; int b; }; S g;");
-        auto b=compile_module("struct S { char a[4]; int b; }; extern S g; int main() { return g.b; }");
-        return a.success && b.success && link_fails({write_object(a),write_object(b)}, "ABI signature mismatch");
+        auto a = compile_module("struct S { char a[3]; int b; }; S g;");
+        auto b = compile_module("struct S { char a[4]; int b; }; extern S g; int main() { return g.b; }");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
     check("array versus scalar field mismatch is rejected", [&]() {
-        auto a=compile_module("struct S { int x[1]; }; int f(S s) { return s.x[0]; }");
-        auto b=compile_module("struct S { int x; }; extern int f(S s); int main() { S s; return f(s); }");
-        return a.success && b.success && link_fails({write_object(a),write_object(b)}, "ABI signature mismatch");
+        auto a = compile_module("struct S { int x[1]; }; int f(S s) { return s.x[0]; }");
+        auto b = compile_module("struct S { int x; }; extern int f(S s); int main() { S s; return f(s); }");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
 
     check("linked aggregate argument and return by value", [&]() {
-        auto a = compile_module("struct P { char c; long long x; }; P add(P p, int n) { p.x=p.x+n; return p; }");
-        auto b = compile_module("struct P { char c; long long x; }; extern P add(P p, int n); int main() { P p; p.x=40; P result=add(p,2); return (int)result.x; }");
-        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+        auto a =
+            compile_module("struct P { char c; long long x; }; P add(P p, int n) { p.x=p.x+n; return p; }");
+        auto b = compile_module(
+            "struct P { char c; long long x; }; extern P add(P p, int n); int main() { P p; p.x=40; P "
+            "result=add(p,2); return (int)result.x; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
     check("linked aggregate initializer calls imported function", [&]() {
-        auto a = compile_module("struct P { int x; long long y; }; P make() { P p; p.x=2; p.y=40; return p; }");
-        auto b = compile_module("struct P { int x; long long y; }; extern P make(); P data=make(); int main() { return data.x + (int)data.y; }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        auto a =
+            compile_module("struct P { int x; long long y; }; P make() { P p; p.x=2; p.y=40; return p; }");
+        auto b = compile_module(
+            "struct P { int x; long long y; }; extern P make(); P data=make(); int main() { return data.x + "
+            "(int)data.y; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
 
     check("linked imported aggregate function pointer", [&]() {
         auto a = compile_module("struct P { int x; long long y; }; P add(P p) { p.x=p.x+2; return p; }");
-        auto b = compile_module("struct P { int x; long long y; }; extern P add(P p); int main() { P (*f)(P)=add; P p; p.x=40; P r=f(p); return r.x; }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        auto b = compile_module(
+            "struct P { int x; long long y; }; extern P add(P p); int main() { P (*f)(P)=add; P p; p.x=40; P "
+            "r=f(p); return r.x; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
     check("aggregate layout mismatch is rejected even at same size", [&]() {
         auto a = compile_module("struct P { int x; int y; }; int f(P p) { return p.x; }");
-        auto b = compile_module("struct P { int y; int x; }; extern int f(P p); int main() { P p; return f(p); }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+        auto b =
+            compile_module("struct P { int y; int x; }; extern int f(P p); int main() { P p; return f(p); }");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
     check("aggregate return mismatch with same physical arity is rejected", [&]() {
         auto a = compile_module("struct P { int x; }; P f(int x) { P p; p.x=x; return p; }");
         auto b = compile_module("extern int f(int x, int y); int main() { return f(1,2); }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
     check("same size incompatible global declarations are rejected", [&]() {
         auto a = compile_module("int g;");
         auto b = compile_module("extern float g; int main() { return (int)g; }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
     check("corrupt ABI descriptor bounds are rejected", [&]() {
         auto a = compile_module("int main() { return 0; }");
-        if (!a.success) return false;
-        auto object = write_object(a); oscc::codegen::ObjectHeader h{};
+        if (!a.success) {
+            return false;
+        }
+        auto object = write_object(a);
+        oscc::codegen::ObjectHeader h{};
         std::memcpy(&h, object.data(), sizeof(h));
         oscc::codegen::SymbolEntry s{};
         std::memcpy(&s, object.data() + h.symbols_offset, sizeof(s));
         s.signature_offset = UINT64_MAX;
         std::memcpy(object.data() + h.symbols_offset, &s, sizeof(s));
-        return link_fails({object}, "invalid object file structure");
+        return link_fails({ object }, "invalid object file structure");
     }());
 
     check("linked imported global arrays retain contiguous storage", [&]() {
-        auto a = compile_module("int before = 9; long long values[4]; int after = 2; int set() { values[3] = 40; return after; }");
-        auto b = compile_module("extern long long values[4]; extern int set(); int main() { int x = set(); return (int)values[3] + x + (int)values[0]; }");
-        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+        auto a = compile_module(
+            "int before = 9; long long values[4]; int after = 2; int set() { values[3] = 40; return after; }"
+        );
+        auto b = compile_module(
+            "extern long long values[4]; extern int set(); int main() { int x = set(); return (int)values[3] "
+            "+ x + (int)values[0]; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
     check("linked imported global struct spans slots", [&]() {
-        auto a = compile_module("struct S { char c; long long x; int y; }; S data; int set() { data.x = 40; data.y = 2; return 0; }");
-        auto b = compile_module("struct S { char c; long long x; int y; }; extern S data; extern int set(); int main() { set(); return (int)data.x + data.y; }");
-        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+        auto a = compile_module(
+            "struct S { char c; long long x; int y; }; S data; int set() { data.x = 40; data.y = 2; return "
+            "0; }"
+        );
+        auto b = compile_module(
+            "struct S { char c; long long x; int y; }; extern S data; extern int set(); int main() { set(); "
+            "return (int)data.x + data.y; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
     check("invalid global span in object is rejected", [&]() {
         auto a = compile_module("long long values[4]; int main() { return 0; }");
-        if (!a.success) return false;
+        if (!a.success) {
+            return false;
+        }
         auto object = write_object(a);
-        oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
+        oscc::codegen::ObjectHeader h{};
+        std::memcpy(&h, object.data(), sizeof(h));
         for (uint32_t i = 0; i < h.symbol_count; ++i) {
             const auto offset = h.symbols_offset + i * sizeof(oscc::codegen::SymbolEntry);
-            oscc::codegen::SymbolEntry s{}; std::memcpy(&s, object.data() + offset, sizeof(s));
-            if (s.kind != static_cast<uint8_t>(oscc::codegen::SymbolKind::GLOBAL)) continue;
-            s.parameter_count = UINT32_MAX; std::memcpy(object.data() + offset, &s, sizeof(s));
-            return link_fails({object}, "invalid object file structure");
+            oscc::codegen::SymbolEntry s{};
+            std::memcpy(&s, object.data() + offset, sizeof(s));
+            if (s.kind != static_cast<uint8_t>(oscc::codegen::SymbolKind::GLOBAL)) {
+                continue;
+            }
+            s.parameter_count = UINT32_MAX;
+            std::memcpy(object.data() + offset, &s, sizeof(s));
+            return link_fails({ object }, "invalid object file structure");
         }
         return false;
     }());
@@ -781,70 +921,98 @@ int run_linker_tests() {
     check("global byte size mismatch within one slot rejected", [&]() {
         auto a = compile_module("char values[7];");
         auto b = compile_module("extern char values[8]; int main() { return values[0]; }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "global storage size mismatch");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "global storage size mismatch");
     }());
 
     check("global storage span mismatch rejected", [&]() {
         auto a = compile_module("long long values[4]; int set() { return 0; }");
         auto b = compile_module("extern long long values[5]; int main() { return (int)values[0]; }");
-        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "global storage size mismatch");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "global storage size mismatch");
     }());
 
     check("shuffled private slots preserve contiguous storage", [&]() {
         auto a = compile_module("int main() { static int a[5]; a[4] = 42; return a[4]; }");
-        if (!a.success) return false;
+        if (!a.success) {
+            return false;
+        }
         auto object = write_object(a);
-        oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
+        oscc::codegen::ObjectHeader h{};
+        std::memcpy(&h, object.data(), sizeof(h));
         std::vector<uint64_t> locals;
         for (uint32_t i = 0; i < h.symbol_count; ++i) {
             const auto offset = h.symbols_offset + i * sizeof(oscc::codegen::SymbolEntry);
-            oscc::codegen::SymbolEntry s{}; std::memcpy(&s, object.data() + offset, sizeof(s));
-            if (s.binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) locals.push_back(offset);
+            oscc::codegen::SymbolEntry s{};
+            std::memcpy(&s, object.data() + offset, sizeof(s));
+            if (s.binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) {
+                locals.push_back(offset);
+            }
         }
-        if (locals.size() < 2) return false;
+        if (locals.size() < 2) {
+            return false;
+        }
         oscc::codegen::SymbolEntry first{}, second{};
         std::memcpy(&first, object.data() + locals[0], sizeof(first));
         std::memcpy(&second, object.data() + locals[1], sizeof(second));
         std::memcpy(object.data() + locals[0], &second, sizeof(second));
         std::memcpy(object.data() + locals[1], &first, sizeof(first));
-        return link_and_run({object}) == 42;
+        return link_and_run({ object }) == 42;
     }());
 
     check("linked private static arrays retain contiguous storage", [&]() {
         auto a = compile_module("int f() { static long long a[4]; a[3] = a[3] + 20; return (int)a[3]; }");
-        auto b = compile_module("extern int f(); int main() { static int b[7]; b[6] = 2; f(); return f() + b[6]; }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        auto b = compile_module(
+            "extern int f(); int main() { static int b[7]; b[6] = 2; f(); return f() + b[6]; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
     check("linked private static struct spans slots", [&]() {
-        auto a = compile_module("struct S { char a; long long b; int c; }; int f() { static S s; s.b = 40; s.c = 2; return (int)s.b + s.c; }");
+        auto a = compile_module(
+            "struct S { char a; long long b; int c; }; int f() { static S s; s.b = 40; s.c = 2; return "
+            "(int)s.b + s.c; }"
+        );
         auto b = compile_module("extern int f(); int main() { return f(); }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
 
     check("linked global address and partial writes", [&]() {
         auto a = compile_module("char x = -1; int read() { return x; }");
-        auto b = compile_module("extern char x; extern int read(); int main() { char* p = &x; *p = 42; return read(); }");
-        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+        auto b = compile_module(
+            "extern char x; extern int read(); int main() { char* p = &x; *p = 42; return read(); }"
+        );
+        return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
     check("linked global 64-bit address and static address", [&]() {
-        auto a = compile_module("long long x = 4294967296; long long* get() { static long long y = 2; return &y; }");
-        auto b = compile_module("extern long long x; extern long long* get(); int main() { long long* p = &x; *get() = 42; return *p == 4294967296 && *get() == 42; }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 1;
+        auto a = compile_module(
+            "long long x = 4294967296; long long* get() { static long long y = 2; return &y; }"
+        );
+        auto b = compile_module(
+            "extern long long x; extern long long* get(); int main() { long long* p = &x; *get() = 42; "
+            "return *p == 4294967296 && *get() == 42; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 1;
     }());
     check("linked function pointer relocation is nonnull", [&]() {
         auto a = compile_module("int first(int x) { return x + 1; }");
-        auto b = compile_module("extern int first(int x); int main() { int (*f)(int) = first; if (!f || f == nullptr) return 0; return f(41); }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+        auto b = compile_module(
+            "extern int first(int x); int main() { int (*f)(int) = first; if (!f || f == nullptr) return 0; "
+            "return f(41); }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
     check("linked long long argument and return", [&]() {
         auto a = compile_module("long long f(long long x) { return x + 42; }");
-        auto b = compile_module("extern long long f(long long x); int main() { return f(4294967296) == 4294967338; }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 1;
+        auto b = compile_module(
+            "extern long long f(long long x); int main() { return f(4294967296) == 4294967338; }"
+        );
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 1;
     }());
     check("linked double argument and return", [&]() {
         auto a = compile_module("double f(double x) { return x + 0.25; }");
-        auto b = compile_module("extern double f(double x); int main() { return f(16777217.0) > 16777217.0; }");
-        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 1;
+        auto b =
+            compile_module("extern double f(double x); int main() { return f(16777217.0) > 16777217.0; }");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 1;
     }());
 
     cleanup_test_dir();

@@ -4,7 +4,9 @@
 namespace user::console {
 
     void writeln(const char* text) {
-        if (text == nullptr) return;
+        if (text == nullptr) {
+            return;
+        }
 
         kernel::SyscallArgs args{};
         args.data = text;
@@ -13,7 +15,9 @@ namespace user::console {
     }
 
     void write(const char* text) {
-        if (text == nullptr) return;
+        if (text == nullptr) {
+            return;
+        }
 
         kernel::SyscallArgs args{};
         args.data = text;
@@ -22,14 +26,18 @@ namespace user::console {
     }
 
     int readln(char* buffer, uint32_t size) {
-        if (buffer == nullptr || size == 0) return -1;
+        if (buffer == nullptr || size == 0) {
+            return -1;
+        }
 
         kernel::SyscallArgs args{};
         args.buffer = buffer;
         args.buffer_size = size;
 
         kernel::SyscallResult r = kernel::syscall(kernel::SyscallId::ConsoleRead, args);
-        if (r.status != kernel::Status::OK) return -1;
+        if (r.status != kernel::Status::OK) {
+            return -1;
+        }
 
         return static_cast<int>(r.value);
     }
@@ -39,4 +47,4 @@ namespace user::console {
         kernel::syscall(kernel::SyscallId::ConsoleClear, args);
     }
 
-}
+} // namespace user::console

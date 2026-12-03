@@ -35,21 +35,27 @@ namespace console {
     } // namespace
 
     int write(const char* text) {
-        if (text == nullptr) return -1;
+        if (text == nullptr) {
+            return -1;
+        }
         std::cout << text;
         add_history(text);
         return static_cast<int>(std::strlen(text));
     }
 
     int writeln(const char* text) {
-        if (text == nullptr) return -1;
+        if (text == nullptr) {
+            return -1;
+        }
         std::cout << text << "\n";
         add_history(text);
         return static_cast<int>(std::strlen(text)) + 1;
     }
 
     int read(char* buffer, uint32_t size) {
-        if (buffer == nullptr || size == 0) return -1;
+        if (buffer == nullptr || size == 0) {
+            return -1;
+        }
         std::cin.getline(buffer, size);
         if (std::cin.fail() && !std::cin.eof()) {
             std::cin.clear();

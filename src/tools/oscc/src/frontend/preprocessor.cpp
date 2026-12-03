@@ -16,8 +16,7 @@ namespace oscc::frontend {
         std::string_view trim_left(std::string_view text) {
             size_t i = 0;
 
-            while (i < text.size() &&
-                std::isspace(static_cast<unsigned char>(text[i]))) {
+            while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) {
                 ++i;
             }
 
@@ -27,8 +26,7 @@ namespace oscc::frontend {
         std::string_view trim_right(std::string_view text) {
             size_t i = text.size();
 
-            while (i > 0 &&
-                std::isspace(static_cast<unsigned char>(text[i - 1]))) {
+            while (i > 0 && std::isspace(static_cast<unsigned char>(text[i - 1]))) {
                 --i;
             }
 
@@ -52,10 +50,14 @@ namespace oscc::frontend {
         // hard links without conflating distinct case-sensitive paths. The
         // fallback is linear in tracked files; the exact-path case stays fast.
         bool contains_file(const std::unordered_set<std::string>& files, const std::string& path) {
-            if (files.count(path) != 0) return true;
+            if (files.count(path) != 0) {
+                return true;
+            }
             for (const auto& existing : files) {
                 std::error_code error;
-                if (std::filesystem::equivalent(existing, path, error) && !error) return true;
+                if (std::filesystem::equivalent(existing, path, error) && !error) {
+                    return true;
+                }
             }
             return false;
         }
@@ -70,20 +72,14 @@ namespace oscc::frontend {
 
     } // namespace
 
-    Preprocessor::Preprocessor(std::string sysroot)
-        : _sysroot(std::move(sysroot)) {
+    Preprocessor::Preprocessor(std::string sysroot) : _sysroot(std::move(sysroot)) {
     }
 
     bool Preprocessor::process(const std::string& input_path) {
         reset();
 
         if (has_extension(input_path, ".hp")) {
-            add_error(
-                "cannot compile header file directly",
-                input_path,
-                0,
-                0
-            );
+            add_error("cannot compile header file directly", input_path, 0, 0);
             return false;
         }
 
@@ -91,13 +87,7 @@ namespace oscc::frontend {
             return false;
         }
 
-        _tokens.push_back(Token{
-            TokenType::END_OF_FILE,
-            "",
-            normalize_path(input_path),
-            0,
-            0
-            });
+        _tokens.push_back(Token{ TokenType::END_OF_FILE, "", normalize_path(input_path), 0, 0 });
 
         return !has_errors();
     }
@@ -129,12 +119,7 @@ namespace oscc::frontend {
         const std::string normalized_path = normalize_path(path);
 
         if (normalized_path.empty()) {
-            add_error(
-                "failed to normalize path",
-                path,
-                0,
-                0
-            );
+            add_error("failed to normalize path", path, 0, 0);
             return false;
         }
 
@@ -143,23 +128,13 @@ namespace oscc::frontend {
         }
 
         if (contains_file(_active_files, normalized_path)) {
-            add_error(
-                "cyclic include detected",
-                normalized_path,
-                0,
-                0
-            );
+            add_error("cyclic include detected", normalized_path, 0, 0);
             return false;
         }
 
         std::string source;
         if (!read_file(normalized_path, source)) {
-            add_error(
-                "cannot open file",
-                normalized_path,
-                0,
-                0
-            );
+            add_error("cannot open file", normalized_path, 0, 0);
             return false;
         }
 
@@ -171,13 +146,7 @@ namespace oscc::frontend {
             const uint32_t file_end_line =
                 static_cast<uint32_t>(std::count(source.begin(), source.end(), '\n')) + 1;
 
-            _tokens.push_back(Token{
-                TokenType::FILE_END,
-                "",
-                normalized_path,
-                file_end_line,
-                1
-                });
+            _tokens.push_back(Token{ TokenType::FILE_END, "", normalized_path, file_end_line, 1 });
         }
 
         _active_files.erase(normalized_path);
@@ -201,35 +170,60 @@ namespace oscc::frontend {
             if (block) {
                 if (c == '*' && next == '/') {
                     clean[i] = clean[i + 1] = ' ';
-                    ++i; ++column;
+                    ++i;
+                    ++column;
                     block = false;
                 }
-                else if (c != '\n' && c != '\r') clean[i] = ' ';
+                else if (c != '\n' && c != '\r') {
+                    clean[i] = ' ';
+                }
             }
             else if (line_comment) {
-                if (c == '\n') line_comment = false;
-                else if (c != '\r') clean[i] = ' ';
+                if (c == '\n') {
+                    line_comment = false;
+                }
+                else if (c != '\r') {
+                    clean[i] = ' ';
+                }
             }
             else if (quote) {
-                if (escaped) escaped = false;
-                else if (c == '\\') escaped = true;
-                else if (c == quote) quote = 0;
-                else if (c == '\n') quote = 0;
+                if (escaped) {
+                    escaped = false;
+                }
+                else if (c == '\\') {
+                    escaped = true;
+                }
+                else if (c == quote) {
+                    quote = 0;
+                }
+                else if (c == '\n') {
+                    quote = 0;
+                }
             }
-            else if (c == '\"' || c == '\'') quote = c;
+            else if (c == '\"' || c == '\'') {
+                quote = c;
+            }
             else if (c == '/' && next == '*') {
                 block = true;
-                block_line = line; block_column = column;
+                block_line = line;
+                block_column = column;
                 clean[i] = clean[i + 1] = ' ';
-                ++i; ++column;
+                ++i;
+                ++column;
             }
             else if (c == '/' && next == '/') {
                 line_comment = true;
                 clean[i] = clean[i + 1] = ' ';
-                ++i; ++column;
+                ++i;
+                ++column;
             }
-            if (c == '\n') { ++line; column = 1; }
-            else ++column;
+            if (c == '\n') {
+                ++line;
+                column = 1;
+            }
+            else {
+                ++column;
+            }
         }
         if (block) {
             add_error("unterminated block comment", file_path, block_line, block_column);
@@ -248,19 +242,14 @@ namespace oscc::frontend {
                 line_end = clean.size();
             }
 
-            std::string_view line_text(
-                clean.data() + line_start,
-                line_end - line_start
-            );
+            std::string_view line_text(clean.data() + line_start, line_end - line_start);
 
             if (!line_text.empty() && line_text.back() == '\r') {
                 line_text.remove_suffix(1);
             }
 
             const std::string_view trimmed = trim(line_text);
-            const bool is_directive =
-                !trimmed.empty() &&
-                trimmed.front() == '#';
+            const bool is_directive = !trimmed.empty() && trimmed.front() == '#';
 
             if (is_directive) {
                 if (!pending_text.empty()) {
@@ -303,9 +292,7 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_line(
-        std::string_view line_text,
-        const std::string& file_path,
-        uint32_t line_number
+        std::string_view line_text, const std::string& file_path, uint32_t line_number
     ) {
         const std::string_view trimmed = trim(line_text);
 
@@ -321,9 +308,7 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_directive(
-        std::string_view line_text,
-        const std::string& file_path,
-        uint32_t line_number
+        std::string_view line_text, const std::string& file_path, uint32_t line_number
     ) {
         const std::string_view text = trim(line_text);
 
@@ -332,8 +317,7 @@ namespace oscc::frontend {
         }
 
         size_t split = 0;
-        while (split < text.size() &&
-            !std::isspace(static_cast<unsigned char>(text[split]))) {
+        while (split < text.size() && !std::isspace(static_cast<unsigned char>(text[split]))) {
             ++split;
         }
 
@@ -352,29 +336,17 @@ namespace oscc::frontend {
             return process_define(argument, file_path, line_number);
         }
 
-        add_error(
-            "unknown preprocessor directive '#" + directive + "'",
-            file_path,
-            line_number,
-            1
-        );
+        add_error("unknown preprocessor directive '#" + directive + "'", file_path, line_number, 1);
         return true;
     }
 
     bool Preprocessor::process_include(
-        std::string_view argument,
-        const std::string& file_path,
-        uint32_t line_number
+        std::string_view argument, const std::string& file_path, uint32_t line_number
     ) {
         const std::string_view text = trim(argument);
 
         if (text.size() < 3) {
-            add_error(
-                "invalid include path",
-                file_path,
-                line_number,
-                1
-            );
+            add_error("invalid include path", file_path, line_number, 1);
             return false;
         }
 
@@ -389,23 +361,13 @@ namespace oscc::frontend {
             system_only = true;
         }
         else {
-            add_error(
-                "invalid include path",
-                file_path,
-                line_number,
-                1
-            );
+            add_error("invalid include path", file_path, line_number, 1);
             return false;
         }
 
         std::string resolved_path;
         if (!resolve_include_path(include_path, file_path, system_only, resolved_path)) {
-            add_error(
-                "cannot resolve include '" + include_path + "'",
-                file_path,
-                line_number,
-                1
-            );
+            add_error("cannot resolve include '" + include_path + "'", file_path, line_number, 1);
             return false;
         }
 
@@ -413,9 +375,7 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_pragma(
-        std::string_view argument,
-        const std::string& file_path,
-        uint32_t line_number
+        std::string_view argument, const std::string& file_path, uint32_t line_number
     ) {
         const std::string_view text = trim(argument);
 
@@ -424,39 +384,22 @@ namespace oscc::frontend {
             return true;
         }
 
-        add_error(
-            "unsupported pragma",
-            file_path,
-            line_number,
-            1
-        );
+        add_error("unsupported pragma", file_path, line_number, 1);
         return true;
     }
 
     bool Preprocessor::process_define(
-        std::string_view argument,
-        const std::string& file_path,
-        uint32_t line_number
+        std::string_view argument, const std::string& file_path, uint32_t line_number
     ) {
         const std::string_view text = trim(argument);
 
         if (text.empty()) {
-            add_error(
-                "expected macro name",
-                file_path,
-                line_number,
-                1
-            );
+            add_error("expected macro name", file_path, line_number, 1);
             return false;
         }
 
         if (!is_identifier_start(text.front())) {
-            add_error(
-                "invalid macro name",
-                file_path,
-                line_number,
-                1
-            );
+            add_error("invalid macro name", file_path, line_number, 1);
             return true;
         }
 
@@ -471,23 +414,13 @@ namespace oscc::frontend {
         Macro macro{};
 
         if (!replacement_text.empty()) {
-            Lexer lexer(
-                replacement_text,
-                file_path,
-                line_number,
-                1
-            );
+            Lexer lexer(replacement_text, file_path, line_number, 1);
 
             while (true) {
                 Token token = lexer.get_next_token();
 
                 if (token.type == TokenType::ERROR_TOKEN) {
-                    add_error(
-                        "invalid macro replacement",
-                        token.file,
-                        token.line,
-                        token.column
-                    );
+                    add_error("invalid macro replacement", token.file, token.line, token.column);
                     return true;
                 }
 
@@ -504,20 +437,13 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::append_tokens_from_text(
-        std::string_view text,
-        const std::string& file_path,
-        uint32_t line_number
+        std::string_view text, const std::string& file_path, uint32_t line_number
     ) {
         if (text.empty()) {
             return true;
         }
 
-        Lexer lexer(
-            text,
-            file_path,
-            line_number,
-            1
-        );
+        Lexer lexer(text, file_path, line_number, 1);
 
         std::vector<Token> tokens;
 
@@ -525,12 +451,7 @@ namespace oscc::frontend {
             Token token = lexer.get_next_token();
 
             if (token.type == TokenType::ERROR_TOKEN) {
-                add_error(
-                    "invalid token '" + token.value + "'",
-                    token.file,
-                    token.line,
-                    token.column
-                );
+                add_error("invalid token '" + token.value + "'", token.file, token.line, token.column);
                 continue;
             }
 
@@ -544,9 +465,7 @@ namespace oscc::frontend {
         expand_macros(tokens);
 
         _tokens.insert(
-            _tokens.end(),
-            std::make_move_iterator(tokens.begin()),
-            std::make_move_iterator(tokens.end())
+            _tokens.end(), std::make_move_iterator(tokens.begin()), std::make_move_iterator(tokens.end())
         );
 
         return true;
@@ -596,8 +515,7 @@ namespace oscc::frontend {
         std::error_code ec;
 
         if (!system_only) {
-            const fs::path local_path =
-                fs::path(get_directory(including_file)) / fs::path(include_text);
+            const fs::path local_path = fs::path(get_directory(including_file)) / fs::path(include_text);
 
             if (fs::exists(local_path, ec) && !ec) {
                 out_path = normalize_path(local_path.string());
@@ -642,19 +560,13 @@ namespace oscc::frontend {
             return false;
         }
 
-        out_source.assign(
-            std::istreambuf_iterator<char>(input),
-            std::istreambuf_iterator<char>()
-        );
+        out_source.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 
         return true;
     }
 
     void Preprocessor::add_error(
-        const std::string& message,
-        const std::string& file,
-        uint32_t line,
-        uint32_t column
+        const std::string& message, const std::string& file, uint32_t line, uint32_t column
     ) {
         _errors.push_back(CompileError{ message, file, line, column });
     }

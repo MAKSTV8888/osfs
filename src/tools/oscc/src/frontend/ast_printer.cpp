@@ -50,11 +50,16 @@ namespace oscc::frontend {
 
         const char* binary_op_to_string(BinaryOp op) {
             switch (op) {
-            case BinaryOp::BIT_AND: return "&";
-            case BinaryOp::BIT_OR: return "|";
-            case BinaryOp::BIT_XOR: return "^";
-            case BinaryOp::SHIFT_LEFT: return "<<";
-            case BinaryOp::SHIFT_RIGHT: return ">>";
+            case BinaryOp::BIT_AND:
+                return "&";
+            case BinaryOp::BIT_OR:
+                return "|";
+            case BinaryOp::BIT_XOR:
+                return "^";
+            case BinaryOp::SHIFT_LEFT:
+                return "<<";
+            case BinaryOp::SHIFT_RIGHT:
+                return ">>";
             case BinaryOp::ADD:
                 return "+";
 
@@ -101,8 +106,10 @@ namespace oscc::frontend {
 
         const char* unary_op_to_string(UnaryOp op) {
             switch (op) {
-            case UnaryOp::BIT_NOT: return "~";
-            case UnaryOp::POSITIVE: return "+";
+            case UnaryOp::BIT_NOT:
+                return "~";
+            case UnaryOp::POSITIVE:
+                return "+";
             case UnaryOp::NEGATE:
                 return "-";
 
@@ -152,7 +159,9 @@ namespace oscc::frontend {
                     stream << "    ";
                     print_type(field.type, stream);
                     stream << " " << field.name;
-                    if (field.array_size) stream << "[" << field.array_size << "]";
+                    if (field.array_size) {
+                        stream << "[" << field.array_size << "]";
+                    }
                     stream << "\n";
                 }
             }
@@ -182,7 +191,9 @@ namespace oscc::frontend {
                     stream << "    ";
                     print_type(field.type, stream);
                     stream << " " << field.name;
-                    if (field.array_size) stream << "[" << field.array_size << "]";
+                    if (field.array_size) {
+                        stream << "[" << field.array_size << "]";
+                    }
                     stream << "\n";
                 }
             }
@@ -199,7 +210,9 @@ namespace oscc::frontend {
                 stream << "Global ";
                 print_type(global->type, stream);
                 stream << " " << global->name;
-                if (global->array_size) stream << "[" << global->array_size << "]";
+                if (global->array_size) {
+                    stream << "[" << global->array_size << "]";
+                }
                 stream << "\n";
 
                 if (global->initializer) {
@@ -277,8 +290,13 @@ namespace oscc::frontend {
 
         case StmtKind::DECL_GROUP: {
             const auto& node = static_cast<const DeclGroupStmt&>(statement);
-            write_indent(stream, indent); stream << "DeclarationGroup\n";
-            for (const auto& declaration : node.declarations) if (declaration) print_statement(*declaration, stream, indent + 1);
+            write_indent(stream, indent);
+            stream << "DeclarationGroup\n";
+            for (const auto& declaration : node.declarations) {
+                if (declaration) {
+                    print_statement(*declaration, stream, indent + 1);
+                }
+            }
             break;
         }
 
@@ -503,7 +521,9 @@ namespace oscc::frontend {
 
             write_indent(stream, indent);
             stream << (node.is_compound ? "CompoundAssignment " : "Assignment");
-            if (node.is_compound) stream << binary_op_to_string(node.compound_op) << "=";
+            if (node.is_compound) {
+                stream << binary_op_to_string(node.compound_op) << "=";
+            }
             stream << "\n";
 
             if (node.target) {
@@ -543,11 +563,19 @@ namespace oscc::frontend {
             stream << "InitializerList\n";
             for (const auto& entry : list.entries) {
                 write_indent(stream, indent + 1);
-                if (!entry.member.empty()) stream << "." << entry.member;
-                else if (entry.index >= 0) stream << "[" << entry.index << "]";
-                else stream << "element";
+                if (!entry.member.empty()) {
+                    stream << "." << entry.member;
+                }
+                else if (entry.index >= 0) {
+                    stream << "[" << entry.index << "]";
+                }
+                else {
+                    stream << "element";
+                }
                 stream << "\n";
-                if (entry.value) print_expression(*entry.value, stream, indent + 2);
+                if (entry.value) {
+                    print_expression(*entry.value, stream, indent + 2);
+                }
             }
             break;
         }

@@ -50,13 +50,21 @@ int run_array_tests() {
         }
     )") == 15);
 
-    check("array initializer overflow rejected", compile_and_run(R"(
+    check(
+        "array initializer overflow rejected",
+        compile_and_run(R"(
         int main(void) { int a[2] = {[2] = 1}; return 0; }
-    )").status == RunStatus::SemanticError);
+    )")
+                .status == RunStatus::SemanticError
+    );
 
-    check("zero array bound rejected", compile_and_run(R"(
+    check(
+        "zero array bound rejected",
+        compile_and_run(R"(
         int main(void) { int a[0]; return 0; }
-    )").status == RunStatus::ParseError);
+    )")
+                .status == RunStatus::ParseError
+    );
 
     check("array type size and element pointer arithmetic", compile_and_run(R"(
         int main(void) {
@@ -75,16 +83,23 @@ int run_array_tests() {
         }
     )") == 44);
 
-    check("incompatible array pointer bound rejected", compile_and_run(R"(
-        int main(void) { int a[2][3]; int (*p)[2] = &a[0]; return 0; }
-    )").status == RunStatus::SemanticError);
-
-    check("string exceeding array size rejected", compile_and_run(R"(
-        int main(void) { char s[2] = "abc"; return 0; }
-    )").status == RunStatus::SemanticError);
-
-    check("array write and read",
+    check(
+        "incompatible array pointer bound rejected",
         compile_and_run(R"(
+        int main(void) { int a[2][3]; int (*p)[2] = &a[0]; return 0; }
+    )")
+                .status == RunStatus::SemanticError
+    );
+
+    check(
+        "string exceeding array size rejected",
+        compile_and_run(R"(
+        int main(void) { char s[2] = "abc"; return 0; }
+    )")
+                .status == RunStatus::SemanticError
+    );
+
+    check("array write and read", compile_and_run(R"(
             int main() {
                 int arr[4];
                 arr[0] = 10;
@@ -95,8 +110,7 @@ int run_array_tests() {
             }
         )") == 30);
 
-    check("array sum",
-        compile_and_run(R"(
+    check("array sum", compile_and_run(R"(
             int main() {
                 int arr[5];
                 int i = 0;
@@ -118,8 +132,7 @@ int run_array_tests() {
             }
         )") == 15);
 
-    check("char array",
-        compile_and_run(R"(
+    check("char array", compile_and_run(R"(
             int main() {
                 char arr[3];
                 arr[0] = 'A';
@@ -129,8 +142,7 @@ int run_array_tests() {
             }
         )") == 66);
 
-    check("array overwrite",
-        compile_and_run(R"(
+    check("array overwrite", compile_and_run(R"(
             int main() {
                 int arr[2];
                 arr[0] = 1;
@@ -139,8 +151,7 @@ int run_array_tests() {
             }
         )") == 7);
 
-    check("array expression index",
-        compile_and_run(R"(
+    check("array expression index", compile_and_run(R"(
             int main() {
                 int arr[4];
                 int i = 1;
@@ -149,8 +160,7 @@ int run_array_tests() {
             }
         )") == 99);
 
-    check("array pass to function",
-        compile_and_run(R"(
+    check("array pass to function", compile_and_run(R"(
             int sum(int* arr, int len) {
                 int total = 0;
                 int i = 0;
@@ -170,8 +180,7 @@ int run_array_tests() {
             }
         )") == 60);
 
-    check("array modify via pointer",
-        compile_and_run(R"(
+    check("array modify via pointer", compile_and_run(R"(
             void fill(int* arr, int len, int val) {
                 int i = 0;
                 while (i < len) {
@@ -187,9 +196,8 @@ int run_array_tests() {
             }
         )") == 21);
 
-    check("string and array together",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("string and array together", [&]() {
+        auto code = compile_and_run(R"(
                 int main() {
                     int arr[4];
                     arr[0] = 10;
@@ -198,15 +206,14 @@ int run_array_tests() {
                     return arr[0] + arr[1];
                 }
             )");
-            return code == 30 && get_output() == "hello";
-        }());
+        return code == 30 && get_output() == "hello";
+    }());
 
     // ---- Mixed stress ----
     std::cout << "\n-- Mixed stress --\n";
 
-    check("array in loop with string",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("array in loop with string", [&]() {
+        auto code = compile_and_run(R"(
                 int main() {
                     int arr[5];
                     int i = 0;
@@ -218,12 +225,11 @@ int run_array_tests() {
                     return arr[3] + arr[4];
                 }
             )");
-            return code == 70 && get_output() == "done";
-        }());
+        return code == 70 && get_output() == "done";
+    }());
 
-    check("nested function with array and string",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("nested function with array and string", [&]() {
+        auto code = compile_and_run(R"(
                 int sum(int* a, int n) {
                     int total = 0;
                     int i = 0;
@@ -245,11 +251,10 @@ int run_array_tests() {
                     return s;
                 }
             )");
-            return code == 10 && get_output() == "total";
-        }());
+        return code == 10 && get_output() == "total";
+    }());
 
-    check("char array manual string",
-        compile_and_run(R"(
+    check("char array manual string", compile_and_run(R"(
             int main() {
                 char buf[4];
                 buf[0] = 'X';
@@ -260,8 +265,7 @@ int run_array_tests() {
             }
         )") == 'X' + 'Y' + 'Z');
 
-    check("compound assign in array",
-        compile_and_run(R"(
+    check("compound assign in array", compile_and_run(R"(
             int main() {
                 int arr[3];
                 arr[0] = 10;
@@ -273,8 +277,7 @@ int run_array_tests() {
             }
         )") == 55);
 
-    check("increment in array index",
-        compile_and_run(R"(
+    check("increment in array index", compile_and_run(R"(
             int main() {
                 int arr[4];
                 arr[0] = 100;
@@ -286,8 +289,7 @@ int run_array_tests() {
             }
         )") == 500);
 
-    check("do while with array",
-        compile_and_run(R"(
+    check("do while with array", compile_and_run(R"(
             int main() {
                 int arr[5];
                 int i = 0;

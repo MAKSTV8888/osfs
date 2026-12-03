@@ -106,14 +106,17 @@ bool parse_int(const char* text, int base, IntParseResult* result) {
         if (hex_prefix) {
             base = 16;
             i = i + 2;
-        } else {
+        }
+        else {
             if (text[i] == '0') {
                 base = 8;
-            } else {
+            }
+            else {
                 base = 10;
             }
         }
-    } else {
+    }
+    else {
         if (base == 16 && hex_prefix) {
             i = i + 2;
         }
@@ -136,11 +139,13 @@ bool parse_int(const char* text, int base, IntParseResult* result) {
         if (!overflow) {
             if (accumulator < cutoff) {
                 overflow = true;
-            } else {
+            }
+            else {
                 int product = accumulator * base;
                 if (product < limit + digit) {
                     overflow = true;
-                } else {
+                }
+                else {
                     accumulator = product - digit;
                 }
             }
@@ -165,7 +170,8 @@ bool parse_int(const char* text, int base, IntParseResult* result) {
     }
     if (negative) {
         result->value = accumulator;
-    } else {
+    }
+    else {
         result->value = -accumulator;
     }
     return true;

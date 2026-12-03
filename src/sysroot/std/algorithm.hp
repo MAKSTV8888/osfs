@@ -98,7 +98,8 @@ int lower_bound_int(const int* data, int count, int key) {
         int mid = left + (right - left) / 2;
         if (data[mid] < key) {
             left = mid + 1;
-        } else {
+        }
+        else {
             right = mid;
         }
     }
@@ -116,7 +117,8 @@ int upper_bound_int(const int* data, int count, int key) {
         int mid = left + (right - left) / 2;
         if (data[mid] <= key) {
             left = mid + 1;
-        } else {
+        }
+        else {
             right = mid;
         }
     }

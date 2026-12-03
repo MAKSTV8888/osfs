@@ -11,13 +11,14 @@
 namespace oscc::codegen {
 
     std::vector<uint8_t> ImageWriter::write_runtime_image(
-        const oscc::vm::BytecodeModule& module,
-        const std::vector<std::string>& string_table
+        const oscc::vm::BytecodeModule& module, const std::vector<std::string>& string_table
     ) {
         std::vector<uint8_t> image;
 
-        if (!module.valid || module.global_slot_count > runtime::MAX_GLOBALS || module.functions.empty() || module.functions.size() >= INT32_MAX || string_table.size() > INT32_MAX ||
-            (module.init_function_index >= 0 && static_cast<size_t>(module.init_function_index) >= module.functions.size())) {
+        if (!module.valid || module.global_slot_count > runtime::MAX_GLOBALS || module.functions.empty() ||
+            module.functions.size() >= INT32_MAX || string_table.size() > INT32_MAX ||
+            (module.init_function_index >= 0 &&
+             static_cast<size_t>(module.init_function_index) >= module.functions.size())) {
             return image;
         }
 
@@ -37,7 +38,10 @@ namespace oscc::codegen {
             }
 
             if (function.instructions.size() > UINT32_MAX ||
-                uint64_t{function.instructions.size()} * sizeof(runtime::Instruction) > UINT32_MAX - instruction_offset) return {};
+                uint64_t{ function.instructions.size() } * sizeof(runtime::Instruction) >
+                    UINT32_MAX - instruction_offset) {
+                return {};
+            }
             runtime::FunctionHeader fh{};
             fh.instruction_offset = instruction_offset;
             fh.instruction_count = static_cast<uint32_t>(function.instructions.size());
@@ -53,22 +57,27 @@ namespace oscc::codegen {
                 // accidentally call @init in a direct, unlinked image.
                 if (module.defined_function_count != UINT32_MAX &&
                     (instruction.opcode == shared::vm::Opcode::CALL || instruction.function_relocation)) {
-                    if (instruction.operand < 0 || static_cast<uint64_t>(instruction.operand) >= module.defined_function_count) return {};
+                    if (instruction.operand < 0 ||
+                        static_cast<uint64_t>(instruction.operand) >= module.defined_function_count) {
+                        return {};
+                    }
                 }
                 if (instruction.function_relocation) {
                     if (instruction.opcode != shared::vm::Opcode::PUSH_CONST || instruction.operand < 0 ||
-                        static_cast<uint64_t>(instruction.operand) >= module.functions.size()) return {};
+                        static_cast<uint64_t>(instruction.operand) >= module.functions.size()) {
+                        return {};
+                    }
                     out.operand = instruction.operand + 1;
-                } else out.operand = instruction.operand;
+                }
+                else {
+                    out.operand = instruction.operand;
+                }
                 instructions.push_back(out);
                 instruction_offset += sizeof(runtime::Instruction);
             }
         }
 
-        uint32_t entry_function =
-            (main_function_index >= 0)
-            ? static_cast<uint32_t>(main_function_index)
-            : 0;
+        uint32_t entry_function = (main_function_index >= 0) ? static_cast<uint32_t>(main_function_index) : 0;
 
         if (module.init_function_index >= 0 && main_function_index >= 0) {
             runtime::FunctionHeader invoke_main_header{};
@@ -111,7 +120,9 @@ namespace oscc::codegen {
 
         for (const auto& str : string_table) {
             if (str.size() > UINT32_MAX - sizeof(uint32_t) ||
-                string_blob.size() > UINT32_MAX - uint64_t{str.size()} - sizeof(uint32_t)) return {};
+                string_blob.size() > UINT32_MAX - uint64_t{ str.size() } - sizeof(uint32_t)) {
+                return {};
+            }
             const uint32_t len = static_cast<uint32_t>(str.size());
 
             string_blob.insert(
@@ -120,11 +131,7 @@ namespace oscc::codegen {
                 reinterpret_cast<const uint8_t*>(&len) + sizeof(len)
             );
 
-            string_blob.insert(
-                string_blob.end(),
-                str.begin(),
-                str.end()
-            );
+            string_blob.insert(string_blob.end(), str.begin(), str.end());
         }
 
         runtime::ImageHeader header{};
@@ -133,22 +140,20 @@ namespace oscc::codegen {
         header.function_count = static_cast<uint32_t>(function_headers.size());
         header.entry_function = entry_function;
         header.functions_offset = sizeof(runtime::ImageHeader);
-        header.instructions_offset = header.functions_offset +
-            uint64_t{function_headers.size()} * sizeof(runtime::FunctionHeader);
-        header.strings_offset = header.instructions_offset +
-            uint64_t{instructions.size()} * sizeof(runtime::Instruction);
+        header.instructions_offset =
+            header.functions_offset + uint64_t{ function_headers.size() } * sizeof(runtime::FunctionHeader);
+        header.strings_offset =
+            header.instructions_offset + uint64_t{ instructions.size() } * sizeof(runtime::Instruction);
         header.strings_size = static_cast<uint32_t>(string_blob.size());
 
-        if (header.strings_offset > UINT32_MAX || header.strings_size > UINT32_MAX - header.strings_offset) return {};
+        if (header.strings_offset > UINT32_MAX || header.strings_size > UINT32_MAX - header.strings_offset) {
+            return {};
+        }
         const uint32_t total_size = static_cast<uint32_t>(header.strings_offset + header.strings_size);
 
         image.resize(total_size, 0);
 
-        std::memcpy(
-            image.data(),
-            &header,
-            sizeof(header)
-        );
+        std::memcpy(image.data(), &header, sizeof(header));
 
         std::memcpy(
             image.data() + header.functions_offset,
@@ -165,11 +170,7 @@ namespace oscc::codegen {
         }
 
         if (!string_blob.empty()) {
-            std::memcpy(
-                image.data() + header.strings_offset,
-                string_blob.data(),
-                string_blob.size()
-            );
+            std::memcpy(image.data() + header.strings_offset, string_blob.data(), string_blob.size());
         }
 
         return image;

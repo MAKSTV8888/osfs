@@ -119,14 +119,9 @@ namespace runtime {
 
         sp -= arg_count;
 
-        auto handler = reinterpret_cast<int32_t(*)(
-            int32_t,
-            int32_t*,
-            uint32_t,
-            void*,
-            uint8_t*,
-            uint32_t
-            )>(ctx->syscall_handler);
+        auto handler = reinterpret_cast<int32_t (*)(int32_t, int32_t*, uint32_t, void*, uint8_t*, uint32_t)>(
+            ctx->syscall_handler
+        );
 
         // The current host callback is still 32-bit. Adapt its arguments only
         // at this temporary boundary; it is not the future host-call ABI.
@@ -178,9 +173,9 @@ namespace runtime {
 
     VM::VM(const VMConfig& config)
         : _config(config),
-        _stack(std::make_unique<int64_t[]>(MAX_STACK)),
-        _frames(std::make_unique<Frame[]>(MAX_FRAMES)),
-        _globals(std::make_unique<int64_t[]>(MAX_GLOBALS)) {
+          _stack(std::make_unique<int64_t[]>(MAX_STACK)),
+          _frames(std::make_unique<Frame[]>(MAX_FRAMES)),
+          _globals(std::make_unique<int64_t[]>(MAX_GLOBALS)) {
     }
 
     void VM::set_string_addresses(std::vector<uint64_t> addresses) {
@@ -196,8 +191,9 @@ namespace runtime {
         std::memset(_frames.get(), 0, sizeof(Frame) * MAX_FRAMES);
         std::memset(_globals.get(), 0, sizeof(int64_t) * MAX_GLOBALS);
 
-        if (_config.memory_size > (std::numeric_limits<size_t>::max)() || _config.heap_start > _config.memory_size ||
-            _config.max_stack_size > MAX_STACK || _config.max_call_depth > MAX_FRAMES) {
+        if (_config.memory_size > (std::numeric_limits<size_t>::max)() ||
+            _config.heap_start > _config.memory_size || _config.max_stack_size > MAX_STACK ||
+            _config.max_call_depth > MAX_FRAMES) {
             return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
         }
 
@@ -237,7 +233,9 @@ namespace runtime {
         bool addressable_globals = false;
         for (uint32_t i = 0; i < module.function_count && !addressable_globals; ++i) {
             const Function& f = module.functions[i];
-            if (!f.instructions) continue;
+            if (!f.instructions) {
+                continue;
+            }
             for (uint32_t j = 0; j < f.instruction_count; ++j) {
                 if (f.instructions[j].opcode == static_cast<uint8_t>(shared::vm::Opcode::LOAD_GLOBAL_ADDR)) {
                     addressable_globals = true;
@@ -246,13 +244,16 @@ namespace runtime {
             }
         }
         if (addressable_globals) {
-            constexpr uint64_t bytes = uint64_t{MAX_GLOBALS} * 8;
+            constexpr uint64_t bytes = uint64_t{ MAX_GLOBALS } * 8;
             const uint64_t start = ctx.heap_top < 8 ? 8 : ctx.heap_top;
-            if (!ctx.memory || start > UINT64_MAX - 7) return fail(ErrorCode::StackOverflow);
-            const uint64_t base = (start + 7) & ~uint64_t{7};
-            if (base > ctx.memory_size || bytes > ctx.memory_size - base ||
-                base > ctx.sp || bytes > ctx.sp - base)
+            if (!ctx.memory || start > UINT64_MAX - 7) {
                 return fail(ErrorCode::StackOverflow);
+            }
+            const uint64_t base = (start + 7) & ~uint64_t{ 7 };
+            if (base > ctx.memory_size || bytes > ctx.memory_size - base || base > ctx.sp ||
+                bytes > ctx.sp - base) {
+                return fail(ErrorCode::StackOverflow);
+            }
             ctx.global_base = base;
             ctx.globals = reinterpret_cast<int64_t*>(ctx.memory + base);
             std::memset(ctx.memory + base, 0, static_cast<size_t>(bytes));
@@ -313,8 +314,8 @@ namespace runtime {
     }
 
     ExecResult execute_image(const void* data, uint64_t size, const VMConfig& config) {
-        if (config.memory_size > (std::numeric_limits<size_t>::max)() ||
-            data == nullptr || size > (std::numeric_limits<size_t>::max)() || size < sizeof(ImageHeader)) {
+        if (config.memory_size > (std::numeric_limits<size_t>::max)() || data == nullptr ||
+            size > (std::numeric_limits<size_t>::max)() || size < sizeof(ImageHeader)) {
             return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
         }
 
@@ -326,9 +327,7 @@ namespace runtime {
         }
 
         const auto* function_headers =
-            reinterpret_cast<const FunctionHeader*>(
-                image_data + header->functions_offset
-                );
+            reinterpret_cast<const FunctionHeader*>(image_data + header->functions_offset);
 
         std::vector<Function> functions;
         functions.resize(header->function_count);
@@ -337,16 +336,16 @@ namespace runtime {
             const FunctionHeader& fh = function_headers[i];
 
             const uint64_t instruction_bytes = header->strings_offset - header->instructions_offset;
-            const uint64_t byte_count = uint64_t{fh.instruction_count} * sizeof(Instruction);
+            const uint64_t byte_count = uint64_t{ fh.instruction_count } * sizeof(Instruction);
             if (fh.instruction_offset % sizeof(Instruction) != 0 ||
-                fh.instruction_offset > instruction_bytes || byte_count > instruction_bytes - fh.instruction_offset ||
-                uint64_t{fh.parameter_count} * 8 > fh.frame_size) {
+                fh.instruction_offset > instruction_bytes ||
+                byte_count > instruction_bytes - fh.instruction_offset ||
+                uint64_t{ fh.parameter_count } * 8 > fh.frame_size) {
                 return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
             }
             const uint64_t abs_offset = header->instructions_offset + fh.instruction_offset;
 
-            functions[i].instructions =
-                reinterpret_cast<const Instruction*>(image_data + abs_offset);
+            functions[i].instructions = reinterpret_cast<const Instruction*>(image_data + abs_offset);
             functions[i].instruction_count = fh.instruction_count;
             functions[i].parameter_count = fh.parameter_count;
             functions[i].frame_size = fh.frame_size;
@@ -398,7 +397,7 @@ namespace runtime {
             }
         }
 
-        const uint64_t aligned_cursor = (string_cursor + 3) & ~uint64_t{3};
+        const uint64_t aligned_cursor = (string_cursor + 3) & ~uint64_t{ 3 };
         uint64_t aligned_heap_start = aligned_cursor;
 
         if (aligned_heap_start < config.heap_start) {

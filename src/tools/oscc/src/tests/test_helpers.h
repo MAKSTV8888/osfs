@@ -63,17 +63,26 @@ namespace test {
 
         switch (syscall_id) {
         case 1: {
-            if (arg_count < 1 || args == nullptr) return -1;
+            if (arg_count < 1 || args == nullptr) {
+                return -1;
+            }
             int32_t addr = args[0];
-            if (addr < 0 || memory_base == nullptr) return -1;
-            if (static_cast<uint32_t>(addr) >= memory_size) return -1;
+            if (addr < 0 || memory_base == nullptr) {
+                return -1;
+            }
+            if (static_cast<uint32_t>(addr) >= memory_size) {
+                return -1;
+            }
 
             const uint8_t* start = memory_base + addr;
             const uint8_t* end = memory_base + memory_size;
             const uint8_t* terminator = std::find(start, end, uint8_t{ 0 });
-            if (terminator == end) return -1;
-            test_output().append(reinterpret_cast<const char*>(start),
-                static_cast<size_t>(terminator - start));
+            if (terminator == end) {
+                return -1;
+            }
+            test_output().append(
+                reinterpret_cast<const char*>(start), static_cast<size_t>(terminator - start)
+            );
             return 0;
         }
 
@@ -130,8 +139,7 @@ namespace test {
         config.heap_start = 4;
 
         runtime::ExecResult result =
-            runtime::execute_image(image.data(),
-                static_cast<uint32_t>(image.size()), config);
+            runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
 
         if (!result.success) {
             std::cout << "    [ERROR] vm failed with error code " << result.error_code << "\n";
@@ -152,8 +160,8 @@ namespace test {
         while (true) {
             oscc::frontend::Token token = lexer.get_next_token();
             if (token.type == oscc::frontend::TokenType::ERROR_TOKEN) {
-                std::cout << "    [ERROR] lexer failed at line " << token.line
-                    << " col " << token.column << "\n";
+                std::cout << "    [ERROR] lexer failed at line " << token.line << " col " << token.column
+                          << "\n";
                 return { RunStatus::LexerError, 0, 0 };
             }
             tokens.push_back(token);
@@ -169,9 +177,8 @@ namespace test {
         if (parser.has_errors()) {
             std::cout << "    [ERROR] parse failed\n";
             for (const auto& err : parser.get_errors()) {
-                std::cout << "      " << err.message
-                    << " at line " << err.line
-                    << " col " << err.column << "\n";
+                std::cout << "      " << err.message << " at line " << err.line << " col " << err.column
+                          << "\n";
             }
             return { RunStatus::ParseError, 0, 0 };
         }
@@ -180,9 +187,8 @@ namespace test {
         if (!semantic.analyze(*program, "<test>")) {
             std::cout << "    [ERROR] semantic failed\n";
             for (const auto& err : semantic.get_errors()) {
-                std::cout << "      " << err.message
-                    << " at line " << err.line
-                    << " col " << err.column << "\n";
+                std::cout << "      " << err.message << " at line " << err.line << " col " << err.column
+                          << "\n";
             }
             return { RunStatus::SemanticError, 0, 0 };
         }
@@ -207,14 +213,16 @@ namespace test {
             std::random_device random;
             const fs::path root = fs::temp_directory_path();
             for (int attempt = 0; attempt < 128; ++attempt) {
-                fs::path candidate = root / ("oscc-tests-" + std::to_string(random()) +
-                    "-" + std::to_string(random()));
+                fs::path candidate =
+                    root / ("oscc-tests-" + std::to_string(random()) + "-" + std::to_string(random()));
                 std::error_code ec;
                 if (fs::create_directory(candidate, ec)) {
                     _path = candidate.string();
                     return;
                 }
-                if (ec) throw fs::filesystem_error("cannot create test directory", candidate, ec);
+                if (ec) {
+                    throw fs::filesystem_error("cannot create test directory", candidate, ec);
+                }
             }
             throw std::runtime_error("cannot create a unique test directory");
         }
@@ -227,7 +235,9 @@ namespace test {
         TestDirectory(const TestDirectory&) = delete;
         TestDirectory& operator=(const TestDirectory&) = delete;
 
-        const std::string& path() const { return _path; }
+        const std::string& path() const {
+            return _path;
+        }
 
     private:
         std::string _path;
@@ -265,7 +275,9 @@ namespace test {
         return (fs::path(test_dir()) / fs::path(relative_path)).string();
     }
 
-    inline RunResult compile_file_and_run(const std::string& main_file, const std::string& sysroot_override = {}) {
+    inline RunResult compile_file_and_run(
+        const std::string& main_file, const std::string& sysroot_override = {}
+    ) {
         test_output().clear();
 
         const std::string sysroot = sysroot_override.empty() ? test_file_path("sysroot") : sysroot_override;
@@ -278,9 +290,8 @@ namespace test {
         if (!preprocess_success || preprocessor.has_errors()) {
             std::cout << "    [ERROR] preprocess failed\n";
             for (const auto& error : preprocessor.get_errors()) {
-                std::cout << "      " << error.message
-                    << " at line " << error.line
-                    << " col " << error.column << "\n";
+                std::cout << "      " << error.message << " at line " << error.line << " col " << error.column
+                          << "\n";
             }
             return { RunStatus::PreprocessError, 0, 0 };
         }
@@ -291,9 +302,8 @@ namespace test {
         if (parser.has_errors()) {
             std::cout << "    [ERROR] parse failed\n";
             for (const auto& error : parser.get_errors()) {
-                std::cout << "      " << error.message
-                    << " at line " << error.line
-                    << " col " << error.column << "\n";
+                std::cout << "      " << error.message << " at line " << error.line << " col " << error.column
+                          << "\n";
             }
             return { RunStatus::ParseError, 0, 0 };
         }
@@ -302,9 +312,8 @@ namespace test {
         if (!semantic.analyze(*program, input_path)) {
             std::cout << "    [ERROR] semantic failed\n";
             for (const auto& error : semantic.get_errors()) {
-                std::cout << "      " << error.message
-                    << " at line " << error.line
-                    << " col " << error.column << "\n";
+                std::cout << "      " << error.message << " at line " << error.line << " col " << error.column
+                          << "\n";
             }
             return { RunStatus::SemanticError, 0, 0 };
         }

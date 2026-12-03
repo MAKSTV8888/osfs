@@ -11,8 +11,7 @@ int run_pointer_tests() {
     // ---- Pointer Arithmetic ----
     std::cout << "\n-- Pointer Arithmetic --\n";
 
-    check("pointer add on int array",
-        compile_and_run(R"(
+    check("pointer add on int array", compile_and_run(R"(
             int read_second(int* p) {
                 p = p + 1;
                 return p[0];
@@ -27,8 +26,7 @@ int run_pointer_tests() {
             }
         )") == 20);
 
-    check("pointer sub on int array",
-        compile_and_run(R"(
+    check("pointer sub on int array", compile_and_run(R"(
             int main() {
                 int arr[3];
                 int* p = arr;
@@ -41,8 +39,7 @@ int run_pointer_tests() {
             }
         )") == 20);
 
-    check("numeric plus pointer",
-        compile_and_run(R"(
+    check("numeric plus pointer", compile_and_run(R"(
             int main() {
                 int arr[3];
                 int* p = arr;
@@ -54,8 +51,7 @@ int run_pointer_tests() {
             }
         )") == 30);
 
-    check("char pointer arithmetic",
-        compile_and_run(R"(
+    check("char pointer arithmetic", compile_and_run(R"(
             int main() {
                 char arr[3];
                 char* p = arr;
@@ -76,28 +72,122 @@ int run_pointer_tests() {
     check("pointer-to-pointer array indexing uses pointer width", compile_and_run(R"(
         int main() { int x = 40; int y = 2; int* a[2]; a[0] = &x; a[1] = &y; return *a[0] + *a[1]; }
     )") == 42);
-    check("address of global reads and writes", compile_and_run("int x = 1; int main() { int* p = &x; *p = 42; return x; }") == 42);
-    check("address of static persists across calls", compile_and_run("int* f() { static int x = 1; return &x; } int main() { int* p = f(); *p = 42; return *f(); }") == 42);
-    check("global pointer write narrows signed char", compile_and_run("char x = -1; int main() { char* p = &x; *p = 42; return x; }") == 42);
-    check("global pointer write sign extends int", compile_and_run("int x = 0; int main() { int* p = &x; *p = -1; long long y = x; return y == -1; }") == 1);
-    check("global wide value aliases pointer and update", compile_and_run("long long x = 0; int main() { long long* p = &x; *p = 4294967296; x++; return *p == 4294967297; }") == 1);
-    check("global double aliases pointer", compile_and_run("double x = 0.0; int main() { double* p = &x; *p = 40.0; x++; return (int)*p + 1; }") == 42);
-    check("global pointer write then postfix update", compile_and_run("char x = -1; int main() { char* p = &x; *p = 40; int old = x++; return old + x; }") == 81);
-    check("global pointer initialized before main", compile_and_run("int x = 42; int* p = &x; int main() { return *p; }") == 42);
-    check("global address never equals nullptr", compile_and_run("int x; int main() { return &x != nullptr; }") == 1);
-    check("global aggregate is zero initialized and addressable", compile_and_run("struct S { char x; long long y; int z; }; S s; int main() { S* p = &s; p->y = 40; s.z = 2; return s.x + (int)p->y + s.z; }") == 42);
-    check("global arrays span slots and do not alias neighbours", compile_and_run("int before = 3; long long a[4]; int after = 2; int main() { a[3] = 40; return (int)a[3] + after + a[0] + before - 3; }") == 42);
-    check("global array sizeof and pointer", compile_and_run("int a[7]; int main() { a[6] = 42; int* p = a; return sizeof(a) == 28 && p[6] == 42; }") == 1);
-    check("global struct array", compile_and_run("struct S { char c; long long x; }; S a[3]; int main() { a[2].x = 42; return (int)a[2].x; }") == 42);
-    check("global array oversized is diagnosed", compile_and_run("long long a[257]; int main() { return 0; }").status == RunStatus::SemanticError);
-    check("global array overflows storage is diagnosed", compile_and_run("int a[4294967295]; int main() { return 0; }").status == RunStatus::SemanticError);
-    check("combined global storage beyond VM limit fails image construction", compile_and_run("long long a[200]; long long b[100]; int main() { return 0; }").status == RunStatus::ImageError);
-    check("global array zero bound is diagnosed", compile_and_run("int a[0]; int main() { return 0; }").status == RunStatus::ParseError);
-    check("static array is zero initialized and persists", compile_and_run("int f() { static int x[5]; x[4] = x[4] + 21; return x[4] + x[0]; } int main() { f(); return f(); }") == 42);
-    check("static array sizeof and pointer stride", compile_and_run("int main() { static long long a[3]; a[2] = 42; long long* p = a; return sizeof(a) == 24 && *(p + 2) == 42; }") == 1);
-    check("oversized static array is diagnosed", compile_and_run("int main() { static long long a[257]; return 0; }").status == RunStatus::SemanticError);
-    check("array size overflow is diagnosed", compile_and_run("int main() { static int a[4294967296]; return 0; }").status == RunStatus::ParseError);
-    check("local shadows global for address", compile_and_run("int x; int main() { int x = 42; int* p = &x; return *p; }") == 42);
+    check(
+        "address of global reads and writes",
+        compile_and_run("int x = 1; int main() { int* p = &x; *p = 42; return x; }") == 42
+    );
+    check(
+        "address of static persists across calls",
+        compile_and_run(
+            "int* f() { static int x = 1; return &x; } int main() { int* p = f(); *p = 42; return *f(); }"
+        ) == 42
+    );
+    check(
+        "global pointer write narrows signed char",
+        compile_and_run("char x = -1; int main() { char* p = &x; *p = 42; return x; }") == 42
+    );
+    check(
+        "global pointer write sign extends int",
+        compile_and_run("int x = 0; int main() { int* p = &x; *p = -1; long long y = x; return y == -1; }") ==
+            1
+    );
+    check(
+        "global wide value aliases pointer and update",
+        compile_and_run(
+            "long long x = 0; int main() { long long* p = &x; *p = 4294967296; x++; return *p == 4294967297; "
+            "}"
+        ) == 1
+    );
+    check(
+        "global double aliases pointer",
+        compile_and_run(
+            "double x = 0.0; int main() { double* p = &x; *p = 40.0; x++; return (int)*p + 1; }"
+        ) == 42
+    );
+    check(
+        "global pointer write then postfix update",
+        compile_and_run(
+            "char x = -1; int main() { char* p = &x; *p = 40; int old = x++; return old + x; }"
+        ) == 81
+    );
+    check(
+        "global pointer initialized before main",
+        compile_and_run("int x = 42; int* p = &x; int main() { return *p; }") == 42
+    );
+    check(
+        "global address never equals nullptr",
+        compile_and_run("int x; int main() { return &x != nullptr; }") == 1
+    );
+    check(
+        "global aggregate is zero initialized and addressable",
+        compile_and_run(
+            "struct S { char x; long long y; int z; }; S s; int main() { S* p = &s; p->y = 40; s.z = 2; "
+            "return s.x + (int)p->y + s.z; }"
+        ) == 42
+    );
+    check(
+        "global arrays span slots and do not alias neighbours",
+        compile_and_run(
+            "int before = 3; long long a[4]; int after = 2; int main() { a[3] = 40; return (int)a[3] + after "
+            "+ a[0] + before - 3; }"
+        ) == 42
+    );
+    check(
+        "global array sizeof and pointer",
+        compile_and_run(
+            "int a[7]; int main() { a[6] = 42; int* p = a; return sizeof(a) == 28 && p[6] == 42; }"
+        ) == 1
+    );
+    check(
+        "global struct array",
+        compile_and_run(
+            "struct S { char c; long long x; }; S a[3]; int main() { a[2].x = 42; return (int)a[2].x; }"
+        ) == 42
+    );
+    check(
+        "global array oversized is diagnosed",
+        compile_and_run("long long a[257]; int main() { return 0; }").status == RunStatus::SemanticError
+    );
+    check(
+        "global array overflows storage is diagnosed",
+        compile_and_run("int a[4294967295]; int main() { return 0; }").status == RunStatus::SemanticError
+    );
+    check(
+        "combined global storage beyond VM limit fails image construction",
+        compile_and_run("long long a[200]; long long b[100]; int main() { return 0; }").status ==
+            RunStatus::ImageError
+    );
+    check(
+        "global array zero bound is diagnosed",
+        compile_and_run("int a[0]; int main() { return 0; }").status == RunStatus::ParseError
+    );
+    check(
+        "static array is zero initialized and persists",
+        compile_and_run(
+            "int f() { static int x[5]; x[4] = x[4] + 21; return x[4] + x[0]; } int main() { f(); return "
+            "f(); }"
+        ) == 42
+    );
+    check(
+        "static array sizeof and pointer stride",
+        compile_and_run(
+            "int main() { static long long a[3]; a[2] = 42; long long* p = a; return sizeof(a) == 24 && *(p "
+            "+ 2) == 42; }"
+        ) == 1
+    );
+    check(
+        "oversized static array is diagnosed",
+        compile_and_run("int main() { static long long a[257]; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "array size overflow is diagnosed",
+        compile_and_run("int main() { static int a[4294967296]; return 0; }").status == RunStatus::ParseError
+    );
+    check(
+        "local shadows global for address",
+        compile_and_run("int x; int main() { int x = 42; int* p = &x; return *p; }") == 42
+    );
     check("pointer subtraction and ordering", compile_and_run(R"(
         int main() { int a[4]; int* x = a + 3; int* y = a + 1; return (x - y) + (x > y) * 40; }
     )") == 42);
@@ -105,49 +195,98 @@ int run_pointer_tests() {
         int main() { int* p = (int*)0; bool b = (bool)p; return b; }
     )") == 0);
 
-    check("pointer conditional with nullptr first retains pointer type", compile_and_run(
-        "int main() { int a=42; int* p=&a; return *(0 ? nullptr : p); }") == 42);
-    check("pointer conditional with nullptr second retains pointer type", compile_and_run(
-        "int main() { int a=42; int* p=&a; return *(1 ? p : nullptr); }") == 42);
-    check("conditional pointers retain const", compile_and_run(
-        "int main() { int x=1; int* p=&x; const int* q=&x; int* r=1 ? p : q; return 0; }").status == RunStatus::SemanticError);
-    check("incompatible aggregate pointer initialization rejected", compile_and_run(
-        "struct A { int x; }; struct B { int x; }; int main() { A a; B* p=&a; return 0; }").status == RunStatus::SemanticError);
-    check("incompatible aggregate pointer comparison rejected", compile_and_run(
-        "struct A { int x; }; struct B { int x; }; int main() { A a; B b; return &a==&b; }").status == RunStatus::SemanticError);
-    check("incompatible aggregate pointer conditional rejected", compile_and_run(
-        "struct A { int x; }; struct B { int x; }; int main() { A a; B b; return (1 ? &a : &b) != nullptr; }").status == RunStatus::SemanticError);
-    check("aggregate to pointer cast rejected", compile_and_run(
-        "struct S { int x; }; int main() { S s; int* p=(int*)s; return 0; }").status == RunStatus::SemanticError);
-    check("pointer to aggregate cast rejected", compile_and_run(
-        "struct S { int x; }; int main() { int* p=nullptr; S s=(S)p; return 0; }").status == RunStatus::SemanticError);
-    check("void pointer indexing rejected", compile_and_run(
-        "int main() { void* p=nullptr; return p[0]; }").status == RunStatus::SemanticError);
-    check("void pointer dereference rejected", compile_and_run(
-        "int main() { void* p=nullptr; return *p; }").status == RunStatus::SemanticError);
-    check("incomplete pointer arithmetic rejected", compile_and_run(
-        "int main() { struct Missing* p=nullptr; p=p+1; return 0; }").status == RunStatus::SemanticError);
-    check("incomplete pointer update rejected", compile_and_run(
-        "int main() { struct Missing* p=nullptr; p++; return 0; }").status == RunStatus::SemanticError);
-    check("address of whole array explicitly rejected", compile_and_run(
-        "int main() { int a[2]; int** p=&a; return 0; }").status == RunStatus::SemanticError);
-    check("array identifier update rejected", compile_and_run(
-        "int main() { int a[2]; a++; return 0; }").status == RunStatus::SemanticError);
-    check("sizeof pointer to incomplete type is pointer width", compile_and_run(
-        "int main() { return sizeof(struct Missing*) == 8; }") == 1);
-    check("sizeof incomplete dereferenced type is rejected", compile_and_run(
-        "int main() { struct Missing* p=nullptr; return sizeof(*p); }").status == RunStatus::SemanticError);
-    check("sizeof void is rejected", compile_and_run(
-        "int main() { return sizeof(void); }").status == RunStatus::SemanticError);
-    check("pointer stride above signed 32-bit range", compile_and_run(
-        "struct Big { char a[2147483648]; int x; }; int main() { Big* p=(Big*)16; "
-        "return (long long)(p+1)==2147483668 && (long long)&p->x==2147483664; }") == 1);
+    check(
+        "pointer conditional with nullptr first retains pointer type",
+        compile_and_run("int main() { int a=42; int* p=&a; return *(0 ? nullptr : p); }") == 42
+    );
+    check(
+        "pointer conditional with nullptr second retains pointer type",
+        compile_and_run("int main() { int a=42; int* p=&a; return *(1 ? p : nullptr); }") == 42
+    );
+    check(
+        "conditional pointers retain const",
+        compile_and_run("int main() { int x=1; int* p=&x; const int* q=&x; int* r=1 ? p : q; return 0; }")
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "incompatible aggregate pointer initialization rejected",
+        compile_and_run("struct A { int x; }; struct B { int x; }; int main() { A a; B* p=&a; return 0; }")
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "incompatible aggregate pointer comparison rejected",
+        compile_and_run("struct A { int x; }; struct B { int x; }; int main() { A a; B b; return &a==&b; }")
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "incompatible aggregate pointer conditional rejected",
+        compile_and_run(
+            "struct A { int x; }; struct B { int x; }; int main() { A a; B b; return (1 ? &a : &b) != "
+            "nullptr; }"
+        )
+                .status == RunStatus::SemanticError
+    );
+    check(
+        "aggregate to pointer cast rejected",
+        compile_and_run("struct S { int x; }; int main() { S s; int* p=(int*)s; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "pointer to aggregate cast rejected",
+        compile_and_run("struct S { int x; }; int main() { int* p=nullptr; S s=(S)p; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "void pointer indexing rejected",
+        compile_and_run("int main() { void* p=nullptr; return p[0]; }").status == RunStatus::SemanticError
+    );
+    check(
+        "void pointer dereference rejected",
+        compile_and_run("int main() { void* p=nullptr; return *p; }").status == RunStatus::SemanticError
+    );
+    check(
+        "incomplete pointer arithmetic rejected",
+        compile_and_run("int main() { struct Missing* p=nullptr; p=p+1; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "incomplete pointer update rejected",
+        compile_and_run("int main() { struct Missing* p=nullptr; p++; return 0; }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "address of whole array explicitly rejected",
+        compile_and_run("int main() { int a[2]; int** p=&a; return 0; }").status == RunStatus::SemanticError
+    );
+    check(
+        "array identifier update rejected",
+        compile_and_run("int main() { int a[2]; a++; return 0; }").status == RunStatus::SemanticError
+    );
+    check(
+        "sizeof pointer to incomplete type is pointer width",
+        compile_and_run("int main() { return sizeof(struct Missing*) == 8; }") == 1
+    );
+    check(
+        "sizeof incomplete dereferenced type is rejected",
+        compile_and_run("int main() { struct Missing* p=nullptr; return sizeof(*p); }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "sizeof void is rejected",
+        compile_and_run("int main() { return sizeof(void); }").status == RunStatus::SemanticError
+    );
+    check(
+        "pointer stride above signed 32-bit range",
+        compile_and_run(
+            "struct Big { char a[2147483648]; int x; }; int main() { Big* p=(Big*)16; "
+            "return (long long)(p+1)==2147483668 && (long long)&p->x==2147483664; }"
+        ) == 1
+    );
 
     // ---- Bool and Nullptr ----
     std::cout << "\n-- Bool and Nullptr --\n";
 
-    check("bool true",
-        compile_and_run(R"(
+    check("bool true", compile_and_run(R"(
         int main() {
             bool a = true;
             if (a) { return 1; }
@@ -155,8 +294,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("bool false",
-        compile_and_run(R"(
+    check("bool false", compile_and_run(R"(
         int main() {
             bool a = false;
             if (a) { return 1; }
@@ -164,8 +302,7 @@ int run_pointer_tests() {
         }
     )") == 0);
 
-    check("bool from comparison",
-        compile_and_run(R"(
+    check("bool from comparison", compile_and_run(R"(
         int main() {
             bool a = 5 > 3;
             if (a) { return 1; }
@@ -173,8 +310,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("nullptr to pointer",
-        compile_and_run(R"(
+    check("nullptr to pointer", compile_and_run(R"(
         int main() {
             int* p = nullptr;
             if (p == nullptr) { return 1; }
@@ -182,8 +318,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("bool in loop",
-        compile_and_run(R"(
+    check("bool in loop", compile_and_run(R"(
         int main() {
             bool running = true;
             int count = 0;
@@ -197,8 +332,7 @@ int run_pointer_tests() {
         }
     )") == 5);
 
-    check("bool not",
-        compile_and_run(R"(
+    check("bool not", compile_and_run(R"(
         int main() {
             bool a = true;
             bool b = !a;
@@ -207,8 +341,7 @@ int run_pointer_tests() {
         }
     )") == 0);
 
-    check("bool and",
-        compile_and_run(R"(
+    check("bool and", compile_and_run(R"(
         int main() {
             bool a = true;
             bool b = false;
@@ -217,8 +350,7 @@ int run_pointer_tests() {
         }
     )") == 0);
 
-    check("bool or",
-        compile_and_run(R"(
+    check("bool or", compile_and_run(R"(
         int main() {
             bool a = true;
             bool b = false;
@@ -227,8 +359,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("nullptr not equal valid pointer",
-        compile_and_run(R"(
+    check("nullptr not equal valid pointer", compile_and_run(R"(
         int main() {
             int arr[2];
             arr[0] = 42;
@@ -238,8 +369,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("bool as int",
-        compile_and_run(R"(
+    check("bool as int", compile_and_run(R"(
         int main() {
             bool a = true;
             bool b = true;
@@ -248,8 +378,7 @@ int run_pointer_tests() {
         }
     )") == 2);
 
-    check("int to bool",
-        compile_and_run(R"(
+    check("int to bool", compile_and_run(R"(
         int main() {
             int x = 42;
             bool b = x;
@@ -258,8 +387,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("nullptr assign and check",
-        compile_and_run(R"(
+    check("nullptr assign and check", compile_and_run(R"(
         int main() {
             int arr[2];
             int* p = arr;
@@ -269,8 +397,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("bool function return",
-        compile_and_run(R"(
+    check("bool function return", compile_and_run(R"(
         bool is_positive(int x) {
             return x > 0;
         }
@@ -281,8 +408,7 @@ int run_pointer_tests() {
         }
     )") == 1);
 
-    check("bool array",
-        compile_and_run(R"(
+    check("bool array", compile_and_run(R"(
         int main() {
             bool arr[3];
             arr[0] = true;
@@ -301,8 +427,7 @@ int run_pointer_tests() {
     // ---- Edge Cases ----
     std::cout << "\n-- Edge Cases --\n";
 
-    check("array size 1",
-        compile_and_run(R"(
+    check("array size 1", compile_and_run(R"(
             int main() {
                 int arr[1];
                 arr[0] = 42;
@@ -310,8 +435,7 @@ int run_pointer_tests() {
             }
         )") == 42);
 
-    check("nested array indexing",
-        compile_and_run(R"(
+    check("nested array indexing", compile_and_run(R"(
             int main() {
                 int a[3];
                 int b[3];
@@ -325,8 +449,7 @@ int run_pointer_tests() {
             }
         )") == 15);
 
-    check("pointer reassign",
-        compile_and_run(R"(
+    check("pointer reassign", compile_and_run(R"(
             int main() {
                 int a[2];
                 int b[2];
@@ -340,8 +463,7 @@ int run_pointer_tests() {
             }
         )") == 30);
 
-    check("array in if branch",
-        compile_and_run(R"(
+    check("array in if branch", compile_and_run(R"(
             int main() {
                 int arr[2];
                 arr[0] = 1;
@@ -356,8 +478,7 @@ int run_pointer_tests() {
             }
         )") == 2);
 
-    check("array in for loop",
-        compile_and_run(R"(
+    check("array in for loop", compile_and_run(R"(
             int main() {
                 int arr[10];
                 int i;
@@ -368,8 +489,7 @@ int run_pointer_tests() {
             }
         )") == 81);
 
-    check("pointer from function return used",
-        compile_and_run(R"(
+    check("pointer from function return used", compile_and_run(R"(
             int get(int* arr, int i) {
                 return arr[i];
             }
@@ -383,8 +503,7 @@ int run_pointer_tests() {
             }
         )") == 400);
 
-    check("two arrays same function",
-        compile_and_run(R"(
+    check("two arrays same function", compile_and_run(R"(
             int main() {
                 int a[3];
                 int b[3];
@@ -398,8 +517,7 @@ int run_pointer_tests() {
             }
         )") == 33);
 
-    check("char array as bytes",
-        compile_and_run(R"(
+    check("char array as bytes", compile_and_run(R"(
             int main() {
                 char buf[4];
                 buf[0] = 1;
@@ -410,8 +528,7 @@ int run_pointer_tests() {
             }
         )") == 10);
 
-    check("pointer walk forward",
-        compile_and_run(R"(
+    check("pointer walk forward", compile_and_run(R"(
             int main() {
                 int arr[4];
                 arr[0] = 10;
@@ -430,8 +547,7 @@ int run_pointer_tests() {
             }
         )") == 100);
 
-    check("decrement pointer",
-        compile_and_run(R"(
+    check("decrement pointer", compile_and_run(R"(
             int main() {
                 int arr[3];
                 arr[0] = 5;
@@ -443,9 +559,8 @@ int run_pointer_tests() {
             }
         )") == 10);
 
-    check("string and multiple arrays",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("string and multiple arrays", [&]() {
+        auto code = compile_and_run(R"(
                 int main() {
                     int a[2];
                     int b[2];
@@ -457,11 +572,10 @@ int run_pointer_tests() {
                     return a[0] + a[1] + b[0] + b[1];
                 }
             )");
-            return code == 10 && get_output() == "ok";
-        }());
+        return code == 10 && get_output() == "ok";
+    }());
 
-    check("zero length iteration",
-        compile_and_run(R"(
+    check("zero length iteration", compile_and_run(R"(
             int main() {
                 int arr[5];
                 int i = 0;
@@ -473,8 +587,7 @@ int run_pointer_tests() {
             }
         )") == 0);
 
-    check("array passed twice",
-        compile_and_run(R"(
+    check("array passed twice", compile_and_run(R"(
             int first(int* a) { return a[0]; }
             int second(int* a) { return a[1]; }
 

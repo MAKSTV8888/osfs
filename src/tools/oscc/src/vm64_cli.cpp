@@ -32,30 +32,48 @@ namespace {
 
     const char* image_error(ImageError error) {
         switch (error) {
-        case ImageError::None: return "none";
-        case ImageError::InvalidFormat: return "invalid image format";
-        case ImageError::InvalidProgram: return "invalid program";
-        case ImageError::LimitExceeded: return "image resource limit exceeded";
+        case ImageError::None:
+            return "none";
+        case ImageError::InvalidFormat:
+            return "invalid image format";
+        case ImageError::InvalidProgram:
+            return "invalid program";
+        case ImageError::LimitExceeded:
+            return "image resource limit exceeded";
         }
         return "unknown image error";
     }
 
     const char* runtime_error(Error error) {
         switch (error) {
-        case Error::None: return "none";
-        case Error::InvalidProgram: return "invalid program or memory limits";
-        case Error::InvalidInstruction: return "invalid instruction";
-        case Error::InvalidFunction: return "invalid function";
-        case Error::InvalidJump: return "invalid jump";
-        case Error::InvalidConstant: return "invalid constant";
-        case Error::StackUnderflow: return "stack underflow";
-        case Error::StackOverflow: return "stack overflow or insufficient guest memory";
-        case Error::InvalidMemory: return "invalid guest memory access";
-        case Error::DivisionByZero: return "division by zero";
-        case Error::DivisionOverflow: return "division overflow";
-        case Error::InvalidConversion: return "invalid conversion";
-        case Error::InvalidShift: return "invalid shift";
-        case Error::StepLimit: return "instruction step limit exceeded";
+        case Error::None:
+            return "none";
+        case Error::InvalidProgram:
+            return "invalid program or memory limits";
+        case Error::InvalidInstruction:
+            return "invalid instruction";
+        case Error::InvalidFunction:
+            return "invalid function";
+        case Error::InvalidJump:
+            return "invalid jump";
+        case Error::InvalidConstant:
+            return "invalid constant";
+        case Error::StackUnderflow:
+            return "stack underflow";
+        case Error::StackOverflow:
+            return "stack overflow or insufficient guest memory";
+        case Error::InvalidMemory:
+            return "invalid guest memory access";
+        case Error::DivisionByZero:
+            return "division by zero";
+        case Error::DivisionOverflow:
+            return "division overflow";
+        case Error::InvalidConversion:
+            return "invalid conversion";
+        case Error::InvalidShift:
+            return "invalid shift";
+        case Error::StepLimit:
+            return "instruction step limit exceeded";
         }
         return "unknown runtime error";
     }
@@ -96,15 +114,24 @@ namespace {
         ImageLimits limits;
         limits.max_required_heap_end = guest_memory_size;
         std::vector<uint8_t> image;
-        const ImageError error = encode_test_image({ functions, lowered.program.constants,
-                                                      lowered.program.entry_function,
-                                                      lowered.program.required_heap_end }, image, limits);
+        const ImageError error = encode_test_image(
+            { functions,
+              lowered.program.constants,
+              lowered.program.entry_function,
+              lowered.program.required_heap_end },
+            image,
+            limits
+        );
         if (error != ImageError::None) {
             std::cerr << "error: cannot encode VM64 image: " << image_error(error) << '\n';
             return 1;
         }
         std::ofstream file(output, std::ios::binary | std::ios::trunc);
-        if (!file || !file.write(reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size())) || !file.flush()) {
+        if (!file ||
+            !file.write(
+                reinterpret_cast<const char*>(image.data()), static_cast<std::streamsize>(image.size())
+            ) ||
+            !file.flush()) {
             std::cerr << "error: cannot write '" << output << "'\n";
             return 1;
         }
@@ -132,7 +159,9 @@ namespace {
         }
         std::vector<uint8_t> bytes(static_cast<size_t>(end));
         file.seekg(0);
-        if (!file || (!bytes.empty() && !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))) {
+        if (!file ||
+            (!bytes.empty() &&
+             !file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))) {
             std::cerr << "error: cannot read '" << path << "'\n";
             return 1;
         }
@@ -141,24 +170,30 @@ namespace {
         config.memory_base = memory.data();
         config.memory_size = memory.size();
         config.max_steps = max_steps;
-        const auto result = use_masm
-            ? runtime::execute_experimental_vm64_masm(bytes.data(), bytes.size(), config)
-            : runtime::execute_experimental_vm64_image(bytes.data(), bytes.size(), config);
+        const auto result =
+            use_masm ? runtime::execute_experimental_vm64_masm(bytes.data(), bytes.size(), config)
+                     : runtime::execute_experimental_vm64_image(bytes.data(), bytes.size(), config);
         if (result.status != runtime::VM64Status::Success) {
-            if (result.status == runtime::VM64Status::ExecutionFailed)
-                std::cerr << "error: VM64 execution failed: " << runtime_error(static_cast<Error>(result.detail)) << '\n';
-            else if (result.status == runtime::VM64Status::BackendUnavailable)
+            if (result.status == runtime::VM64Status::ExecutionFailed) {
+                std::cerr << "error: VM64 execution failed: "
+                          << runtime_error(static_cast<Error>(result.detail)) << '\n';
+            }
+            else if (result.status == runtime::VM64Status::BackendUnavailable) {
                 std::cerr << "error: experimental VM64 MASM backend unavailable\n";
-            else if (result.status == runtime::VM64Status::UnsupportedProgram)
+            }
+            else if (result.status == runtime::VM64Status::UnsupportedProgram) {
                 std::cerr << "error: program unsupported by experimental VM64 MASM subset\n";
-            else
-                std::cerr << "error: invalid image or VM64 resource limit (status " << static_cast<int>(result.status) << ")\n";
+            }
+            else {
+                std::cerr << "error: invalid image or VM64 resource limit (status "
+                          << static_cast<int>(result.status) << ")\n";
+            }
             return 1;
         }
         std::cout << "VM64 result: " << std::bit_cast<int64_t>(result.value) << '\n';
         return 0;
     }
-}
+} // namespace
 
 int run_experimental_vm64_cli(int argc, char* argv[]) {
     const std::string mode = argv[1];
@@ -178,7 +213,9 @@ int run_experimental_vm64_cli(int argc, char* argv[]) {
     bool sysroot_given = false;
     for (int i = 3; i < argc; ++i) {
         const std::string option = argv[i];
-        if (option == "-o" && i + 1 < argc && output.empty()) output = argv[++i];
+        if (option == "-o" && i + 1 < argc && output.empty()) {
+            output = argv[++i];
+        }
         else if (option == "--sysroot" && i + 1 < argc && !sysroot_given) {
             sysroot = argv[++i];
             sysroot_given = true;

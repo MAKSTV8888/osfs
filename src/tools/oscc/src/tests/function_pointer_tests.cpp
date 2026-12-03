@@ -11,8 +11,7 @@ int run_function_pointer_tests() {
     // ---- Function Pointer ----
     std::cout << "\n-- Function Pointer --\n";
 
-    check("global function pointer initializer and call",
-        compile_and_run(R"(
+    check("global function pointer initializer and call", compile_and_run(R"(
             int helper() {
                 return 7;
             }
@@ -28,8 +27,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("global function pointer assignment and call",
-        compile_and_run(R"(
+    check("global function pointer assignment and call", compile_and_run(R"(
             int add_one(int x) {
                 return x + 1;
             }
@@ -42,8 +40,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("local function pointer initializer and call",
-        compile_and_run(R"(
+    check("local function pointer initializer and call", compile_and_run(R"(
             int add_one(int x) {
                 return x + 1;
             }
@@ -54,8 +51,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("local function pointer assignment and call",
-        compile_and_run(R"(
+    check("local function pointer assignment and call", compile_and_run(R"(
             int add_one(int x) {
                 return x + 1;
             }
@@ -67,8 +63,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("function pointer reassignment",
-        compile_and_run(R"(
+    check("function pointer reassignment", compile_and_run(R"(
             int add_one(int x) {
                 return x + 1;
             }
@@ -84,8 +79,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("function pointer with multiple arguments",
-        compile_and_run(R"(
+    check("function pointer with multiple arguments", compile_and_run(R"(
             int add(int a, int b) {
                 return a + b;
             }
@@ -96,8 +90,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("void function pointer call",
-        compile_and_run(R"(
+    check("void function pointer call", compile_and_run(R"(
             int value = 0;
 
             void set_value(int x) {
@@ -115,10 +108,15 @@ int run_function_pointer_tests() {
         int first(int x) { return x + 1; }
         int main() { int (*fn)(int) = first; if (!fn || fn == nullptr) return 0; return fn(41); }
     )") == 42);
-    check("null function pointer tests false", compile_and_run("int main() { int (*fn)(int) = nullptr; return !fn && fn == nullptr; }") == 1);
-    check("calling null function pointer fails", compile_and_run("int main() { int (*fn)(int) = nullptr; return fn(1); }").status == RunStatus::VmError);
-    check("function pointer initialized with nullptr then reassigned",
-        compile_and_run(R"(
+    check(
+        "null function pointer tests false",
+        compile_and_run("int main() { int (*fn)(int) = nullptr; return !fn && fn == nullptr; }") == 1
+    );
+    check(
+        "calling null function pointer fails",
+        compile_and_run("int main() { int (*fn)(int) = nullptr; return fn(1); }").status == RunStatus::VmError
+    );
+    check("function pointer initialized with nullptr then reassigned", compile_and_run(R"(
             int add_one(int x) {
                 return x + 1;
             }
@@ -130,8 +128,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("typedef function pointer local init and call",
-        compile_and_run(R"(
+    check("typedef function pointer local init and call", compile_and_run(R"(
             typedef int (*UnaryFn)(int);
 
             int add_one(int x) {
@@ -144,8 +141,7 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("typedef function pointer global init and call",
-        compile_and_run(R"(
+    check("typedef function pointer global init and call", compile_and_run(R"(
             typedef int (*UnaryFn)(int);
 
             int add_one(int x) {
@@ -159,24 +155,38 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
-    check("local function pointer shadows function name", compile_and_run(
-        "int f(int x) { return x+1; } int g(int x) { return x+2; } "
-        "int main() { int (*f)(int)=g; return f(40); }") == 42);
-    check("non-callable local shadows function name", compile_and_run(
-        "int f() { return 1; } int main() { int f=2; return f(); }").status == RunStatus::SemanticError);
-    check("function pointer integer cast retains nonzero VM representation", compile_and_run(
-        "int f() { return 0; } int main() { int (*p)()=f; return (long long)p != 0; }") == 1);
-    check("address of function yields callable function pointer", compile_and_run(
-        "int f(int x) { return x+2; } int main() { int (*p)(int)=&f; return p(40); }") == 42);
-    check("address of function pointer variable still points to storage", compile_and_run(
-        "int f(int x) { return x+2; } int main() { int (*p)(int)=f; return &p != nullptr; }") == 1);
+    check(
+        "local function pointer shadows function name",
+        compile_and_run(
+            "int f(int x) { return x+1; } int g(int x) { return x+2; } "
+            "int main() { int (*f)(int)=g; return f(40); }"
+        ) == 42
+    );
+    check(
+        "non-callable local shadows function name",
+        compile_and_run("int f() { return 1; } int main() { int f=2; return f(); }").status ==
+            RunStatus::SemanticError
+    );
+    check(
+        "function pointer integer cast retains nonzero VM representation",
+        compile_and_run("int f() { return 0; } int main() { int (*p)()=f; return (long long)p != 0; }") == 1
+    );
+    check(
+        "address of function yields callable function pointer",
+        compile_and_run("int f(int x) { return x+2; } int main() { int (*p)(int)=&f; return p(40); }") == 42
+    );
+    check(
+        "address of function pointer variable still points to storage",
+        compile_and_run(
+            "int f(int x) { return x+2; } int main() { int (*p)(int)=f; return &p != nullptr; }"
+        ) == 1
+    );
 
     // ---- Function Pointer Errors ----
     std::cout << "\n-- Function Pointer Errors --\n";
 
-    check("incompatible signature init rejected",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("incompatible signature init rejected", [&]() {
+        auto code = compile_and_run(R"(
                 int add(int a, int b) {
                     return a + b;
                 }
@@ -186,12 +196,11 @@ int run_function_pointer_tests() {
                     return 0;
                 }
             )");
-            return code.status == RunStatus::SemanticError;
-        }());
+        return code.status == RunStatus::SemanticError;
+    }());
 
-    check("incompatible signature assignment rejected",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("incompatible signature assignment rejected", [&]() {
+        auto code = compile_and_run(R"(
                 int add(int a, int b) {
                     return a + b;
                 }
@@ -202,12 +211,11 @@ int run_function_pointer_tests() {
                     return 0;
                 }
             )");
-            return code.status == RunStatus::SemanticError;
-        }());
+        return code.status == RunStatus::SemanticError;
+    }());
 
-    check("incompatible return type rejected",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("incompatible return type rejected", [&]() {
+        auto code = compile_and_run(R"(
                 float get_value() {
                     return 1.0;
                 }
@@ -217,12 +225,11 @@ int run_function_pointer_tests() {
                     return 0;
                 }
             )");
-            return code.status == RunStatus::SemanticError;
-        }());
+        return code.status == RunStatus::SemanticError;
+    }());
 
-    check("wrong argument count rejected",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("wrong argument count rejected", [&]() {
+        auto code = compile_and_run(R"(
                 int add_one(int x) {
                     return x + 1;
                 }
@@ -232,12 +239,11 @@ int run_function_pointer_tests() {
                     return fn(1, 2);
                 }
             )");
-            return code.status == RunStatus::SemanticError;
-        }());
+        return code.status == RunStatus::SemanticError;
+    }());
 
-    check("wrong argument type rejected",
-        [&]() {
-            auto code = compile_and_run(R"(
+    check("wrong argument type rejected", [&]() {
+        auto code = compile_and_run(R"(
                 struct Vec2 { int x; int y; };
 
                 int process(int x) {
@@ -251,8 +257,8 @@ int run_function_pointer_tests() {
                     return fn(v);
                 }
             )");
-            return code.status == RunStatus::SemanticError;
-        }());
+        return code.status == RunStatus::SemanticError;
+    }());
 
     cleanup_test_dir();
 
