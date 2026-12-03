@@ -89,7 +89,7 @@ OSVM v2. Это временный инструмент миграции и те
 по-прежнему используется MASM; `execute.asm` не менялся.
 
 Проверено 2026-12-02 на Linux, GCC 12.2, Debug и Release: девять CTest-групп;
-`oscc --test --no-bench` — **405 passed, 0 failed**, 19 CLI regressions,
+`oscc --test --no-bench` — **405 passed, 0 failed**, 22 CLI regressions (case-sensitive and hard-link cases may skip where unavailable),
 18 проверок старой reference VM, контракт препроцессора, проверки LLP64/memory
 helpers, VM64 core (**135 проверок**, включая 8192 арифметических и 6656 побитовых
 property checks, а также 16384 conversion round trips), 50 проверок TV64 при доступном sparse mapping,

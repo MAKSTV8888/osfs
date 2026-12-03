@@ -1,5 +1,6 @@
 """CLI regression tests; these do not execute VM images."""
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -129,6 +130,42 @@ class CompilerFrontendTests(unittest.TestCase):
         result = self.run_compiler("--check", self.source)
         self.assertNotEqual(result.returncode, 0)
         self.assertGreaterEqual(len(json.loads(result.stdout)), 2)
+
+    def test_mixed_case_paths_and_include(self):
+        directory = self.root / "MixedCase Directory"
+        directory.mkdir()
+        header = directory / "MixedHeader.hp"
+        source = directory / "Main.cp"
+        header.write_text("#define ANSWER 42\n", encoding="utf-8")
+        source.write_text('#include "MixedHeader.hp"\nint main() { return ANSWER; }\n', encoding="utf-8")
+        result = self.run_compiler(source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(self.output.exists())
+
+    def test_distinct_case_sensitive_headers(self):
+        upper = self.root / "CaseHeader.hp"
+        lower = self.root / "caseheader.hp"
+        upper.write_text("#pragma once\n#define UPPER 5\n", encoding="utf-8")
+        if lower.exists():
+            self.skipTest("filesystem is case-insensitive")
+        lower.write_text("#pragma once\n#define LOWER 7\n", encoding="utf-8")
+        self.source.write_text('#include "CaseHeader.hp"\n#include "caseheader.hp"\n'
+                               'int main() { return UPPER + LOWER; }\n', encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_pragma_once_recognizes_hard_link_alias(self):
+        header = self.root / "Original.hp"
+        alias = self.root / "Alias.hp"
+        header.write_text("#pragma once\nint answer() { return 42; }\n", encoding="utf-8")
+        try:
+            os.link(header, alias)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"hard links not supported: {error}")
+        self.source.write_text('#include "Original.hp"\n#include "Alias.hp"\n'
+                               'int main() { return answer(); }\n', encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_valid_include(self):
         (self.root / "ok.hp").write_text("#define ANSWER 42\n", encoding="utf-8")

@@ -47,6 +47,19 @@ namespace oscc::frontend {
             return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_';
         }
 
+        // Preserve the spelling used for file access. Identity checks must
+        // still recognize case aliases on case-insensitive filesystems and
+        // hard links without conflating distinct case-sensitive paths. The
+        // fallback is linear in tracked files; the exact-path case stays fast.
+        bool contains_file(const std::unordered_set<std::string>& files, const std::string& path) {
+            if (files.count(path) != 0) return true;
+            for (const auto& existing : files) {
+                std::error_code error;
+                if (std::filesystem::equivalent(existing, path, error) && !error) return true;
+            }
+            return false;
+        }
+
         bool has_extension(std::string_view path, std::string_view extension) {
             if (path.size() < extension.size()) {
                 return false;
@@ -125,11 +138,11 @@ namespace oscc::frontend {
             return false;
         }
 
-        if (_once_files.count(normalized_path) > 0) {
+        if (contains_file(_once_files, normalized_path)) {
             return true;
         }
 
-        if (_active_files.count(normalized_path) > 0) {
+        if (contains_file(_active_files, normalized_path)) {
             add_error(
                 "cyclic include detected",
                 normalized_path,
@@ -616,18 +629,7 @@ namespace oscc::frontend {
             }
         }
 
-        std::string result = normalized.lexically_normal().string();
-
-        std::transform(
-            result.begin(),
-            result.end(),
-            result.begin(),
-            [](unsigned char ch) {
-                return static_cast<char>(std::tolower(ch));
-            }
-        );
-
-        return result;
+        return normalized.lexically_normal().string();
     }
 
     std::string Preprocessor::get_directory(const std::string& path) const {
