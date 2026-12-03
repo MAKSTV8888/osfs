@@ -37,7 +37,8 @@ namespace runtime {
     // Execution context (will be passed to execute_internal)
     struct ExecContext {
         // Operand stack
-        int32_t* stack;
+        // Operand values are 64-bit; existing 32-bit instructions extend their result.
+        int64_t* stack;
         int32_t stack_top;
 
         // Call frames

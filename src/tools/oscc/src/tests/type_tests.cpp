@@ -8,6 +8,47 @@ int run_type_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    // These instructions are not emitted by C+ yet. Exercise the actual
+    // runtime image through both the reference and Windows MASM paths.
+    {
+        using shared::vm::Opcode;
+        const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
+        const auto run = [](std::vector<oscc::vm::Instruction> code,
+                            std::vector<oscc::vm::Instruction> callee = {}) {
+            oscc::vm::BytecodeModule module{};
+            module.functions.push_back({ "main", std::move(code), 0, 0 });
+            if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), 0, 0 });
+            oscc::codegen::ImageWriter writer;
+            return run_image(writer.write_runtime_image(module, {}));
+        };
+        check("VM 64-bit addition crosses 32-bit boundary", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit subtraction preserves negative high bits", run({
+            ins(Opcode::PUSH_CONST, 0), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::ADD_I64), ins(Opcode::SUB_I64), ins(Opcode::PUSH_CONST, -2147483647),
+            ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit multiplication preserves high bits", run({
+            ins(Opcode::PUSH_CONST, 100000), ins(Opcode::PUSH_CONST, 100000), ins(Opcode::MUL_I64),
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit multiplication wraps at 64 bits", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::DUP), ins(Opcode::MUL_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
+            ins(Opcode::PUSH_CONST, 0), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit value survives duplicate and swap", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::DUP), ins(Opcode::POP), ins(Opcode::PUSH_CONST, INT32_MAX),
+            ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit value survives function return", run({
+            ins(Opcode::CALL, 1), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP),
+            ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }, {
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64), ins(Opcode::RET) }) == 1);
+        check("VM 32-bit operation resets upper bits", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD), ins(Opcode::PUSH_CONST, 0),
+            ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+    }
+
     check("signed char assignment expression is narrowed",
         compile_and_run("int main() { char x = 0; return (x = 255); }") == -1);
     check("signed short assignment expression is narrowed",

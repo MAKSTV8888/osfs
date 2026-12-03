@@ -27,13 +27,16 @@ namespace runtime {
             fail(ErrorCode::StackUnderflow);
             return false;
         };
-        auto push = [&](int32_t value) {
+        auto push = [&](int64_t value) {
             if (top >= static_cast<int32_t>(MAX_STACK)) {
                 fail(ErrorCode::StackOverflow);
                 return false;
             }
             stack[top++] = value;
             return true;
+        };
+        auto low32 = [](int64_t value) {
+            return std::bit_cast<int32_t>(static_cast<uint32_t>(value));
         };
         auto memory = [&](uint32_t address, uint32_t size) {
             if (!linear_memory::contains(ctx->memory, ctx->memory_size, address, size)) {
@@ -77,9 +80,24 @@ namespace runtime {
                     fail(ErrorCode::InvalidLocalIndex); break;
                 }
                 if (op == Opcode::LOAD_GLOBAL) push(ctx->globals[operand]);
-                else if (need(1)) ctx->globals[operand] = stack[--top];
+                else if (need(1)) ctx->globals[operand] = low32(stack[--top]);
                 break;
 
+            case Opcode::ADD_I64: case Opcode::SUB_I64: case Opcode::MUL_I64: case Opcode::CMP_LT_I64: {
+                if (!need(2)) break;
+                const int64_t b = stack[--top];
+                const int64_t a = stack[top - 1];
+                const uint64_t ua = std::bit_cast<uint64_t>(a);
+                const uint64_t ub = std::bit_cast<uint64_t>(b);
+                switch (op) {
+                case Opcode::ADD_I64: stack[top - 1] = std::bit_cast<int64_t>(ua + ub); break;
+                case Opcode::SUB_I64: stack[top - 1] = std::bit_cast<int64_t>(ua - ub); break;
+                case Opcode::MUL_I64: stack[top - 1] = std::bit_cast<int64_t>(ua * ub); break;
+                case Opcode::CMP_LT_I64: stack[top - 1] = a < b; break;
+                default: break;
+                }
+                break;
+            }
             case Opcode::ADD: case Opcode::SUB: case Opcode::MUL:
             case Opcode::DIV: case Opcode::MOD: case Opcode::UDIV: case Opcode::UMOD:
             case Opcode::CMP_EQ: case Opcode::CMP_NE: case Opcode::CMP_LT:
@@ -89,8 +107,8 @@ namespace runtime {
             case Opcode::FCMP_EQ: case Opcode::FCMP_NE: case Opcode::FCMP_LT:
             case Opcode::FCMP_GT: case Opcode::FCMP_LE: case Opcode::FCMP_GE: {
                 if (!need(2)) break;
-                const int32_t b = stack[--top];
-                const int32_t a = stack[top - 1];
+                const int32_t b = low32(stack[--top]);
+                const int32_t a = low32(stack[top - 1]);
                 const uint32_t ua = std::bit_cast<uint32_t>(a), ub = std::bit_cast<uint32_t>(b);
                 const float fa = std::bit_cast<float>(a), fb = std::bit_cast<float>(b);
                 int32_t result = 0;
@@ -133,13 +151,13 @@ namespace runtime {
                 stack[top - 1] = result;
                 break;
             }
-            case Opcode::NEG: if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(0u - std::bit_cast<uint32_t>(stack[top - 1])); break;
-            case Opcode::NOT: if (need(1)) stack[top - 1] = !stack[top - 1]; break;
-            case Opcode::FNEG: if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(std::bit_cast<uint32_t>(stack[top - 1]) ^ 0x80000000u); break;
-            case Opcode::I2F: if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(static_cast<float>(stack[top - 1])); break;
+            case Opcode::NEG: if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(0u - static_cast<uint32_t>(stack[top - 1])); break;
+            case Opcode::NOT: if (need(1)) stack[top - 1] = !low32(stack[top - 1]); break;
+            case Opcode::FNEG: if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(static_cast<uint32_t>(stack[top - 1]) ^ 0x80000000u); break;
+            case Opcode::I2F: if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(static_cast<float>(low32(stack[top - 1]))); break;
             case Opcode::F2I:
                 if (need(1)) {
-                    const float value = std::bit_cast<float>(stack[top - 1]);
+                    const float value = std::bit_cast<float>(static_cast<uint32_t>(stack[top - 1]));
                     stack[top - 1] = (!std::isfinite(value) || value >= 2147483648.0f || value < -2147483648.0f)
                         ? std::numeric_limits<int32_t>::min() : static_cast<int32_t>(value);
                 }
@@ -147,13 +165,13 @@ namespace runtime {
             case Opcode::JMP: frame.instruction_pointer = static_cast<uint32_t>(operand); break;
             case Opcode::JMP_IF_FALSE: case Opcode::JMP_IF_TRUE:
                 if (need(1)) {
-                    const bool value = stack[--top] != 0;
+                    const bool value = low32(stack[--top]) != 0;
                     if (value == (op == Opcode::JMP_IF_TRUE)) frame.instruction_pointer = static_cast<uint32_t>(operand);
                 }
                 break;
             case Opcode::CALL: case Opcode::CALL_INDIRECT: {
                 int32_t target = operand;
-                if (op == Opcode::CALL_INDIRECT) { if (!need(1)) break; target = stack[--top]; }
+                if (op == Opcode::CALL_INDIRECT) { if (!need(1)) break; target = low32(stack[--top]); }
                 if (target < 0 || static_cast<uint32_t>(target) >= ctx->function_count) { fail(ErrorCode::InvalidFunction); break; }
                 const Function& callee = ctx->functions[target];
                 if (callee.parameter_count > static_cast<uint32_t>(top)) { fail(ErrorCode::StackUnderflow); break; }
@@ -167,17 +185,17 @@ namespace runtime {
                 ctx->sp = base;
                 if (callee.frame_size) std::memset(ctx->memory + base, 0, callee.frame_size);
                 top -= static_cast<int32_t>(callee.parameter_count);
-                for (uint32_t i = 0; i < callee.parameter_count; ++i) write(base + i * 4, 4, std::bit_cast<uint32_t>(stack[top + i]));
+                for (uint32_t i = 0; i < callee.parameter_count; ++i) write(base + i * 4, 4, static_cast<uint32_t>(stack[top + i]));
                 break;
             }
             case Opcode::RET: {
-                const int32_t value = top > 0 ? stack[--top] : 0;
+                const int64_t value = top > 0 ? stack[--top] : 0;
                 ctx->sp = frame.saved_sp;
-                if (--ctx->frame_count == 0) { ctx->exit_code = value; return; }
+                if (--ctx->frame_count == 0) { ctx->exit_code = low32(value); return; }
                 push(value);
                 break;
             }
-            case Opcode::HALT: ctx->exit_code = top > 0 ? stack[top - 1] : 0; return;
+            case Opcode::HALT: ctx->exit_code = top > 0 ? low32(stack[top - 1]) : 0; return;
             case Opcode::SYSCALL: syscall_bridge(ctx, operand); break;
             case Opcode::LOAD_STRING:
                 if (operand < 0 || static_cast<uint32_t>(operand) >= ctx->string_count) fail(ErrorCode::InvalidLocalIndex);
@@ -186,7 +204,7 @@ namespace runtime {
             case Opcode::LOAD_LOCAL_ADDR: push(std::bit_cast<int32_t>(frame.base_pointer + static_cast<uint32_t>(operand))); break;
             case Opcode::ALLOCA:
                 if (need(1)) {
-                    const int32_t size = stack[--top];
+                    const int32_t size = low32(stack[--top]);
                     if (size <= 0) { fail(ErrorCode::InvalidLocalIndex); break; }
                     const uint64_t end = static_cast<uint64_t>(ctx->heap_top) + ((static_cast<uint64_t>(size) + 3) & ~3ull);
                     if (end > ctx->memory_size || end > ctx->sp) { fail(ErrorCode::StackOverflow); break; }
@@ -209,7 +227,7 @@ namespace runtime {
             }
             case Opcode::STORE_8: case Opcode::STORE_16: case Opcode::STORE_32: {
                 if (!need(2)) break;
-                const uint32_t value = std::bit_cast<uint32_t>(stack[--top]);
+                const uint32_t value = static_cast<uint32_t>(stack[--top]);
                 const uint32_t address = static_cast<uint32_t>(stack[--top]);
                 const uint32_t size = op == Opcode::STORE_8 ? 1 : op == Opcode::STORE_16 ? 2 : 4;
                 if (memory(address, size)) write(address, size, value);
@@ -219,7 +237,7 @@ namespace runtime {
                 if (op == Opcode::STORE_LOCAL_32 && !need(1)) break;
                 const uint32_t address = frame.base_pointer + static_cast<uint32_t>(operand);
                 if (!memory(address, 4)) break;
-                if (op == Opcode::STORE_LOCAL_32) write(address, 4, std::bit_cast<uint32_t>(stack[--top]));
+                if (op == Opcode::STORE_LOCAL_32) write(address, 4, static_cast<uint32_t>(stack[--top]));
                 else {
                     uint32_t value = read(address, 4);
                     if (op == Opcode::INC_LOCAL) { ++value; write(address, 4, value); }

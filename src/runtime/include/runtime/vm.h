@@ -25,7 +25,7 @@ namespace runtime {
         VMConfig _config;
 
         // Heap-backed buffers
-        std::unique_ptr<int32_t[]> _stack;
+        std::unique_ptr<int64_t[]> _stack;
         std::unique_ptr<Frame[]> _frames;
         std::unique_ptr<int32_t[]> _globals;
 

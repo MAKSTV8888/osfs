@@ -207,7 +207,7 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 - `return struct` запрещён semantic analyzer.
 - Передача struct by value проходит frontend probe, но ABI/codegen требует
   runtime-проверки: аргумент-агрегат в codegen представляется адресом,
-  а generic call path рассчитан на 32-битные stack slots.
+  а generic call path пока передаёт параметры в 32-битных ячейках кадра.
 - Struct assignment проходит frontend probe, но generic assignment codegen
   использует `STORE_32`; копирование всего aggregate не подтверждено и,
   судя по коду, не реализовано.
@@ -247,12 +247,12 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 ### 4.8. VM и executable limits
 
-Текущая value/address model VM — **32-битная**, а целевая — только 64-bit
-(типы MSVC x64 / LLP64). В код добавлены целевая scalar layout table и
-64-битные проверяемые memory helpers; компилятор и VM ещё не переведены. Это не
-локальная фича `long long`, а обязательная переработка основы:
+Основная VM переводится на 64 бита (типы MSVC x64 / LLP64). Стек уже
+64-битный и поддерживает первые 64-битные операции; компилятор пока не
+генерирует их. Адреса и глобалы ещё 32-битные. Это не готовый `long long`,
+а поэтапная переработка основы:
 
-- value stack, globals и pointer-sized values должны стать 64-битными;
+- globals и pointer-sized values должны стать 64-битными;
 - `size_t`, `intptr_t`, `uintptr_t`, адреса и object sizes — 64 бита;
 - `int` и `long` — 32-битные, `long long` — 64-битный;
 - stack slots, frame layout, calling convention, syscall ABI и structure layout

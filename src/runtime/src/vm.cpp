@@ -2,11 +2,18 @@
 #include <runtime/vm.h>
 #include <runtime/exec_context.h>
 #include <runtime/image.h>
+#include <shared/opcode.h>
 
+#include <bit>
 #include <vector>
 #include <cstring>
 #include <memory>
 
+static_assert(sizeof(int64_t) == 8);
+static_assert(static_cast<int>(shared::vm::Opcode::ADD_I64) == 61);
+static_assert(static_cast<int>(shared::vm::Opcode::SUB_I64) == 62);
+static_assert(static_cast<int>(shared::vm::Opcode::MUL_I64) == 63);
+static_assert(static_cast<int>(shared::vm::Opcode::CMP_LT_I64) == 64);
 static_assert(offsetof(runtime::ExecContext, stack) == 0);
 static_assert(offsetof(runtime::ExecContext, stack_top) == 8);
 static_assert(offsetof(runtime::ExecContext, frames) == 16);
@@ -30,7 +37,7 @@ namespace runtime {
     extern "C" void execute_internal(ExecContext* ctx);
 
     extern "C" void syscall_bridge(ExecContext* ctx, int32_t syscall_id) {
-        int32_t* stack = ctx->stack;
+        int64_t* stack = ctx->stack;
         int32_t sp = ctx->stack_top;
 
         if (ctx->syscall_handler == nullptr) {
@@ -43,7 +50,7 @@ namespace runtime {
             return;
         }
 
-        const int32_t arg_count = stack[--sp];
+        const int32_t arg_count = std::bit_cast<int32_t>(static_cast<uint32_t>(stack[--sp]));
 
         if (arg_count < 0 || sp < arg_count) {
             ctx->error_code = static_cast<int32_t>(ErrorCode::StackUnderflow);
@@ -61,9 +68,23 @@ namespace runtime {
             uint32_t
             )>(ctx->syscall_handler);
 
+        // The current host callback is still 32-bit. Adapt its arguments only
+        // at this temporary boundary; it is not the future host-call ABI.
+        std::vector<int32_t> args;
+        try {
+            args.resize(static_cast<size_t>(arg_count) + 1);
+        }
+        catch (const std::bad_alloc&) {
+            ctx->error_code = static_cast<int32_t>(ErrorCode::SyscallFailed);
+            return;
+        }
+        for (int32_t i = 0; i < arg_count; ++i) {
+            args[static_cast<size_t>(i)] = std::bit_cast<int32_t>(static_cast<uint32_t>(stack[sp + i]));
+        }
+
         int32_t result = handler(
             syscall_id,
-            &stack[sp],
+            args.data(),
             static_cast<uint32_t>(arg_count),
             ctx->user_data,
             ctx->memory,
@@ -96,7 +117,7 @@ namespace runtime {
 
     VM::VM(const VMConfig& config)
         : _config(config),
-        _stack(std::make_unique<int32_t[]>(MAX_STACK)),
+        _stack(std::make_unique<int64_t[]>(MAX_STACK)),
         _frames(std::make_unique<Frame[]>(MAX_FRAMES)),
         _globals(std::make_unique<int32_t[]>(MAX_GLOBALS)) {
     }
@@ -110,7 +131,7 @@ namespace runtime {
     }
 
     ExecResult VM::execute(const Module& module) {
-        std::memset(_stack.get(), 0, sizeof(int32_t) * MAX_STACK);
+        std::memset(_stack.get(), 0, sizeof(int64_t) * MAX_STACK);
         std::memset(_frames.get(), 0, sizeof(Frame) * MAX_FRAMES);
         std::memset(_globals.get(), 0, sizeof(int32_t) * MAX_GLOBALS);
 

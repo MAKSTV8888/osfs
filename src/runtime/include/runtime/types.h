@@ -36,7 +36,7 @@ namespace runtime {
 
     // Execution configuration for the VM
     struct VMConfig {
-        // Maximum value stack size in 32-bit values
+        // Maximum value stack size in 64-bit values
         uint32_t max_stack_size;
 
         // Maximum call stack depth

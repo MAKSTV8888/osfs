@@ -195,6 +195,18 @@ namespace oscc::vm {
         case shared::vm::Opcode::INC_LOCAL:
             return "INC_LOCAL";
 
+        case shared::vm::Opcode::ADD_I64:
+            return "ADD_I64";
+
+        case shared::vm::Opcode::SUB_I64:
+            return "SUB_I64";
+
+        case shared::vm::Opcode::MUL_I64:
+            return "MUL_I64";
+
+        case shared::vm::Opcode::CMP_LT_I64:
+            return "CMP_LT_I64";
+
         default:
             return "UNKNOWN";
         }

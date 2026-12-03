@@ -81,6 +81,12 @@ namespace shared::vm {
         LOAD_LOCAL_32 = 58,
         STORE_LOCAL_32 = 59,
         INC_LOCAL = 60,
+
+        // 64-bit integer operations for the migrating VM
+        ADD_I64 = 61,
+        SUB_I64 = 62,
+        MUL_I64 = 63,
+        CMP_LT_I64 = 64,
     };
 
 } // namespace shared::vm

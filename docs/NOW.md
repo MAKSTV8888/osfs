@@ -28,13 +28,15 @@ C++20 / MSVC v143, x64.
   В v4 адреса функций в `.cpo` помечаются для переназначения linker; старые
   v3 `.cpo` нужно пересобрать. Это исправление текущего 32-битного пути,
   а не новый 64-битный production format.
-- В `opcode.h` и MASM VM присутствуют 61 opcode (`0..60`), включая
-  `LOAD_LOCAL_32`, `STORE_LOCAL_32`, `INC_LOCAL`. Эти три opcode уже
-  используются codegen, а не являются только планом.
+- Основная VM теперь хранит 64-битные значения на стеке. В reference и MASM
+  добавлены первые инструкции `ADD_I64`, `SUB_I64`, `MUL_I64`, `CMP_LT_I64`;
+  обычный codegen их пока не выпускает. Старые 32-битные операции остаются
+  32-битными. `LOAD_LOCAL_32`, `STORE_LOCAL_32`, `INC_LOCAL` используются
+  существующим codegen.
 - Windows VM использует x64 MASM `src/runtime/src/execute.asm`. Для CMake
   tests добавлен C++ reference interpreter `src/runtime/src/execute_reference.cpp`.
-  Оба пока работают с текущей 32-битной value/address model; целевая система
-  — только 64-bit, типы как MSVC x64 (D-0012).
+  Адреса памяти, глобалы, передача параметров, формат image и интерфейс host
+  ещё не перенесены на 64 бита. Цель — MSVC x64 / LLP64 (D-0012).
 - `oslsp` реализует JSON-RPC/LSP transport, full document sync и диагностику
   через `oscc --check`. Hover/completion/definition/semantic tokens в
   `initialize` не объявлены.
