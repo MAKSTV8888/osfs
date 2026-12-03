@@ -6,6 +6,11 @@ struct NativeProductionLayout { char a; long long b; char c; };
 static_assert(sizeof(NativeProductionLayout) == 24);
 static_assert(offsetof(NativeProductionLayout, b) == 8);
 static_assert(offsetof(NativeProductionLayout, c) == 16);
+static NativeProductionLayout native_aggregate_transform(NativeProductionLayout value, int increment) {
+    value.b += increment;
+    value.c += 1;
+    return value;
+}
 #endif
 
 using namespace test;
@@ -19,16 +24,62 @@ int run_struct_tests() {
     // ---- Struct ----
     std::cout << "\n-- Struct --\n";
 
-    check("aggregate assignment by value is diagnosed",
-        compile_and_run("struct P { int x; }; int main() { P a; P b; a = b; return 0; }").status == RunStatus::SemanticError);
-    check("aggregate initialization by value is diagnosed",
-        compile_and_run("struct P { int x; }; int main() { P a; P b = a; return 0; }").status == RunStatus::SemanticError);
-    check("aggregate parameter by value is diagnosed",
-        compile_and_run("struct P { int x; }; int f(P p) { return p.x; } int main() { P p; return f(p); }").status == RunStatus::SemanticError);
-    check("extern aggregate return signature is diagnosed",
-        compile_and_run("struct P { int x; }; extern P f(); int main() { return 0; }").status == RunStatus::SemanticError);
-    check("aggregate function pointer call is diagnosed",
-        compile_and_run("struct P { int x; }; int main() { int (*f)(P); P p; return f(p); }").status == RunStatus::SemanticError);
+#if defined(_MSC_VER) && defined(_M_X64)
+    NativeProductionLayout native_input{ 1, 38, 1 };
+    const auto native_result = native_aggregate_transform(native_input, 2);
+    const int native_value = native_result.a + static_cast<int>(native_result.b) + native_result.c - native_input.c;
+    check("MSVC native by-value result matches compiled aggregate semantics",
+        compile_and_run("struct P { char a; long long b; char c; }; P f(P p, int n) { p.b=p.b+n; p.c=p.c+1; return p; } int main() { P a; a.a=1; a.b=38; a.c=1; P b=f(a,2); return b.a+(int)b.b+b.c-a.c; }") == native_value);
+#endif
+
+    check("aggregate assignment copies all fields and keeps independent storage",
+        compile_and_run("struct P { char a; long long b; int c; }; int main() { P x; P y; x.a = 2; x.b = 40; x.c = 9; y = x; x.b = 1; return y.a + (int)y.b; }") == 42);
+    check("aggregate initialization copies value",
+        compile_and_run("struct P { int x; long long y; }; int main() { P a; a.x = 2; a.y = 40; P b = a; a.x = 0; return b.x + (int)b.y; }") == 42);
+    check("aggregate assignment expression and chaining",
+        compile_and_run("struct P { char c; long long x; }; int main() { P a; P b; P c; a.x = 42; (c = b = a).c = 0; return (int)c.x + (int)b.x - 42; }") == 42);
+    check("aggregate copy through pointers and self assignment",
+        compile_and_run("struct P { char c; long long x; }; int main() { P a; P b; P* p = &a; P* q = &b; a.x = 42; *q = *p; *q = *q; return (int)b.x; }") == 42);
+    check("union copies complete wide representation",
+        compile_and_run("union U { long long x; char c; }; int main() { U a; U b; a.x = 4294967296; b = a; return b.x == 4294967296; }") == 1);
+    check("global aggregate assignment",
+        compile_and_run("struct S { int a; long long b; }; S x; S y; int main() { x.a = 2; x.b = 40; y = x; return y.a + (int)y.b; }") == 42);
+    check("one-byte aggregate parameter and return",
+        compile_and_run("struct B { char c; }; B f(B b) { return b; } int main() { B a; a.c=42; B b=f(a); return b.c; }") == 42);
+    check("union parameter and return preserve wide value",
+        compile_and_run("union U { long long x; char c; }; U f(U u) { return u; } int main() { U a; a.x=4294967296; U b=f(a); return b.x == 4294967296; }") == 1);
+    check("nested aggregates copy and return",
+        compile_and_run("struct Inner { int n; long long x; }; struct Outer { char c; Inner inner; }; Outer f(Outer x) { x.inner.n=x.inner.n+2; return x; } int main() { Outer a; a.inner.n=40; Outer b=f(a); return b.inner.n; }") == 42);
+    check("aggregate parameters are independent copies",
+        compile_and_run("struct P { char c; long long x; }; int f(P p) { p.x = 2; return (int)p.x; } int main() { P p; p.x = 40; return f(p) + (int)p.x; }") == 42);
+    check("aggregate arguments mixed with scalars",
+        compile_and_run("struct P { int x; long long y; }; int f(int a, P p, char b, P q) { return a + p.x + (int)p.y + b + q.x; } int main() { P p; P q; p.x=10; p.y=20; q.x=5; return f(3,p,4,q); }") == 42);
+    check("aggregate argument snapshot before later argument side effects",
+        compile_and_run("struct P { int x; }; int change(P* p) { p->x = 2; return 0; } int f(P p, int n) { return p.x + n; } int main() { P p; p.x=42; return f(p, change(&p)); }") == 42);
+    check("aggregate return and member access",
+        compile_and_run("struct P { char c; long long x; }; P make(int x) { P p; p.c=2; p.x=x; return p; } int main() { P a = make(40); return a.c + (int)make(40).x; }") == 42);
+    check("aggregate return through nested and recursive calls",
+        compile_and_run("struct P { int x; long long y; }; P f(P p, int n) { if (n == 0) return p; p.x = p.x + 1; return f(p, n-1); } int main() { P p; p.x=39; p.y=8; P q = f(p,3); return q.x; }") == 42);
+    check("conditional function pointer expression carries aggregate ABI",
+        compile_and_run("struct P { int x; }; P add(P p) { p.x=p.x+2; return p; } int main() { P (*f)(P)=add; P p; p.x=40; P r=(true ? f : f)(p); return r.x; }") == 42);
+    check("return slots are independent at separate call sites",
+        compile_and_run("struct P { int x; }; P make(int n) { P p; p.x=n; return p; } int main() { P a=make(2); P b=make(40); return a.x+b.x; }") == 42);
+    check("aggregate conditional requires same type",
+        compile_and_run("struct A { int x; }; struct B { int x; }; int main() { A a; B b; A c=true ? a : b; return 0; }").status == RunStatus::SemanticError);
+    check("oversized local frame fails safely",
+        compile_and_run("int main() { char a[2147483647]; return 0; }").status == RunStatus::ImageError);
+    check("aggregate function pointer argument and return",
+        compile_and_run("struct P { int x; long long y; }; P f(P p) { p.x = p.x + 2; return p; } int main() { P (*fn)(P) = f; P p; p.x=40; P r = fn(p); return r.x + p.x - 40; }") == 42);
+    check("aggregate copies preserve overlap in both directions",
+        compile_and_run("struct P { long long x; long long y; }; int main() { char raw[40]; P* a=(P*)&raw[0]; P* b=(P*)&raw[8]; a->x=20; a->y=22; *b=*a; if(b->x != 20 || b->y != 22) return 0; *a=*b; return (int)(a->x+a->y); }") == 42);
+    check("aggregate assignment evaluates index once",
+        compile_and_run("struct P { int x; }; int main() { P a[2]; P x; int i=0; x.x=41; a[i++] = x; return a[0].x + i; }") == 42);
+    check("global aggregate initializer copies value",
+        compile_and_run("struct P { int x; long long y; }; P make() { P a; a.x=2; a.y=40; return a; } P b = make(); int main() { return b.x + (int)b.y; }") == 42);
+    check("static aggregate initialized once by value",
+        compile_and_run("struct P { int x; long long y; }; int f(P p) { static P saved = p; saved.x=saved.x+1; return saved.x; } int main() { P p; p.x=40; f(p); p.x=2; return f(p); }") == 42);
+    check("incomplete aggregate parameter is diagnosed", compile_and_run("extern int f(struct Missing p); int main() { return 0; }").status == RunStatus::SemanticError);
+    check("main cannot return aggregate", compile_and_run("struct P { int x; }; P main() { P p; return p; }").status == RunStatus::SemanticError);
 
     check("static struct spans slots and persists",
         compile_and_run("struct S { char a; long long b; int c; }; int f() { static S s; s.b = s.b + 20; s.c = 2; return (int)s.b + s.c; } int main() { f(); return f(); }") == 42);

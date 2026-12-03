@@ -2,6 +2,7 @@
 #include <oscc/target_model/data_model.h>
 
 #include <cstring>
+#include <climits>
 
 namespace oscc::codegen {
 
@@ -198,6 +199,58 @@ namespace oscc::codegen {
         }
     }
 
+    uint32_t BytecodeGenerator::reserve_frame(uint64_t bytes, uint32_t alignment) {
+        const uint64_t offset = (uint64_t{_local_memory_top} + alignment - 1) & ~uint64_t{alignment - 1};
+        // Several local-address users still encode offsets in signed 32 bits.
+        if (offset > uint64_t{INT32_MAX} - 7 || bytes > uint64_t{INT32_MAX} - 7 - offset) {
+            _module.valid = false;
+            return 0;
+        }
+        _local_memory_top = static_cast<uint32_t>(offset + bytes);
+        return static_cast<uint32_t>(offset);
+    }
+
+    void BytecodeGenerator::emit_aggregate_copy(uint32_t bytes) {
+        using shared::vm::Opcode;
+        const auto src = reserve_frame(8, 8);
+        const auto dst = reserve_frame(8, 8);
+        const auto index = reserve_frame(8, 8);
+        auto store = [&](uint32_t slot) {
+            emit(Opcode::LOAD_LOCAL_ADDR, slot); emit(Opcode::SWAP); emit(Opcode::STORE_64);
+        };
+        auto load = [&](uint32_t slot) {
+            emit(Opcode::LOAD_LOCAL_ADDR, slot); emit(Opcode::LOAD_64);
+        };
+        auto copy_byte = [&]() {
+            load(src); load(index); emit(Opcode::ADD_I64); emit(Opcode::LOAD_U8);
+            load(dst); load(index); emit(Opcode::ADD_I64); emit(Opcode::SWAP); emit(Opcode::STORE_8);
+        };
+        store(dst); store(src);
+        // Copy backwards whenever destination is higher, which is safe for
+        // overlap and non-overlap alike. Equal addresses use the forward path.
+        load(dst); load(src); emit(Opcode::UCMP_GT_I64);
+        const auto forward = emit_jump(Opcode::JMP_IF_FALSE);
+        emit(Opcode::PUSH_CONST, bytes); store(index);
+        const int32_t back_loop = current_offset();
+        load(index); emit(Opcode::PUSH_CONST, 0); emit(Opcode::CMP_NE_I64);
+        const auto back_done = emit_jump(Opcode::JMP_IF_FALSE);
+        load(index); emit(Opcode::PUSH_CONST, 1); emit(Opcode::SUB_I64); store(index);
+        copy_byte(); emit(Opcode::JMP, back_loop);
+        patch_jump(back_done, current_offset());
+        const auto done = emit_jump(Opcode::JMP);
+        patch_jump(forward, current_offset());
+        emit(Opcode::PUSH_CONST, 0); store(index);
+        const int32_t front_loop = current_offset();
+        load(index); emit(Opcode::PUSH_CONST, bytes); emit(Opcode::UCMP_LT_I64);
+        const auto front_done = emit_jump(Opcode::JMP_IF_FALSE);
+        copy_byte();
+        load(index); emit(Opcode::PUSH_CONST, 1); emit(Opcode::ADD_I64); store(index);
+        emit(Opcode::JMP, front_loop);
+        patch_jump(front_done, current_offset());
+        patch_jump(done, current_offset());
+        load(dst);
+    }
+
     uint32_t BytecodeGenerator::declare_local(const std::string& name, oscc::frontend::Type type) {
         if (_scopes.empty()) {
             push_scope();
@@ -212,9 +265,7 @@ namespace oscc::codegen {
 
         const uint32_t size = get_type_size(type);
         const uint32_t alignment = get_type_alignment(type);
-        const uint32_t offset = (_local_memory_top + alignment - 1) & ~(alignment - 1);
-
-        _local_memory_top = offset + size;
+        const uint32_t offset = reserve_frame(size, alignment);
 
         LocalVar local_var{};
         local_var.bp_offset = offset;

@@ -71,9 +71,6 @@ namespace oscc::semantic {
                 target_type = analyze_expression(*node.target);
             }
 
-            if (!_allow_extended_aggregates && is_aggregate_type(target_type))
-                report_error("aggregate assignment by value is not supported by this backend", node.line, node.column);
-
             // Propagate the resolved target type so code generation can emit
             // the correct implicit conversion for assignments.
             const_cast<Expression&>(*node.target).resolved_type = target_type;
@@ -573,13 +570,11 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
-                if (!_allow_extended_aggregates) {
-                    if (is_aggregate_type(*callee_type.fn_return_type))
-                        report_error("aggregate return by value is not supported by this backend", node.line, node.column);
-                    for (const auto& parameter : callee_type.fn_param_types)
-                        if (is_aggregate_type(parameter))
-                            report_error("aggregate parameter by value is not supported by this backend", node.line, node.column);
-                }
+                if (is_aggregate_type(*callee_type.fn_return_type) && !compute_type_size(*callee_type.fn_return_type))
+                    report_error("aggregate function return has incomplete or invalid type", node.line, node.column);
+                for (const auto& p : callee_type.fn_param_types)
+                    if (is_aggregate_type(p) && !compute_type_size(p))
+                        report_error("aggregate function parameter has incomplete or invalid type", node.line, node.column);
 
                 if (node.arguments.size() != callee_type.fn_param_types.size()) {
                     report_error(
@@ -623,13 +618,11 @@ namespace oscc::semantic {
                     callee_var_type.pointer_depth == 0 &&
                     callee_var_type.fn_return_type) {
 
-                    if (!_allow_extended_aggregates) {
-                        if (is_aggregate_type(*callee_var_type.fn_return_type))
-                            report_error("aggregate return by value is not supported by this backend", node.line, node.column);
-                        for (const auto& parameter : callee_var_type.fn_param_types)
-                            if (is_aggregate_type(parameter))
-                                report_error("aggregate parameter by value is not supported by this backend", node.line, node.column);
-                    }
+                    if (is_aggregate_type(*callee_var_type.fn_return_type) && !compute_type_size(*callee_var_type.fn_return_type))
+                        report_error("aggregate function return has incomplete or invalid type", node.line, node.column);
+                    for (const auto& p : callee_var_type.fn_param_types)
+                        if (is_aggregate_type(p) && !compute_type_size(p))
+                            report_error("aggregate function parameter has incomplete or invalid type", node.line, node.column);
 
                     if (node.arguments.size() != callee_var_type.fn_param_types.size()) {
                         report_error(
@@ -796,6 +789,9 @@ namespace oscc::semantic {
             if (node.else_expr) {
                 else_type = analyze_expression(*node.else_expr);
             }
+
+            if ((is_aggregate_type(then_type) || is_aggregate_type(else_type)) && !is_same_type(then_type, else_type))
+                report_error("conditional aggregate branches have incompatible types", node.line, node.column);
 
             if (then_type.pointer_depth == 0 &&
                 else_type.pointer_depth == 0 &&

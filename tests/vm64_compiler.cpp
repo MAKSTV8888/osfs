@@ -261,7 +261,7 @@ int main() {
     target_value("function pointer typedef", "typedef int (*Fn)(int); int add(int x) { return x + 1; } int main() { Fn f = add; return f(41); }", 42);
     target_value("function pointer multiple arguments", "int add(int x, int y) { return x + y; } int main() { int (*fn)(int, int) = add; return fn(20, 22); }", 42);
     target_value("function pointer parameter conversion", "int f(char c, float x) { return c + x; } int main() { int (*fn)(char, float) = f; return fn(255, 43); }", 42);
-    rejected("parenthesized function pointer call frontend limitation", "int f(int x) { return x + 1; } int main() { int (*fn)(int) = f; return (fn)(41); }", Stage::Parser);
+    value("parenthesized function pointer call", "int f(int x) { return x + 1; } int main() { int (*fn)(int) = f; return (fn)(41); }", 42);
     target_value("zero argument function pointer", "int f() { return 42; } int main() { int (*fn)() = f; return fn(); }", 42);
     target_value("global function pointer assigned at runtime", "int f(int x) { return x + 1; } int (*fn)(int); int main() { fn = f; return fn(41); }", 42);
     target_value("function pointer parameter", "typedef int (*Fn)(int); int apply(Fn f, int x) { return f(x); } int add(int x) { return x + 1; } int main() { return apply(add, 41); }", 42);

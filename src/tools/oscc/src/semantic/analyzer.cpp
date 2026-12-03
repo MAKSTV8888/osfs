@@ -52,8 +52,8 @@ namespace oscc::semantic {
                 const uint64_t bytes = uint64_t{compute_type_size(global->type)} * (global->array_size ? global->array_size : 1);
                 if (!bytes || bytes > uint64_t{runtime::MAX_GLOBALS} * 8)
                     report_error("global object exceeds available global storage or has unknown type", global->line, global->column);
-                if (global->initializer)
-                    report_error("global array or aggregate initialization is not supported", global->line, global->column);
+                if (global->array_size && global->initializer)
+                    report_error("global array initialization is not supported", global->line, global->column);
             }
             _globals.emplace(global->name, VariableSymbol{ global->type, global->array_size != 0, global->array_size, true });
 
@@ -92,13 +92,13 @@ namespace oscc::semantic {
 
         for (const auto& function : program.functions) {
             if (!function) continue;
-            if (!_allow_extended_aggregates) {
-                if (is_aggregate_type(function->return_type))
-                    report_error("aggregate return by value is not supported by this backend", function->line, function->column);
-                for (const auto& parameter : function->parameters)
-                    if (is_aggregate_type(parameter.type))
-                        report_error("aggregate parameter by value is not supported by this backend", function->line, function->column);
-            }
+            if (is_aggregate_type(function->return_type) && !compute_type_size(function->return_type))
+                report_error("aggregate function return has incomplete or invalid type", function->line, function->column);
+            for (const auto& parameter : function->parameters)
+                if (is_aggregate_type(parameter.type) && !compute_type_size(parameter.type))
+                    report_error("aggregate function parameter has incomplete or invalid type", function->line, function->column);
+            if (function->name == "main" && is_aggregate_type(function->return_type))
+                report_error("main cannot return an aggregate", function->line, function->column);
             if (!function->is_extern) analyze_function(*function);
         }
 

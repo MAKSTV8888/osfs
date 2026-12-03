@@ -18,6 +18,12 @@ namespace oscc::codegen {
             }
 
             const oscc::frontend::Type target_type = node.target->resolved_type;
+            if (is_aggregate_type(target_type)) {
+                generate_expression(*node.value);
+                if (!generate_address(*node.target)) { emit(shared::vm::Opcode::POP); emit(shared::vm::Opcode::PUSH_CONST, 0); break; }
+                emit_aggregate_copy(get_type_size(target_type));
+                break;
+            }
 
             if (node.target->kind == ExprKind::IDENTIFIER) {
                 const auto& identifier = static_cast<const IdentifierExpr&>(*node.target);
@@ -224,10 +230,7 @@ namespace oscc::codegen {
                 break;
             }
 
-            if (!generate_address(*node.object)) {
-                emit(shared::vm::Opcode::PUSH_CONST, 0);
-                break;
-            }
+            generate_expression(*node.object);
 
             if (field_offset != 0) {
                 emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(field_offset));
@@ -440,7 +443,7 @@ namespace oscc::codegen {
 
             case UnaryOp::DEREFERENCE:
                 generate_expression(*node.operand);
-                emit(get_load_opcode(expression.resolved_type));
+                if (!is_aggregate_type(expression.resolved_type)) emit(get_load_opcode(expression.resolved_type));
                 break;
 
             default:
@@ -653,84 +656,49 @@ namespace oscc::codegen {
             }
 
             int32_t function_index = -1;
-            if (!lookup_function_index(node.callee, function_index)) {
-                // Check if callee is a function pointer variable
-                auto global_fp = _global_vars.find(node.callee);
-                LocalVar local_fp{};
-                const bool has_local_fp = lookup_local(node.callee, local_fp);
-                if (!has_local_fp && global_fp != _global_vars.end() &&
-                    global_fp->second.type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
-
-                    for (size_t i = 0; i < node.arguments.size(); ++i) {
-                        if (node.arguments[i]) {
-                            if (i < global_fp->second.type.fn_param_types.size())
-                                generate_expression_as(*node.arguments[i], global_fp->second.type.fn_param_types[i]);
-                            else generate_expression(*node.arguments[i]);
-                        }
-                        else {
-                            emit(shared::vm::Opcode::PUSH_CONST, 0);
-                        }
-                    }
-
-                    emit(shared::vm::Opcode::LOAD_GLOBAL, global_fp->second.index);
-                    emit(shared::vm::Opcode::CALL_INDIRECT);
-                    break;
-                }
-
-                if (has_local_fp && local_fp.type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
-
-                    for (size_t i = 0; i < node.arguments.size(); ++i) {
-                        if (node.arguments[i]) {
-                            if (i < local_fp.type.fn_param_types.size())
-                                generate_expression_as(*node.arguments[i], local_fp.type.fn_param_types[i]);
-                            else generate_expression(*node.arguments[i]);
-                        }
-                        else {
-                            emit(shared::vm::Opcode::PUSH_CONST, 0);
-                        }
-                    }
-
-                    if (local_fp.static_index >= 0) emit(shared::vm::Opcode::LOAD_GLOBAL, local_fp.static_index);
-                    else {
-                        emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(local_fp.bp_offset));
-                        emit(shared::vm::Opcode::LOAD_64);
-                    }
-                    emit(shared::vm::Opcode::CALL_INDIRECT);
-                    break;
-                }
-
-                emit(shared::vm::Opcode::PUSH_CONST, 0);
-                break;
+            const frontend::Type* function_pointer = nullptr;
+            std::vector<frontend::Type> direct_parameters;
+            LocalVar local_fp{};
+            auto global_fp = _global_vars.end();
+            bool has_local_fp = false;
+            const bool direct = !node.callee_expr && lookup_function_index(node.callee, function_index);
+            if (direct) {
+                if (_program && function_index >= 0 && static_cast<size_t>(function_index) < _program->functions.size() && _program->functions[function_index])
+                    for (const auto& p : _program->functions[function_index]->parameters) direct_parameters.push_back(p.type);
+            } else if (node.callee_expr) {
+                function_pointer = &node.callee_expr->resolved_type;
+            } else {
+                has_local_fp = lookup_local(node.callee, local_fp);
+                global_fp = _global_vars.find(node.callee);
+                if (has_local_fp) function_pointer = &local_fp.type;
+                else if (global_fp != _global_vars.end()) function_pointer = &global_fp->second.type;
             }
-
-            const oscc::frontend::Function* target_function = nullptr;
-
-            if (_program != nullptr &&
-                function_index >= 0 &&
-                static_cast<size_t>(function_index) < _program->functions.size() &&
-                _program->functions[function_index]) {
-                target_function = _program->functions[function_index].get();
+            const auto& params = direct ? direct_parameters : (function_pointer ? function_pointer->fn_param_types : direct_parameters);
+            if (is_aggregate_type(expression.resolved_type)) {
+                const uint32_t result = reserve_frame(get_type_size(expression.resolved_type), get_type_alignment(expression.resolved_type));
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, result);
             }
-
             for (size_t i = 0; i < node.arguments.size(); ++i) {
-                if (!node.arguments[i]) {
-                    emit(shared::vm::Opcode::PUSH_CONST, 0);
-                    continue;
-                }
-
-                if (target_function != nullptr &&
-                    i < target_function->parameters.size()) {
-                    generate_expression_as(
-                        *node.arguments[i],
-                        target_function->parameters[i].type
-                    );
-                }
-                else {
+                if (!node.arguments[i]) { emit(shared::vm::Opcode::PUSH_CONST, 0); continue; }
+                if (i < params.size() && is_aggregate_type(params[i])) {
+                    // Snapshot now, before evaluating later arguments.
                     generate_expression(*node.arguments[i]);
-                }
+                    const uint32_t temp = reserve_frame(get_type_size(params[i]), get_type_alignment(params[i]));
+                    emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, temp);
+                    emit_aggregate_copy(get_type_size(params[i]));
+                } else if (i < params.size()) generate_expression_as(*node.arguments[i], params[i]);
+                else generate_expression(*node.arguments[i]);
             }
-
-            emit(shared::vm::Opcode::CALL, function_index);
+            if (direct) emit(shared::vm::Opcode::CALL, function_index);
+            else {
+                if (node.callee_expr) generate_expression(*node.callee_expr);
+                else if (has_local_fp) {
+                    if (local_fp.static_index >= 0) emit(shared::vm::Opcode::LOAD_GLOBAL, local_fp.static_index);
+                    else { emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, local_fp.bp_offset); emit(shared::vm::Opcode::LOAD_64); }
+                } else if (global_fp != _global_vars.end()) emit(shared::vm::Opcode::LOAD_GLOBAL, global_fp->second.index);
+                else emit(shared::vm::Opcode::PUSH_CONST, 0);
+                emit(shared::vm::Opcode::CALL_INDIRECT);
+            }
             break;
         }
 
@@ -876,9 +844,7 @@ namespace oscc::codegen {
                 return false;
             }
 
-            if (!generate_address(*node.object)) {
-                return false;
-            }
+            generate_expression(*node.object);
 
             if (field_offset != 0) {
                 emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(field_offset));

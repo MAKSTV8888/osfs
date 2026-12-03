@@ -99,6 +99,11 @@ namespace oscc::codegen {
         // Read a scalar slot with the same width/sign semantics as an indirect load.
         void emit_load_global_value(int32_t index, oscc::frontend::Type type);
 
+        // Reserve aligned frame storage and copy an aggregate. Copy consumes
+        // [source address, destination address] and leaves the destination.
+        uint32_t reserve_frame(uint64_t bytes, uint32_t alignment);
+        void emit_aggregate_copy(uint32_t bytes);
+
         // Emits an implicit scalar conversion between compatible types
         void emit_implicit_conversion(
             oscc::frontend::Type source_type,

@@ -679,6 +679,23 @@ namespace oscc::frontend {
         }
 
         while (true) {
+            if (check(TokenType::LPAREN)) {
+                const uint32_t line = _current_token.line;
+                const uint32_t column = _current_token.column;
+                advance();
+                std::vector<ExprPtr> arguments;
+                if (!check(TokenType::RPAREN)) {
+                    while (true) {
+                        auto argument = parse_expression();
+                        if (!argument) return nullptr;
+                        arguments.push_back(std::move(argument));
+                        if (!match(TokenType::COMMA)) break;
+                    }
+                }
+                if (!expect(TokenType::RPAREN)) return nullptr;
+                expression = std::make_unique<CallExpr>(std::move(expression), std::move(arguments), line, column);
+                continue;
+            }
             if (match(TokenType::LBRACKET)) {
                 const uint32_t line = _current_token.line;
                 const uint32_t column = _current_token.column;

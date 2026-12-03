@@ -8,22 +8,81 @@
 #include <unordered_map>
 
 namespace oscc::codegen {
+    namespace {
+        // Deterministic, collision-free ABI description, not a hash. By-value
+        // aggregates include their complete field trees; pointers retain the
+        // pointee tag without requiring its definition in every module.
+        bool abi_type(const frontend::Program& program, const frontend::Type& t,
+                      std::string& out, unsigned depth = 0) {
+            using frontend::TypeKind;
+            if (depth > 128 || out.size() > 1024 * 1024) return false;
+            auto number = [&](uint64_t n) { out += std::to_string(n); out += ':'; };
+            out += 'T'; number(static_cast<unsigned>(t.kind)); number(t.pointer_depth);
+            number(t.is_unsigned ? 1 : 0); number(t.struct_name.size()); out += t.struct_name;
+            if (t.kind == TypeKind::FUNCTION_POINTER) {
+                if (!t.fn_return_type || !abi_type(program, *t.fn_return_type, out, depth + 1)) return false;
+                number(t.fn_param_types.size());
+                for (const auto& p : t.fn_param_types)
+                    if (!abi_type(program, p, out, depth + 1)) return false;
+            }
+            if (!t.pointer_depth && (t.kind == TypeKind::STRUCT || t.kind == TypeKind::UNION)) {
+                const std::vector<frontend::StructField>* fields = nullptr;
+                if (t.kind == TypeKind::STRUCT) {
+                    for (const auto& def : program.structs)
+                        if (def && def->name == t.struct_name) { fields = &def->fields; break; }
+                } else {
+                    for (const auto& def : program.unions)
+                        if (def && def->name == t.struct_name) { fields = &def->fields; break; }
+                }
+                if (!fields) return false;
+                number(fields->size());
+                for (const auto& field : *fields) {
+                    number(field.name.size()); out += field.name;
+                    if (!abi_type(program, field.type, out, depth + 1)) return false;
+                }
+            }
+            return out.size() <= 1024 * 1024;
+        }
+        bool abi_function(const frontend::Program& program, const frontend::Function& f, std::string& out) {
+            out = "F";
+            if (!abi_type(program, f.return_type, out)) return false;
+            out += std::to_string(f.parameters.size()) + ':';
+            for (const auto& p : f.parameters) if (!abi_type(program, p.type, out)) return false;
+            return true;
+        }
+        bool abi_global(const frontend::Program& program, const frontend::GlobalVar& g, std::string& out) {
+            out = "G" + std::to_string(g.array_size) + ':';
+            return abi_type(program, g.type, out);
+        }
+    }
 
     std::vector<uint8_t> ObjectWriter::write_object(
         const oscc::vm::BytecodeModule& module,
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // Current writer limits output to 4 GiB even though CPOB v7 fields are wider.
+        // Current writer limits output to 4 GiB even though CPOB v8 fields are wider.
         // Reject oversized modules rather than silently truncating references.
-        if (program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
+        if (!module.valid || program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
             module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||
             module.global_indices.size() != program.globals.size() || module.global_sizes.size() != program.globals.size() ||
             module.global_byte_sizes.size() != program.globals.size() ||
             module.named_global_slot_count > module.global_slot_count || module.global_slot_count > runtime::MAX_GLOBALS ||
             (module.init_function_index >= 0 && static_cast<size_t>(module.init_function_index) >= module.functions.size())) return {};
+        std::vector<std::string> function_signatures(program.functions.size());
+        std::vector<std::string> global_signatures(program.globals.size());
+        uint64_t signature_bytes = 0;
+        for (size_t i = 0; i < program.functions.size(); ++i) {
+            if (!program.functions[i] || !abi_function(program, *program.functions[i], function_signatures[i])) return {};
+            signature_bytes += function_signatures[i].size();
+        }
+        for (size_t i = 0; i < program.globals.size(); ++i) {
+            if (!program.globals[i] || !abi_global(program, *program.globals[i], global_signatures[i])) return {};
+            signature_bytes += global_signatures[i].size();
+        }
+        if (signature_bytes > UINT32_MAX) return {};
         // Reserve a conservative upper bound for generated local slot names.
-        uint64_t names_size = uint64_t{module.global_slot_count - module.named_global_slot_count} * 32;
+        uint64_t names_size = uint64_t{module.global_slot_count - module.named_global_slot_count} * 32 + signature_bytes;
         for (const auto& f : program.functions) {
             if (!f || f->name.size() > UINT32_MAX || f->parameters.size() > UINT32_MAX) return {};
             names_size += f->name.size();
@@ -103,7 +162,11 @@ namespace oscc::codegen {
             symbol.kind = static_cast<uint8_t>(SymbolKind::FUNCTION);
             symbol.object_index = static_cast<uint32_t>(i);
             symbol.reserved = 0;
-            symbol.parameter_count = static_cast<uint32_t>(function->parameters.size());
+            const bool aggregate_return = function->return_type.pointer_depth == 0 &&
+                (function->return_type.kind == frontend::TypeKind::STRUCT || function->return_type.kind == frontend::TypeKind::UNION);
+            symbol.parameter_count = static_cast<uint32_t>(function->parameters.size()) + (aggregate_return ? 1u : 0u);
+            symbol.signature_offset = intern_name(function_signatures[i]);
+            symbol.signature_length = function_signatures[i].size();
 
             if (function->is_extern) {
                 symbol.binding = static_cast<uint8_t>(SymbolBinding::IMPORT);
@@ -137,6 +200,8 @@ namespace oscc::codegen {
             symbol.payload_index = INVALID_SYMBOL_INDEX;
             symbol.reserved = module.global_byte_sizes[i];
             symbol.parameter_count = module.global_sizes[i];
+            symbol.signature_offset = intern_name(global_signatures[i]);
+            symbol.signature_length = global_signatures[i].size();
             if (!symbol.reserved || uint64_t{symbol.reserved} > uint64_t{symbol.parameter_count} * 8 ||
                 symbol.parameter_count != (uint64_t{symbol.reserved} + 7) / 8 ||
                 !symbol.parameter_count || symbol.object_index >= module.named_global_slot_count ||

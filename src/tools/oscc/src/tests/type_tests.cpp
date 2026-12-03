@@ -427,6 +427,7 @@ int run_type_tests() {
                 int* global_ptr = &global_value;
                 long long global_array[4];
                 struct GlobalBox { char tag; long long value; }; GlobalBox global_box;
+                GlobalBox copy_box(GlobalBox b) { return b; }
                 int read(int* p) { return p[0]; }
                 int* static_address() { static int value[4]; value[3] = 2; return &value[3]; }
                 int* identity(int* p) { return p; }
@@ -446,7 +447,8 @@ int run_type_tests() {
                     global_box.value = *static_address();
                     if (&global_array[3] == (long long*)(int)&global_array[3] ||
                         &global_box == (GlobalBox*)(int)&global_box) return 0;
-                    return (int)global_array[3] + (int)global_box.value;
+                    GlobalBox copy = copy_box(global_box);
+                    return (int)global_array[3] + (int)copy.value;
                 }
             )";
             oscc::frontend::Lexer lexer(source, "<pointer-sparse>");
@@ -486,8 +488,8 @@ int run_type_tests() {
                     }
                 }
             }
-            check("compiled pointers above 4 GiB through direct image", direct_ok);
-            check("compiled pointers above 4 GiB through object linker and app", linked_ok);
+            check("compiled aggregates and pointers above 4 GiB through direct image", direct_ok);
+            check("compiled aggregates and pointers above 4 GiB through object linker and app", linked_ok);
             const auto bridge = run({ ins(Opcode::PUSH_CONST, 0), ins(Opcode::SYSCALL, 1), ins(Opcode::RET) });
             check("legacy syscall rejects 64-bit memory size", !bridge.success && bridge.error_code == static_cast<int32_t>(runtime::ErrorCode::SyscallFailed));
 #if defined(_WIN32)

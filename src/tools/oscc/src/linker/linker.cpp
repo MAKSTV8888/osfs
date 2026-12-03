@@ -38,6 +38,7 @@ namespace oscc::linker {
             oscc::codegen::SymbolKind kind;
             uint32_t parameter_count;
             uint32_t global_bytes;
+            std::string signature;
         };
 
         std::string read_symbol_name(
@@ -49,6 +50,12 @@ namespace oscc::linker {
                 reinterpret_cast<const char*>(names_base + symbol.name_offset),
                 symbol.name_length
             );
+        }
+
+
+        std::string read_symbol_signature(const ObjectFile& object, const oscc::codegen::SymbolEntry& symbol) {
+            const uint8_t* names_base = object.data.data() + object.header->names_offset;
+            return std::string(reinterpret_cast<const char*>(names_base + symbol.signature_offset), symbol.signature_length);
         }
 
         const oscc::codegen::SymbolEntry* get_symbols(const ObjectFile& object) {
@@ -128,6 +135,10 @@ namespace oscc::linker {
                     (s.kind != static_cast<uint8_t>(SymbolKind::FUNCTION) && s.kind != static_cast<uint8_t>(SymbolKind::GLOBAL)) ||
                     (s.binding != static_cast<uint8_t>(SymbolBinding::EXPORT) && s.binding != static_cast<uint8_t>(SymbolBinding::IMPORT) &&
                         !(s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL) && s.kind == static_cast<uint8_t>(SymbolKind::GLOBAL)))) return false;
+                const bool local = s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL);
+                if ((local && (s.signature_offset || s.signature_length)) ||
+                    (!local && (!s.signature_length || s.signature_offset > h.names_size ||
+                                s.signature_length > h.names_size - s.signature_offset))) return false;
                 if (seen_local && s.binding != static_cast<uint8_t>(SymbolBinding::LOCAL)) return false;
                 if (s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL)) {
                     if (seen_local && s.object_index != last_local + 1) return false;
@@ -294,6 +305,7 @@ namespace oscc::linker {
                 resolved.kind = kind;
                 resolved.parameter_count = symbol.parameter_count;
                 resolved.global_bytes = symbol.reserved;
+                resolved.signature = read_symbol_signature(object, symbol);
 
                 if (kind == oscc::codegen::SymbolKind::FUNCTION) {
                     resolved.final_index = next_function_index++;
@@ -372,6 +384,11 @@ namespace oscc::linker {
                     add_error(kind == oscc::codegen::SymbolKind::FUNCTION
                         ? "function parameter count mismatch: " + name
                         : "global storage size mismatch: " + name);
+                    return {};
+                }
+
+                if (read_symbol_signature(object, symbol) != resolved.signature) {
+                    add_error("symbol ABI signature mismatch: " + name);
                     return {};
                 }
 

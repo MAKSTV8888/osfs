@@ -201,8 +201,9 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 - Нет flexible array members.
 - Нет forward declarations и incomplete aggregate types.
 - `return struct` запрещён semantic analyzer.
-- Production отклоняет передачу, возврат и копирование агрегатов по значению;
-  полноценный ABI ещё не реализован.
+- Production поддерживает копирование и передачу/возврат представимых агрегатов
+  по значению через собственный VM ABI и caller/callee copies. Это не нативный
+  MSVC x64 calling convention и не полный C ABI.
 
 Это **P0** для C stdlib: структуры, буферы, `div_t`, `FILE`-подобные объекты,
 парсинг форматов и OS ABI без этого нормально не написать.
@@ -245,7 +246,7 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 указателей. Подробнее о покрытии и проверках — [VERSIONS.md](VERSIONS.md).
 
 Адреса глобальных/static агрегатов и массивов поддержаны в пределах 256
-глобальных слотов; списки инициализации и aggregate ABI ещё не реализованы.
+глобальных слотов; списки инициализации и нативный MSVC aggregate ABI ещё не реализованы.
 Пока не завершены: широкие размеры файлов/кадров сквозь все реализации, полные правила C-like
 promotions/conversions и полная поддержка aggregate ABI. Структурная валидация файлов не
 является bytecode verifier. Старый syscall bridge остаётся 32-битным; новые

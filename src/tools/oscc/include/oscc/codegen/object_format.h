@@ -8,7 +8,7 @@ namespace oscc::codegen {
     constexpr uint32_t OBJECT_MAGIC = 0x424F5043;
 
     // C+ Object file format version
-    constexpr uint32_t OBJECT_VERSION = 7;
+    constexpr uint32_t OBJECT_VERSION = 8;
 
     // Object-only pseudo-instruction: PUSH_CONST whose operand identifies a
     // function symbol. The linker resolves it to index + 1 and emits PUSH_CONST;
@@ -108,6 +108,10 @@ namespace oscc::codegen {
 
         // Parameter count for functions; contiguous eight-byte slot count for globals
         uint32_t parameter_count;
+
+        // Canonical ABI descriptor in the name blob (empty only for local slots).
+        uint64_t signature_offset;
+        uint64_t signature_length;
     };
 
     // Function entry in object file
@@ -128,7 +132,7 @@ namespace oscc::codegen {
 #pragma pack(pop)
 
     static_assert(sizeof(ObjectHeader) == 84);
-    static_assert(sizeof(SymbolEntry) == 34);
+    static_assert(sizeof(SymbolEntry) == 50);
     static_assert(sizeof(ObjectFunctionEntry) == 24);
 
 } // namespace oscc::codegen

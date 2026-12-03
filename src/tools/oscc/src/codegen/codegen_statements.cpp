@@ -48,8 +48,15 @@ namespace oscc::codegen {
                     emit(shared::vm::Opcode::LOAD_GLOBAL, init_index);
                     const size_t skip_jump = emit_jump(shared::vm::Opcode::JMP_IF_TRUE);
 
-                    generate_expression_as(*node.initializer, node.type);
-                    emit(shared::vm::Opcode::STORE_GLOBAL, global_index);
+                    if (is_aggregate_type(node.type)) {
+                        generate_expression(*node.initializer);
+                        emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, global_index);
+                        emit_aggregate_copy(get_type_size(node.type));
+                        emit(shared::vm::Opcode::POP);
+                    } else {
+                        generate_expression_as(*node.initializer, node.type);
+                        emit(shared::vm::Opcode::STORE_GLOBAL, global_index);
+                    }
 
                     emit(shared::vm::Opcode::PUSH_CONST, 1);
                     emit(shared::vm::Opcode::STORE_GLOBAL, init_index);
@@ -66,12 +73,18 @@ namespace oscc::codegen {
                 scope[node.name].is_array = true;
                 scope[node.name].array_size = node.array_size;
                 scope[node.name].bp_offset = offset;
-                _local_memory_top += (get_type_size(node.type) * node.array_size) - get_type_size(node.type);
+                reserve_frame(uint64_t{get_type_size(node.type)} * (node.array_size - 1), 1);
                 break;
             }
 
             if (is_aggregate_type(node.type)) {
-                declare_local(node.name, node.type);
+                const uint32_t offset = declare_local(node.name, node.type);
+                if (node.initializer) {
+                    generate_expression(*node.initializer);
+                    emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, offset);
+                    emit_aggregate_copy(get_type_size(node.type));
+                    emit(shared::vm::Opcode::POP);
+                }
                 break;
             }
 
@@ -109,6 +122,11 @@ namespace oscc::codegen {
 
                 const oscc::frontend::Type target_type =
                     assignment.target->resolved_type;
+                if (is_aggregate_type(target_type)) {
+                    generate_expression(*node.expression);
+                    emit(shared::vm::Opcode::POP);
+                    break;
+                }
 
                 if (assignment.target->kind == ExprKind::IDENTIFIER) {
                     const auto& identifier =
@@ -378,7 +396,12 @@ namespace oscc::codegen {
         case StmtKind::RETURN: {
             const auto& node = static_cast<const ReturnStmt&>(statement);
 
-            if (node.value) {
+            if (node.value && is_aggregate_type(_current_return_type)) {
+                generate_expression(*node.value);
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, 0);
+                emit(shared::vm::Opcode::LOAD_64);
+                emit_aggregate_copy(get_type_size(_current_return_type));
+            } else if (node.value) {
                 generate_expression_as(*node.value, _current_return_type);
             }
             else {
@@ -398,8 +421,7 @@ namespace oscc::codegen {
 
             generate_expression(*node.condition);
 
-            const int32_t cond_local = static_cast<int32_t>(_local_memory_top);
-            _local_memory_top += 4;
+            const int32_t cond_local = static_cast<int32_t>(reserve_frame(4, 4));
 
             emit(shared::vm::Opcode::STORE_LOCAL_32, cond_local);
 

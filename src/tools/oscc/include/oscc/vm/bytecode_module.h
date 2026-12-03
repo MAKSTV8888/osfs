@@ -25,6 +25,8 @@ namespace oscc::vm {
 
     // Represents a compiled bytecode module
     struct BytecodeModule {
+        // False if code generation exceeded representable frame limits.
+        bool valid = true;
         // All compiled functions
         std::vector<BytecodeFunction> functions;
 

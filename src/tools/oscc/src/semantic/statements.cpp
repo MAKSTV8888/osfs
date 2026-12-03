@@ -126,8 +126,6 @@ namespace oscc::semantic {
             }
 
             if (node.initializer) {
-                if (!_allow_extended_aggregates && is_aggregate_type(node.type))
-                    report_error("aggregate initialization by value is not supported by this backend", node.line, node.column);
                 Type initializer_type = analyze_expression(*node.initializer);
 
                 if (!is_assignable(node.type, initializer_type)) {
@@ -325,15 +323,6 @@ namespace oscc::semantic {
                 }
                 else {
                     Type return_value_type = analyze_expression(*node.value);
-
-                    if (is_aggregate_type(return_value_type)) {
-                        report_error(
-                            "cannot return aggregate by value, use pointer instead",
-                            node.line,
-                            node.column
-                        );
-                        break;
-                    }
 
                     if (!is_assignable(_current_return_type, return_value_type)) {
                         report_error(

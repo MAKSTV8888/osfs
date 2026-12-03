@@ -536,7 +536,7 @@ int run_linker_tests() {
             function.instruction_count = UINT32_MAX;
             std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
             if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 6;
+            bad = header; bad.version = 7;
             auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
             return link_fails({ old }, "unsupported object file version");
         }());
@@ -613,6 +613,49 @@ int run_linker_tests() {
         auto config = runtime::create_default_config(); config.memory_base = memory.data(); config.memory_size = memory.size();
         const auto result = runtime::execute_image(app.data() + range.offset, range.size, config);
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
+    }());
+
+    check("linked aggregate argument and return by value", [&]() {
+        auto a = compile_module("struct P { char c; long long x; }; P add(P p, int n) { p.x=p.x+n; return p; }");
+        auto b = compile_module("struct P { char c; long long x; }; extern P add(P p, int n); int main() { P p; p.x=40; P result=add(p,2); return (int)result.x; }");
+        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+    }());
+    check("linked aggregate initializer calls imported function", [&]() {
+        auto a = compile_module("struct P { int x; long long y; }; P make() { P p; p.x=2; p.y=40; return p; }");
+        auto b = compile_module("struct P { int x; long long y; }; extern P make(); P data=make(); int main() { return data.x + (int)data.y; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+
+    check("linked imported aggregate function pointer", [&]() {
+        auto a = compile_module("struct P { int x; long long y; }; P add(P p) { p.x=p.x+2; return p; }");
+        auto b = compile_module("struct P { int x; long long y; }; extern P add(P p); int main() { P (*f)(P)=add; P p; p.x=40; P r=f(p); return r.x; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("aggregate layout mismatch is rejected even at same size", [&]() {
+        auto a = compile_module("struct P { int x; int y; }; int f(P p) { return p.x; }");
+        auto b = compile_module("struct P { int y; int x; }; extern int f(P p); int main() { P p; return f(p); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("aggregate return mismatch with same physical arity is rejected", [&]() {
+        auto a = compile_module("struct P { int x; }; P f(int x) { P p; p.x=x; return p; }");
+        auto b = compile_module("extern int f(int x, int y); int main() { return f(1,2); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("same size incompatible global declarations are rejected", [&]() {
+        auto a = compile_module("int g;");
+        auto b = compile_module("extern float g; int main() { return (int)g; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("corrupt ABI descriptor bounds are rejected", [&]() {
+        auto a = compile_module("int main() { return 0; }");
+        if (!a.success) return false;
+        auto object = write_object(a); oscc::codegen::ObjectHeader h{};
+        std::memcpy(&h, object.data(), sizeof(h));
+        oscc::codegen::SymbolEntry s{};
+        std::memcpy(&s, object.data() + h.symbols_offset, sizeof(s));
+        s.signature_offset = UINT64_MAX;
+        std::memcpy(object.data() + h.symbols_offset, &s, sizeof(s));
+        return link_fails({object}, "invalid object file structure");
     }());
 
     check("linked imported global arrays retain contiguous storage", [&]() {

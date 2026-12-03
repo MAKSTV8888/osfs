@@ -16,7 +16,7 @@ namespace oscc::codegen {
     ) {
         std::vector<uint8_t> image;
 
-        if (module.global_slot_count > runtime::MAX_GLOBALS || module.functions.empty() || module.functions.size() >= INT32_MAX || string_table.size() > INT32_MAX ||
+        if (!module.valid || module.global_slot_count > runtime::MAX_GLOBALS || module.functions.empty() || module.functions.size() >= INT32_MAX || string_table.size() > INT32_MAX ||
             (module.init_function_index >= 0 && static_cast<size_t>(module.init_function_index) >= module.functions.size())) {
             return image;
         }
