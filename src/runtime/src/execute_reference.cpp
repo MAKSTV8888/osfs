@@ -237,6 +237,17 @@ namespace runtime {
                         ? std::numeric_limits<int64_t>::min() : static_cast<int64_t>(value);
                 }
                 break;
+            case Opcode::U64_TO_F32:
+                if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(static_cast<float>(std::bit_cast<uint64_t>(stack[top - 1])));
+                break;
+            case Opcode::F32_TO_U64:
+                if (need(1)) {
+                    const float value = std::bit_cast<float>(static_cast<uint32_t>(stack[top - 1]));
+                    const uint64_t result = (!std::isfinite(value) || value < 0.0f || value >= 0x1p64f)
+                        ? uint64_t{0} : static_cast<uint64_t>(value);
+                    stack[top - 1] = std::bit_cast<int64_t>(result);
+                }
+                break;
             case Opcode::F32_TO_F64:
                 if (need(1)) stack[top - 1] = std::bit_cast<int64_t>(static_cast<double>(std::bit_cast<float>(static_cast<uint32_t>(stack[top - 1]))));
                 break;

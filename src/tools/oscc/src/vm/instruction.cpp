@@ -321,6 +321,12 @@ namespace oscc::vm {
         case shared::vm::Opcode::F32_TO_I64:
             return "F32_TO_I64";
 
+        case shared::vm::Opcode::U64_TO_F32:
+            return "U64_TO_F32";
+
+        case shared::vm::Opcode::F32_TO_U64:
+            return "F32_TO_U64";
+
         default:
             return "UNKNOWN";
         }

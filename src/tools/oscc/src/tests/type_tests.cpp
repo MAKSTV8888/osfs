@@ -121,6 +121,17 @@ int run_type_tests() {
             ins(Opcode::PUSH_CONST, INT32_MIN), ins(Opcode::U32_TO_I64), ins(Opcode::DUP),
             ins(Opcode::MUL_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64), ins(Opcode::DUP),
             ins(Opcode::U64_TO_F64), ins(Opcode::F64_TO_U64), ins(Opcode::CMP_EQ_I64), ins(Opcode::RET) }) == 1);
+        check("VM unsigned 64-bit and float conversion across sign bit", run({
+            ins(Opcode::PUSH_CONST, INT32_MIN), ins(Opcode::U32_TO_I64), ins(Opcode::DUP),
+            ins(Opcode::MUL_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64), ins(Opcode::DUP),
+            ins(Opcode::U64_TO_F32), ins(Opcode::F32_TO_U64), ins(Opcode::CMP_EQ_I64), ins(Opcode::RET) }) == 1);
+        check("VM signed 64-bit division rounds toward zero", run({ins(Opcode::PUSH_CONST, -17),
+            ins(Opcode::PUSH_CONST, 5), ins(Opcode::DIV_I64), ins(Opcode::RET)}) == -3);
+        check("VM signed 64-bit remainder keeps dividend sign", run({ins(Opcode::PUSH_CONST, -17),
+            ins(Opcode::PUSH_CONST, 5), ins(Opcode::MOD_I64), ins(Opcode::RET)}) == -2);
+        check("VM 64-bit equality compares high bits", run({ins(Opcode::PUSH_CONST, INT32_MAX),
+            ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2),
+            ins(Opcode::MUL_I64), ins(Opcode::PUSH_CONST, 0), ins(Opcode::CMP_NE_I64), ins(Opcode::RET)}) == 1);
         check("VM signed 64-bit and float conversion", run({ins(Opcode::PUSH_CONST, 42),
             ins(Opcode::I64_TO_F32), ins(Opcode::F32_TO_I64), ins(Opcode::RET)}) == 42);
         check("VM double addition subtraction and division", run({ins(Opcode::PUSH_CONST, 80), ins(Opcode::I64_TO_F64),
@@ -142,6 +153,24 @@ int run_type_tests() {
         check("VM double NaN comparison", run({ins(Opcode::PUSH_CONST, 0), ins(Opcode::I64_TO_F64),
             ins(Opcode::DUP), ins(Opcode::F64_DIV), ins(Opcode::PUSH_CONST, 0), ins(Opcode::I64_TO_F64),
             ins(Opcode::F64_CMP_LT), ins(Opcode::RET)}) == 0);
+        const Compare nan_comparisons[] = {
+            {Opcode::F64_CMP_EQ, 0}, {Opcode::F64_CMP_NE, 1}, {Opcode::F64_CMP_LT, 0},
+            {Opcode::F64_CMP_GT, 0}, {Opcode::F64_CMP_LE, 0}, {Opcode::F64_CMP_GE, 0}
+        };
+        for (const auto& c : nan_comparisons) {
+            check("VM double NaN comparison", run({ins(Opcode::PUSH_CONST, 0), ins(Opcode::I64_TO_F64),
+                ins(Opcode::DUP), ins(Opcode::F64_DIV), ins(Opcode::PUSH_CONST, 0), ins(Opcode::I64_TO_F64),
+                ins(c.op), ins(Opcode::RET)}) == c.expected);
+        }
+        check("VM return without value preserves caller stack", run({ins(Opcode::PUSH_CONST, 42),
+            ins(Opcode::CALL, 1), ins(Opcode::POP), ins(Opcode::RET)}, {ins(Opcode::RET)}) == 42);
+        const auto syscall_underflow = run({ins(Opcode::PUSH_CONST, 42), ins(Opcode::CALL, 1), ins(Opcode::RET)},
+            {ins(Opcode::PUSH_CONST, 1), ins(Opcode::SYSCALL, 1), ins(Opcode::RET)});
+        check("VM syscall cannot consume caller values", syscall_underflow.status == RunStatus::VmError &&
+            syscall_underflow.error_code == static_cast<int32_t>(runtime::ErrorCode::StackUnderflow));
+        const auto alloc_overflow = run({ins(Opcode::PUSH_CONST, -1), ins(Opcode::ALLOCA_64), ins(Opcode::RET)});
+        check("VM 64-bit allocation rejects overflow", alloc_overflow.status == RunStatus::VmError &&
+            alloc_overflow.error_code == static_cast<int32_t>(runtime::ErrorCode::StackOverflow));
         check("VM callee return preserves caller values", run({ins(Opcode::PUSH_CONST, 40), ins(Opcode::CALL, 1),
             ins(Opcode::ADD), ins(Opcode::RET)}, {ins(Opcode::PUSH_CONST, 100), ins(Opcode::PUSH_CONST, 2), ins(Opcode::RET)}) == 42);
         const auto frame_underflow = run({ins(Opcode::PUSH_CONST, 42), ins(Opcode::CALL, 1), ins(Opcode::RET)},

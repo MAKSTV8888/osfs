@@ -171,6 +171,8 @@ OP_U64_TO_F64        equ 99
 OP_F64_TO_U64        equ 100
 OP_I64_TO_F32        equ 101
 OP_F32_TO_I64        equ 102
+OP_U64_TO_F32        equ 103
+OP_F32_TO_U64        equ 104
 
 ; External C++ bridge for syscall
 extern syscall_bridge: proc
@@ -316,6 +318,8 @@ jump_table:
     dq op_f64_to_u64
     dq op_i64_to_f32
     dq op_f32_to_i64
+    dq op_u64_to_f32
+    dq op_f32_to_u64
 
 execute_start:
     ; R12 = ctx*
@@ -370,7 +374,7 @@ dispatch:
 
     ; ==================== DISPATCH (jump table) ====================
 
-    cmp eax, 102
+    cmp eax, 104
     ja err_invalid_op
     lea r10, [jump_table]
     jmp qword ptr [r10 + rax*8]
@@ -933,6 +937,7 @@ op_f64_to_u64:
     jle err_stack_under
     movsxd rcx, r14d
     movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+f64_to_u64_value:
     xorpd xmm1, xmm1
     ucomisd xmm0, xmm1
     jp f64_to_u64_invalid
@@ -971,6 +976,35 @@ op_f32_to_i64:
     cvttss2si rax, dword ptr [r13 + rcx*8 - 8]
     mov qword ptr [r13 + rcx*8 - 8], rax
     jmp dispatch
+
+op_u64_to_f32:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    test rax, rax
+    js u64_to_f32_large
+    cvtsi2ss xmm0, rax
+    jmp u64_to_f32_done
+u64_to_f32_large:
+    mov rdx, rax
+    and eax, 1
+    shr rdx, 1
+    or rdx, rax
+    cvtsi2ss xmm0, rdx
+    addss xmm0, xmm0
+u64_to_f32_done:
+    movd eax, xmm0
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f32_to_u64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvtss2sd xmm0, dword ptr [r13 + rcx*8 - 8]
+    jmp f64_to_u64_value
 
 op_add:
     mov ecx, r14d
