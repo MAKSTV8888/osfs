@@ -226,6 +226,10 @@ int run_type_tests() {
         };
         const auto immediate = run({ins(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)), ins(Opcode::RET)});
         check("VM image preserves 64-bit immediate", immediate.success && immediate.return_value == INT64_C(0x123456789abcdef0));
+        const auto negative_immediate = run({ins(Opcode::PUSH_CONST, INT64_MIN), ins(Opcode::RET)});
+        check("VM image preserves negative 64-bit immediate", negative_immediate.success && negative_immediate.return_value == INT64_MIN);
+        const auto wide_offset = run({ins(Opcode::LOAD_LOCAL_ADDR, INT64_C(4294967296)), ins(Opcode::RET)});
+        check("VM local address preserves wide immediate", wide_offset.success && wide_offset.return_value == INT64_C(4294968320));
         const auto high_call = run({ins(Opcode::CALL, INT64_C(4294967296)), ins(Opcode::RET)});
         check("VM rejects wide direct call index", !high_call.success && high_call.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidFunction));
         const auto high_global = run({ins(Opcode::LOAD_GLOBAL, INT64_C(4294967296)), ins(Opcode::RET)});
