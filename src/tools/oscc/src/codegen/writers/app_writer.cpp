@@ -9,7 +9,8 @@ namespace oscc::codegen {
     std::vector<uint8_t> AppWriter::write_app(const std::vector<uint8_t>& runtime_image) {
         std::vector<uint8_t> app;
 
-        if (runtime_image.empty()) {
+        constexpr uint64_t overhead = sizeof(shared::app::Header) + sizeof(shared::app::SectionHeader);
+        if (runtime_image.empty() || runtime_image.size() > UINT32_MAX - overhead) {
             return app;
         }
 

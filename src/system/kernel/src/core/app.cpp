@@ -71,45 +71,16 @@ namespace kernel {
             return INVALID_PID;
         }
 
-        // Parse and validate header
-        shared::app::Header header{};
-        std::memcpy(&header, buffer.data(), sizeof(header));
-
-        if (!shared::app::validate_header(header)) {
-            log::error("app", "invalid app header");
+        // Validate the complete section table and reject wrapping or
+        // overlapping ranges before reading the entry code section.
+        shared::app::CodeRange code{};
+        if (!shared::app::find_code(buffer.data(), buffer.size(), code)) {
+            log::error("app", "invalid app header or section table");
             return INVALID_PID;
         }
-
-        // Find entry section
-        const uint32_t sec_offset =
-            sizeof(shared::app::Header) +
-            header.entry_section * sizeof(shared::app::SectionHeader);
-
-        if (sec_offset + sizeof(shared::app::SectionHeader) > file_size) {
-            log::error("app", "section header out of bounds");
-            return INVALID_PID;
-        }
-
-        shared::app::SectionHeader section{};
-        std::memcpy(&section, buffer.data() + sec_offset, sizeof(section));
-
-        if (section.type != static_cast<uint32_t>(shared::app::SectionType::Code)) {
-            log::error("app", "entry section is not code");
-            return INVALID_PID;
-        }
-
-        if (!shared::app::validate_section(section, file_size)) {
-            log::error("app", "invalid code section");
-            return INVALID_PID;
-        }
-
-        const uint8_t* code_data = buffer.data() + section.offset;
-        const uint32_t code_size = section.size;
-
-        if (code_size == 0) {
-            log::error("app", "code section is empty");
-            return INVALID_PID;
-        }
+        // OSAP v2 stores 32-bit ranges; find_code has validated the bounds.
+        const uint8_t* code_data = buffer.data() + static_cast<size_t>(code.offset);
+        const uint32_t code_size = static_cast<uint32_t>(code.size);
 
         // Create process
         pid_t pid = process_create("app", ProcessLevel::User);

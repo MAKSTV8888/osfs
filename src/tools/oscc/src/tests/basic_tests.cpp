@@ -1,6 +1,8 @@
 #include "test_helpers.h"
 
 #include <shared/opcode.h>
+#include <shared/app_format.h>
+#include <oscc/codegen/app_writer.h>
 #include <runtime/vm64_api.h>
 #include <runtime/vm64_image.h>
 #include <array>
@@ -181,6 +183,101 @@ int run_basic_tests() {
         if (!strings.empty()) std::memcpy(image.data() + header.strings_offset, strings.data(), strings.size());
         return image;
     };
+    {
+        // Test the same OSAP parser used by kernel::launch_app against actual
+        // writer output and malformed files, independent of filesystem access.
+        const auto image = image_with_strings({});
+        oscc::codegen::AppWriter writer;
+        const auto app = writer.write_app(image);
+        if (app.size() < sizeof(shared::app::Header) + sizeof(shared::app::SectionHeader)) {
+            check("app writer produces a complete header", false);
+            return 1;
+        }
+        shared::app::CodeRange range{ 11, 22 };
+        const bool parsed = shared::app::find_code(app.data(), app.size(), range);
+        check("app writer and kernel parser agree", parsed && range.size == image.size() &&
+            std::equal(image.begin(), image.end(), app.begin() + static_cast<size_t>(range.offset)));
+        std::vector<uint8_t> payload;
+        if (parsed) payload.assign(app.begin() + static_cast<size_t>(range.offset), app.begin() + static_cast<size_t>(range.offset + range.size));
+        check("app parser payload executes", parsed && run_image(payload) == 42);
+        shared::app::SectionHeader wrap{}; wrap.offset = UINT32_MAX - 1; wrap.size = 8;
+        check("app section arithmetic does not wrap", !shared::app::validate_section(wrap, 100));
+        const auto rejects = [&](const std::vector<uint8_t>& bad) {
+            shared::app::CodeRange unchanged{ 11, 22 };
+            return !shared::app::find_code(bad.data(), bad.size(), unchanged) && unchanged.offset == 11 && unchanged.size == 22;
+        };
+        bool truncated_ok = true;
+        for (size_t size = 0; size < app.size(); ++size) {
+            if (!rejects(std::vector<uint8_t>(app.begin(), app.begin() + size))) { truncated_ok = false; break; }
+        }
+        check("app parser rejects every truncation", truncated_ok);
+        check("app parser rejects null and v2 oversized input", !shared::app::find_code(nullptr, 0, range) &&
+            !shared::app::find_code(app.data(), uint64_t{UINT32_MAX} + 1, range));
+        const auto bad_header = [&](auto change) {
+            auto bytes = app;
+            shared::app::Header h{}; std::memcpy(&h, bytes.data(), sizeof(h));
+            change(h); std::memcpy(bytes.data(), &h, sizeof(h));
+            return rejects(bytes);
+        };
+        check("app parser rejects invalid header fields",
+            bad_header([](auto& h) { h.magic = 0; }) &&
+            bad_header([](auto& h) { h.version = 3; }) &&
+            bad_header([](auto& h) { h.total_size--; }) &&
+            bad_header([](auto& h) { h.section_count = shared::app::MAX_SECTIONS + 1; }) &&
+            bad_header([](auto& h) { h.entry_section = 1; }) &&
+            bad_header([](auto& h) { h.entry_offset = 1; }) &&
+            bad_header([](auto& h) { h.entry_function = 1; }) &&
+            bad_header([](auto& h) { h.reserved[0] = 1; }));
+        const auto bad_section = [&](auto change) {
+            auto bytes = app;
+            shared::app::SectionHeader s{}; std::memcpy(&s, bytes.data() + sizeof(shared::app::Header), sizeof(s));
+            change(s); std::memcpy(bytes.data() + sizeof(shared::app::Header), &s, sizeof(s));
+            return rejects(bytes);
+        };
+        check("app parser rejects invalid section ranges and types",
+            bad_section([](auto& s) { s.offset = UINT32_MAX - 1; s.size = 8; }) &&
+            bad_section([](auto& s) { s.offset = 0; }) &&
+            bad_section([](auto& s) { s.size = 0; }) &&
+            bad_section([](auto& s) { s.size = UINT32_MAX; }) &&
+            bad_section([](auto& s) { s.type = static_cast<uint32_t>(shared::app::SectionType::Data); }));
+        auto overlap = app;
+        shared::app::Header h{}; std::memcpy(&h, overlap.data(), sizeof(h));
+        shared::app::SectionHeader section{};
+        section.type = static_cast<uint32_t>(shared::app::SectionType::Code);
+        section.offset = static_cast<uint32_t>(range.offset);
+        section.size = static_cast<uint32_t>(range.size);
+        overlap.insert(overlap.begin() + sizeof(h) + sizeof(section), sizeof(section), 0);
+        h.section_count = 2; h.total_size = static_cast<uint32_t>(overlap.size());
+        section.offset += sizeof(section);
+        std::memcpy(overlap.data(), &h, sizeof(h));
+        std::memcpy(overlap.data() + sizeof(h), &section, sizeof(section));
+        std::memcpy(overlap.data() + sizeof(h) + sizeof(section), &section, sizeof(section));
+        check("app parser rejects overlapping sections", rejects(overlap));
+        section.offset += section.size - 1;
+        section.size = 1;
+        std::memcpy(overlap.data() + sizeof(h) + sizeof(section), &section, sizeof(section));
+        check("app parser rejects one-byte overlap", rejects(overlap));
+        section.offset += 1;
+        overlap.push_back(42);
+        ++h.total_size;
+        std::memcpy(overlap.data(), &h, sizeof(h));
+        std::memcpy(overlap.data() + sizeof(h) + sizeof(section), &section, sizeof(section));
+        shared::app::CodeRange second{};
+        check("app parser accepts adjacent sections", shared::app::find_code(overlap.data(), overlap.size(), second) && second.size == image.size());
+        uint64_t seed = 0x9e3779b97f4a7c15ULL;
+        const auto random = [&]() { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; return seed; };
+        bool mutations_ok = true;
+        for (int i = 0; i < 5000 && mutations_ok; ++i) {
+            auto bytes = app;
+            for (int j = 0; j < 1 + i % 3; ++j) bytes[random() % bytes.size()] = static_cast<uint8_t>(random());
+            shared::app::CodeRange result{ 11, 22 };
+            if (shared::app::find_code(bytes.data(), bytes.size(), result))
+                mutations_ok = result.size != 0 && result.offset <= bytes.size() && result.size <= bytes.size() - result.offset;
+            else mutations_ok = result.offset == 11 && result.size == 22;
+        }
+        check("app parser bounded under mutated headers", mutations_ok);
+    }
+
     check("image loader accepts a complete string section",
         run_image(image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' })) == 42);
     check("image loader rejects a truncated string length",

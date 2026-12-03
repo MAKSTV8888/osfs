@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 
 namespace shared::app {
 
@@ -127,14 +130,48 @@ namespace shared::app {
 
     // Validates a section header against the total file size
     inline bool validate_section(const SectionHeader& section, uint32_t file_size) {
-        if (section.offset + section.size > file_size) {
-            return false;
-        }
+        // Subtraction avoids wrapping a 32-bit offset + size.
+        return section.size != 0 && section.offset <= file_size &&
+            section.size <= file_size - section.offset;
+    }
 
-        if (section.size == 0) {
-            return false;
-        }
+    // OSAP v2 only. Sizes are widened before calculations; its serialized
+    // fields remain 32-bit. Success does not verify the embedded VM image.
+    struct CodeRange {
+        uint64_t offset;
+        uint64_t size;
+    };
 
+    // On failure, out is unchanged. Caller owns the byte buffer and must keep
+    // it alive. This is structural validation, not a security sandbox.
+    inline bool find_code(const uint8_t* data, uint64_t size, CodeRange& out) {
+        if (!data || size < sizeof(Header) || size > UINT32_MAX ||
+            size > (std::numeric_limits<std::size_t>::max)()) return false;
+        Header header{};
+        std::memcpy(&header, data, sizeof(header));
+        if (!validate_header(header) || header.total_size != size ||
+            header.entry_offset != 0 || header.entry_function != 0) return false;
+        for (uint32_t value : header.reserved) if (value != 0) return false;
+        const uint64_t table_end = sizeof(Header) + uint64_t{header.section_count} * sizeof(SectionHeader);
+        if (table_end > size) return false;
+
+        SectionHeader sections[MAX_SECTIONS]{};
+        for (uint32_t i = 0; i < header.section_count; ++i) {
+            const uint64_t at = sizeof(Header) + uint64_t{i} * sizeof(SectionHeader);
+            std::memcpy(&sections[i], data + static_cast<std::size_t>(at), sizeof(SectionHeader));
+            if (!validate_section(sections[i], static_cast<uint32_t>(size)) || sections[i].offset < table_end)
+                return false;
+            const uint64_t start = sections[i].offset;
+            const uint64_t end = start + sections[i].size;
+            for (uint32_t j = 0; j < i; ++j) {
+                const uint64_t previous_start = sections[j].offset;
+                const uint64_t previous_end = previous_start + sections[j].size;
+                if (start < previous_end && previous_start < end) return false;
+            }
+        }
+        const SectionHeader& entry = sections[header.entry_section];
+        if (entry.type != static_cast<uint32_t>(SectionType::Code)) return false;
+        out = { entry.offset, entry.size };
         return true;
     }
 
