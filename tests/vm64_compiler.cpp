@@ -260,6 +260,16 @@ int main() {
     value("assign null pointer", "int main() { int x = 1; int* p = &x; p = nullptr; return p == nullptr; }", 1);
     rejected("null dereference fails in VM64", "int main() { int* p = nullptr; return *p; }", Stage::VM);
     value("local pointer", "int main() { int x = 42; int* p = &x; return *p; }", 42);
+    target_value("char pointer load and store", "int main() { char x = 1; char* p = &x; *p = 255; return *p; }", UINT64_MAX);
+    target_value("short pointer load and store", "int main() { short x = 1; short* p = &x; *p = 65535; return *p; }", UINT64_MAX);
+    target_value("long pointer parameter", "int read(long* p) { return *p; } int main() { long x = 42; return read(&x); }", 42);
+    target_value("float pointer load and store", "int main() { float x = 1.0; float* p = &x; *p = 42.0; return *p; }", 42);
+    target_value("char array indexing and pointer step", "int main() { char a[3]; a[0] = 3; a[1] = 42; char* p = a; return *(p + 1); }", 42);
+    target_value("short array indexing and pointer step", "int main() { short a[3]; a[0] = 3; a[1] = 42; short* p = a; return *(1 + p); }", 42);
+    target_value("float array indexing", "int main() { float a[3]; a[1] = 42.0; float* p = a; return p[1]; }", 42);
+    target_value("sizeof char array", "int main() { char a[3]; return sizeof(a); }", 3);
+    target_value("sizeof short array", "int main() { short a[3]; return sizeof(a); }", 6);
+    target_value("sizeof float array", "int main() { float a[3]; return sizeof(a); }", 12);
     const std::string pointer_call = "int read(int* p) { return *p; } int main() { int x = 42; int* p = &x; return read(p); }";
     value("pointer parameter", pointer_call, 42);
     value("recursive calls", "int fact(int n) { if (n < 2) return 1; return n * fact(n - 1); } int main() { return fact(10); }", 3628800);
@@ -343,7 +353,7 @@ int main() {
     value("negative pointer index", "int main() { int a[2]; a[0] = 42; a[1] = 1; int* p = &a[1]; return p[-1]; }", 42);
     value("integer plus pointer", "int main() { int a[2]; a[1] = 42; int* p = 1 + a; return *p; }", 42);
     value("array sum in loop", "int main() { int a[5]; int sum = 0; for (int i = 0; i < 5; i++) { a[i] = i + 1; sum = sum + a[i]; } return sum; }", 15);
-    rejected("char arrays not implemented", "int main() { char a[2]; a[0] = 1; return a[0]; }", Stage::Unsupported);
+    target_value("char array basic", "int main() { char a[2]; a[0] = 1; return a[0]; }", 1);
     rejected("implicit return not implemented", "int main() { int x = 1; }", Stage::Unsupported);
     rejected("unsigned not implemented", "int main() { unsigned int x = 1; return x; }", Stage::Unsupported);
     rejected("VM division by zero", "int main() { return 1 / 0; }", Stage::VM);
@@ -684,6 +694,25 @@ int main() {
         else {
             std::cerr << "FAIL global pointer to local above 4 GiB: stage=" << static_cast<int>(global_pointer_result.stage)
                 << " detail=" << global_pointer_result.message << '\n';
+            ++failed;
+        }
+        const Outcome narrow_pointer_result = run(
+            "char* saved; int get(char* p) { return p[1]; } "
+            "int main() { char a[2]; a[0] = 1; a[1] = 42; saved = a; return get(saved); }",
+            { region, length }, false);
+        if (narrow_pointer_result.stage == Stage::Success && narrow_pointer_result.value == 42) ++passed;
+        else {
+            std::cerr << "FAIL char pointer above 4 GiB: stage=" << static_cast<int>(narrow_pointer_result.stage)
+                << " detail=" << narrow_pointer_result.message << '\n';
+            ++failed;
+        }
+        const Outcome short_pointer_result = run(
+            "int main() { short a[2]; a[0] = 1; a[1] = 42; short* p = a; return *(p + 1); }",
+            { region, length }, false);
+        if (short_pointer_result.stage == Stage::Success && short_pointer_result.value == 42) ++passed;
+        else {
+            std::cerr << "FAIL short pointer above 4 GiB: stage=" << static_cast<int>(short_pointer_result.stage)
+                << " detail=" << short_pointer_result.message << '\n';
             ++failed;
         }
 #if defined(_WIN32)

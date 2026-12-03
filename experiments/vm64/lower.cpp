@@ -49,25 +49,37 @@ namespace oscc::experiment {
             return Opcode::STORE_32;
         }
 
-        bool int_pointer(const Type& type) {
-            return type.kind == TypeKind::INT && type.pointer_depth == 1 && !type.is_unsigned;
+        bool scalar_pointer(const Type& type) {
+            if (type.pointer_depth != 1 || type.is_unsigned) return false;
+            return type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT ||
+                type.kind == TypeKind::INT || type.kind == TypeKind::LONG || type.kind == TypeKind::FLOAT;
+        }
+
+        uint32_t pointee_size(const Type& type) {
+            switch (type.kind) {
+            case TypeKind::CHAR: return 1;
+            case TypeKind::SHORT: return 2;
+            default: return 4; // int, long, float
+            }
         }
 
         bool same_subset_type(const Type& a, const Type& b) {
-            return (numeric_scalar(a) && numeric_scalar(b) && a.kind == b.kind) || (int_pointer(a) && int_pointer(b));
+            return (numeric_scalar(a) && numeric_scalar(b) && a.kind == b.kind) ||
+                (scalar_pointer(a) && scalar_pointer(b) && a.kind == b.kind);
         }
 
         bool convertible_subset_type(const Type& target, const Type& source) {
-            return (numeric_scalar(target) && numeric_scalar(source)) || (int_pointer(target) && int_pointer(source));
+            return (numeric_scalar(target) && numeric_scalar(source)) ||
+                (scalar_pointer(target) && scalar_pointer(source) && target.kind == source.kind);
         }
 
         bool convertible_expression(const Type& target, const Expression& expression) {
-            if (int_pointer(target) && expression.kind == ExprKind::NULLPTR_LITERAL) return true;
+            if (scalar_pointer(target) && expression.kind == ExprKind::NULLPTR_LITERAL) return true;
             return convertible_subset_type(target, expression.resolved_type);
         }
 
         bool condition_type(const Type& type) {
-            return numeric_scalar(type) || int_pointer(type) ||
+            return numeric_scalar(type) || scalar_pointer(type) ||
                 (type.kind == TypeKind::VOID && type.pointer_depth == 1);
         }
 
@@ -105,7 +117,7 @@ namespace oscc::experiment {
                 result.functions.resize(_source.functions.size() + (has_globals ? 1 : 0));
                 for (size_t i = 0; i < _source.globals.size(); ++i) {
                     const auto& global = _source.globals[i];
-                    if (!global || global->is_extern || (!numeric_scalar(global->type) && !int_pointer(global->type))) {
+                    if (!global || global->is_extern || (!numeric_scalar(global->type) && !scalar_pointer(global->type))) {
                         return fail(error, "unsupported global declaration");
                     }
                     const int32_t offset = static_cast<int32_t>(8 + i * 8);
@@ -177,9 +189,9 @@ namespace oscc::experiment {
             }
 
             bool add_local(const std::string& name, const Type& type, std::string& error, uint32_t array_size = 0) {
-                if (array_size && !int_type(type)) return fail(error, "only int arrays are supported");
-                if (!numeric_scalar(type) && !int_pointer(type)) return fail(error, "unsupported local or parameter type");
-                const uint64_t bytes = array_size ? uint64_t{array_size} * 4 : 8;
+                if (array_size && !numeric_scalar(type)) return fail(error, "only numeric scalar arrays are supported");
+                if (!numeric_scalar(type) && !scalar_pointer(type)) return fail(error, "unsupported local or parameter type");
+                const uint64_t bytes = array_size ? uint64_t{array_size} * pointee_size(type) : 8;
                 const uint64_t aligned = (bytes + 7) & ~uint64_t{7};
                 if (aligned > INT32_MAX || _next_offset > static_cast<uint64_t>(INT32_MAX) - aligned) {
                     return fail(error, "frame too large");
@@ -224,7 +236,7 @@ namespace oscc::experiment {
                     emit_address(local);
                     if (!lower_expression(*global->initializer, error)) return false;
                     convert(global->initializer->resolved_type, global->type);
-                    emit(int_pointer(global->type) ? Opcode::STORE_64 : store_scalar(global->type));
+                    emit(scalar_pointer(global->type) ? Opcode::STORE_64 : store_scalar(global->type));
                 }
                 emit(Opcode::CALL, static_cast<int32_t>(main));
                 emit(Opcode::RET);
@@ -297,9 +309,8 @@ namespace oscc::experiment {
                 const Type& type = *type_ptr;
                 uint64_t byte_size = 0;
                 if (array_size) {
-                    // add_local accepts arrays only for 32-bit int elements.
-                    if (!int_type(type)) return fail(error, "unsupported sizeof array type");
-                    byte_size = array_size * target::msvc_x64_scalar_layout(target::ScalarKind::INT).size;
+                    if (!numeric_scalar(type)) return fail(error, "unsupported sizeof array type");
+                    byte_size = array_size * pointee_size(type);
                 }
                 else if (type.pointer_depth == 0 && (type.kind == TypeKind::STRUCT || type.kind == TypeKind::UNION)) {
                     target::AggregateLayout layout;
@@ -344,7 +355,7 @@ namespace oscc::experiment {
                     emit_address(*local);
                     if (!lower_direct_value(*variable.initializer, error)) return false;
                     convert(variable.initializer->resolved_type, variable.type);
-                    emit(int_pointer(variable.type) ? Opcode::STORE_64 : store_scalar(variable.type));
+                    emit(scalar_pointer(variable.type) ? Opcode::STORE_64 : store_scalar(variable.type));
                     return true;
                 }
                 case StmtKind::EXPR_STMT: {
@@ -467,12 +478,13 @@ namespace oscc::experiment {
                 }
                 if (expression.kind == ExprKind::INDEX) {
                     const auto& index = static_cast<const IndexExpr&>(expression);
-                    if (!index.base || !index.index || !int_pointer(index.base->resolved_type) ||
-                        !signed_scalar(index.index->resolved_type) || !int_type(expression.resolved_type)) {
+                    if (!index.base || !index.index || !scalar_pointer(index.base->resolved_type) ||
+                        !signed_scalar(index.index->resolved_type) || !numeric_scalar(expression.resolved_type) ||
+                        expression.resolved_type.kind != index.base->resolved_type.kind) {
                         return fail(error, "unsupported array index");
                     }
                     if (!lower_expression(*index.base, error) || !lower_expression(*index.index, error)) return false;
-                    emit(Opcode::PUSH_I32, 4);
+                    emit(Opcode::PUSH_I32, static_cast<int32_t>(pointee_size(index.base->resolved_type)));
                     emit(Opcode::MUL_I64);
                     emit(Opcode::ADD_I64);
                     return true;
@@ -480,7 +492,8 @@ namespace oscc::experiment {
                 if (expression.kind == ExprKind::UNARY) {
                     const auto& unary = static_cast<const UnaryExpr&>(expression);
                     if (unary.op == UnaryOp::DEREFERENCE && unary.operand &&
-                        int_pointer(unary.operand->resolved_type) && int_type(expression.resolved_type)) {
+                        scalar_pointer(unary.operand->resolved_type) && numeric_scalar(expression.resolved_type) &&
+                        unary.operand->resolved_type.kind == expression.resolved_type.kind) {
                         return lower_expression(*unary.operand, error);
                     }
                 }
@@ -501,7 +514,7 @@ namespace oscc::experiment {
                     emit(Opcode::DUP);
                     if (!lower_expression(*assignment.value, error)) return false;
                     convert(assignment.value->resolved_type, assignment.target->resolved_type);
-                    const bool pointer = int_pointer(assignment.target->resolved_type);
+                    const bool pointer = scalar_pointer(assignment.target->resolved_type);
                     emit(pointer ? Opcode::STORE_64 : store_scalar(assignment.target->resolved_type));
                     emit(pointer ? Opcode::LOAD_64 : load_scalar(assignment.target->resolved_type));
                     return true;
@@ -560,36 +573,41 @@ namespace oscc::experiment {
                     const Local* local = lookup(name);
                     if (!local) return fail(error, "unknown identifier");
                     if (local->array_size) {
-                        if (!int_pointer(expression.resolved_type)) return fail(error, "unsupported array type");
+                        if (!scalar_pointer(expression.resolved_type) || expression.resolved_type.kind != local->type.kind)
+                            return fail(error, "unsupported array type");
                         emit_address(*local);
                         return true;
                     }
                     if (!same_subset_type(local->type, expression.resolved_type)) return fail(error, "unsupported identifier type");
                     emit_address(*local);
-                    emit(int_pointer(local->type) ? Opcode::LOAD_64 : load_scalar(local->type));
+                    emit(scalar_pointer(local->type) ? Opcode::LOAD_64 : load_scalar(local->type));
                     return true;
                 }
                 case ExprKind::INDEX:
                     if (!lower_address(expression, error)) return false;
-                    emit(Opcode::LOAD_I32);
+                    emit(load_scalar(expression.resolved_type));
                     return true;
                 case ExprKind::UNARY: {
                     const auto& unary = static_cast<const UnaryExpr&>(expression);
                     if (!unary.operand) return fail(error, "missing unary operand");
                     if (unary.op == UnaryOp::ADDRESS_OF && unary.operand->kind == ExprKind::INDEX &&
-                        int_pointer(expression.resolved_type)) {
+                        scalar_pointer(expression.resolved_type) &&
+                        expression.resolved_type.kind == unary.operand->resolved_type.kind) {
                         return lower_address(*unary.operand, error);
                     }
                     if (unary.op == UnaryOp::ADDRESS_OF && unary.operand->kind == ExprKind::IDENTIFIER) {
                         const auto& name = static_cast<const IdentifierExpr&>(*unary.operand).name;
                         const Local* local = lookup(name);
-                        if (!local || local->array_size || !int_type(local->type) || !int_pointer(expression.resolved_type)) return fail(error, "unsupported address operand");
+                        if (!local || local->array_size || !numeric_scalar(local->type) ||
+                            !scalar_pointer(expression.resolved_type) || local->type.kind != expression.resolved_type.kind)
+                            return fail(error, "unsupported address operand");
                         emit_address(*local);
                         return true;
                     }
-                    if (unary.op == UnaryOp::DEREFERENCE && int_pointer(unary.operand->resolved_type) && int_type(expression.resolved_type)) {
+                    if (unary.op == UnaryOp::DEREFERENCE && scalar_pointer(unary.operand->resolved_type) &&
+                        numeric_scalar(expression.resolved_type) && unary.operand->resolved_type.kind == expression.resolved_type.kind) {
                         if (!lower_expression(*unary.operand, error)) return false;
-                        emit(Opcode::LOAD_I32);
+                        emit(load_scalar(expression.resolved_type));
                         return true;
                     }
                     if (unary.op == UnaryOp::NOT && condition_type(unary.operand->resolved_type)) {
@@ -616,11 +634,12 @@ namespace oscc::experiment {
                 case ExprKind::BINARY: {
                     const auto& binary = static_cast<const BinaryExpr&>(expression);
                     if (!binary.left || !binary.right) return fail(error, "missing binary operand");
-                    const bool left_pointer = int_pointer(binary.left->resolved_type);
-                    const bool right_pointer = int_pointer(binary.right->resolved_type);
+                    const bool left_pointer = scalar_pointer(binary.left->resolved_type);
+                    const bool right_pointer = scalar_pointer(binary.right->resolved_type);
                     const bool left_null = binary.left->kind == ExprKind::NULLPTR_LITERAL;
                     const bool right_null = binary.right->kind == ExprKind::NULLPTR_LITERAL;
-                    if (((left_pointer && (right_pointer || right_null)) || (left_null && right_pointer)) &&
+                    if (((left_pointer && right_pointer && same_subset_type(binary.left->resolved_type, binary.right->resolved_type)) ||
+                         (left_pointer && right_null) || (left_null && right_pointer)) &&
                         (binary.op == BinaryOp::EQ || binary.op == BinaryOp::NEQ)) {
                         if (!lower_expression(*binary.left, error) || !lower_expression(*binary.right, error)) return false;
                         emit(binary.op == BinaryOp::EQ ? Opcode::CMP_EQ : Opcode::CMP_NE);
@@ -629,14 +648,14 @@ namespace oscc::experiment {
                     if (left_pointer && signed_scalar(binary.right->resolved_type) &&
                         (binary.op == BinaryOp::ADD || binary.op == BinaryOp::SUB)) {
                         if (!lower_expression(*binary.left, error) || !lower_expression(*binary.right, error)) return false;
-                        emit(Opcode::PUSH_I32, 4);
+                        emit(Opcode::PUSH_I32, static_cast<int32_t>(pointee_size(binary.left->resolved_type)));
                         emit(Opcode::MUL_I64);
                         emit(binary.op == BinaryOp::ADD ? Opcode::ADD_I64 : Opcode::SUB_I64);
                         return true;
                     }
                     if (right_pointer && signed_scalar(binary.left->resolved_type) && binary.op == BinaryOp::ADD) {
                         if (!lower_expression(*binary.left, error)) return false;
-                        emit(Opcode::PUSH_I32, 4);
+                        emit(Opcode::PUSH_I32, static_cast<int32_t>(pointee_size(binary.right->resolved_type)));
                         emit(Opcode::MUL_I64);
                         if (!lower_expression(*binary.right, error)) return false;
                         emit(Opcode::ADD_I64);
