@@ -67,6 +67,23 @@ int run_pointer_tests() {
             }
         )") == 66);
 
+    check("pointer increment scales by element size", compile_and_run(R"(
+        int main() { int a[3]; a[1] = 42; int* p = a; ++p; return *p; }
+    )") == 42);
+    check("pointer postfix increment keeps old pointer", compile_and_run(R"(
+        int main() { int a[2]; a[0] = 40; a[1] = 2; int* p = a; int* old = p++; return *old + *p; }
+    )") == 42);
+    check("pointer-to-pointer array indexing uses pointer width", compile_and_run(R"(
+        int main() { int x = 40; int y = 2; int* a[2]; a[0] = &x; a[1] = &y; return *a[0] + *a[1]; }
+    )") == 42);
+    check("local shadows global for address", compile_and_run("int x; int main() { int x = 42; int* p = &x; return *p; }") == 42);
+    check("pointer subtraction and ordering", compile_and_run(R"(
+        int main() { int a[4]; int* x = a + 3; int* y = a + 1; return (x - y) + (x > y) * 40; }
+    )") == 42);
+    check("pointer cast to bool tests all 64 bits", compile_and_run(R"(
+        int main() { int* p = (int*)0; bool b = (bool)p; return b; }
+    )") == 0);
+
     // ---- Bool and Nullptr ----
     std::cout << "\n-- Bool and Nullptr --\n";
 

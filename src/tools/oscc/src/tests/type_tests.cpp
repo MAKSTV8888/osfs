@@ -1,4 +1,8 @@
 #include <cstring>
+#include <oscc/codegen/object_writer.h>
+#include <oscc/codegen/app_writer.h>
+#include <oscc/linker/linker.h>
+#include <shared/app_format.h>
 #include "test_helpers.h"
 
 #include <bit>
@@ -410,6 +414,62 @@ int run_type_tests() {
                 ins(Opcode::PUSH_CONST, 42), ins(Opcode::STORE_64), ins(Opcode::CALL, 1), ins(Opcode::RET)},
                 {ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::LOAD_64), ins(Opcode::RET)});
             check("production VM passes pointer above 4 GiB through a call", pointer_arg.success && pointer_arg.exit_code == 42);
+            // Compile real C+ pointer operations against the sparse high frame,
+            // then execute both the direct image and the linked .app payload.
+            const std::string source = R"(
+                int* saved;
+                int read(int* p) { return p[0]; }
+                int* identity(int* p) { return p; }
+                struct Box { int* p; int tag; };
+                int main() {
+                    int a[3]; a[0] = 40; a[1] = 2; a[2] = 99;
+                    int* p = a; int** pp = &p;
+                    struct Box box; box.p = identity(*pp);
+                    saved = box.p; p++;
+                    int (*fn)(int*) = read;
+                    if (saved == nullptr || saved == (int*)(int)saved || p - saved != 1 || !(p > saved)) { return 0; }
+                    return fn(saved) + *p;
+                }
+            )";
+            oscc::frontend::Lexer lexer(source, "<pointer-sparse>");
+            std::vector<oscc::frontend::Token> tokens;
+            bool lexical_ok = true;
+            while (true) {
+                auto token = lexer.get_next_token();
+                if (token.type == oscc::frontend::TokenType::ERROR_TOKEN) { lexical_ok = false; break; }
+                const bool done = token.type == oscc::frontend::TokenType::END_OF_FILE;
+                tokens.push_back(std::move(token)); if (done) break;
+            }
+            bool direct_ok = false, linked_ok = false;
+            if (lexical_ok) {
+                oscc::frontend::Parser parser(std::move(tokens));
+                auto program = parser.parse_program();
+                oscc::semantic::SemanticAnalyzer semantic;
+                if (!parser.has_errors() && program && semantic.analyze(*program, "<pointer-sparse>")) {
+                    oscc::codegen::BytecodeGenerator generator;
+                    auto module = generator.generate(*program);
+                    oscc::codegen::ImageWriter image_writer;
+                    const auto image = image_writer.write_runtime_image(module, generator.get_string_table());
+                    auto config = runtime::create_default_config();
+                    config.memory_base = region; config.memory_size = length; config.heap_start = high + 8;
+                    auto result = runtime::execute_image(image.data(), image.size(), config);
+                    direct_ok = result.success && result.return_value == 42;
+                    oscc::codegen::ObjectWriter object_writer;
+                    auto object = object_writer.write_object(module, *program, generator.get_string_table());
+                    auto path = test_file_path("pointer-sparse.cpo");
+                    { std::ofstream file(path, std::ios::binary); file.write(reinterpret_cast<const char*>(object.data()), object.size()); }
+                    oscc::linker::Linker linker;
+                    auto linked = linker.link({path}); std::filesystem::remove(path);
+                    oscc::codegen::AppWriter app_writer; auto app = app_writer.write_app(linked);
+                    shared::app::CodeRange range{};
+                    if (!linker.has_errors() && shared::app::find_code(app.data(), app.size(), range)) {
+                        result = runtime::execute_image(app.data() + range.offset, range.size, config);
+                        linked_ok = result.success && result.return_value == 42;
+                    }
+                }
+            }
+            check("compiled pointers above 4 GiB through direct image", direct_ok);
+            check("compiled pointers above 4 GiB through object linker and app", linked_ok);
             const auto bridge = run({ ins(Opcode::PUSH_CONST, 0), ins(Opcode::SYSCALL, 1), ins(Opcode::RET) });
             check("legacy syscall rejects 64-bit memory size", !bridge.success && bridge.error_code == static_cast<int32_t>(runtime::ErrorCode::SyscallFailed));
 #if defined(_WIN32)
@@ -421,6 +481,24 @@ int run_type_tests() {
             std::cout << "  [SKIP] production VM sparse memory above 4 GiB unavailable\n";
         }
     }
+
+    check("decimal literal retains double precision", compile_and_run("int main() { double x = 1.0000000000000002; return x > 1.0; }") == 1);
+    check("float suffix selects float size", compile_and_run("int main() { return sizeof(1.0f) + sizeof(1.0); }") == 12);
+    check("sizeof local 64-bit array", compile_and_run("int main() { long long a[3]; return sizeof(a); }") == 24);
+    check("sizeof expression has target width", compile_and_run("int main() { return sizeof(sizeof(int)); }") == 8);
+    check("target-sized integer aliases", compile_and_run("typedef unsigned long long size_t; typedef long long intptr_t; typedef unsigned long long uintptr_t; int main() { return sizeof(size_t) + sizeof(intptr_t) + sizeof(uintptr_t); }") == 24);
+    check("double and long double size", compile_and_run("int main() { return sizeof(double) + sizeof(long double); }") == 16);
+    check("double preserves integer precision beyond float", compile_and_run("int main() { double x = (double)16777217; return x > (double)16777216; }") == 1);
+    check("double arithmetic", compile_and_run("int main() { double a = (double)80; double b = (double)2; return (int)(a / b + (double)2); }") == 42);
+    check("double signed and unsigned integer conversions", compile_and_run("int main() { unsigned long long n = -1; double x = (double)n; return x > (double)4294967296; }") == 1);
+    check("double to long long conversion", compile_and_run("int main() { double x = (double)4294967296; long long y = (long long)x; return y == 4294967296; }") == 1);
+    check("double float conversions", compile_and_run("int main() { float f = 1.5; double d = f; float g = d; return (int)(g * 2); }") == 3);
+    check("double call and return", compile_and_run("double f(double x) { return x + (double)2; } int main() { return (int)f((double)40); }") == 42);
+    check("double function pointer call", compile_and_run("double f(double x) { return x + (double)2; } int main() { double (*p)(double) = f; return (int)p((double)40); }") == 42);
+    check("double array", compile_and_run("int main() { double a[2]; a[0] = (double)40; a[1] = (double)2; return (int)(a[0] + a[1]); }") == 42);
+    check("double updates and bool", compile_and_run("int main() { double x = (double)40; x++; ++x; if (x) { return (int)x; } return 0; }") == 42);
+    check("double global", compile_and_run("double x = (double)41; int main() { x++; return (int)x; }") == 42);
+    check("double negative zero is false", compile_and_run("int main() { double x = -(double)0; if (x) { return 1; } return 0; }") == 0);
 
     check("signed char assignment expression is narrowed",
         compile_and_run("int main() { char x = 0; return (x = 255); }") == -1);
@@ -497,7 +575,7 @@ int run_type_tests() {
             int main() {
                 return sizeof(int*);
             }
-        )") == 4);
+        )") == 8);
 
     check("sizeof variable",
         compile_and_run(R"(

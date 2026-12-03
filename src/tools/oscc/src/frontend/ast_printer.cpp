@@ -23,10 +23,14 @@ namespace oscc::frontend {
 
             case TypeKind::FLOAT:
                 return "float";
+            case TypeKind::DOUBLE:
+                return "double";
 
             case TypeKind::SHORT:
                 return "short";
 
+            case TypeKind::LONG_LONG:
+                return "long long";
             case TypeKind::LONG:
                 return "long";
 

@@ -24,10 +24,12 @@ namespace oscc::frontend {
         CHAR,
         BOOL,
         FLOAT,
+        DOUBLE,
         STRUCT,
         ENUM,
         SHORT,
         LONG,
+        LONG_LONG,
         UNION,
         FUNCTION_POINTER
     };
@@ -139,12 +141,13 @@ namespace oscc::frontend {
         }
     };
 
-    // Float literal: 3.14
+    // Unsuffixed decimal literals are double; f/F selects float.
     struct FloatLiteralExpr : Expression {
-        float value;
+        double value;
+        bool is_float;
 
-        FloatLiteralExpr(float val, uint32_t ln, uint32_t col)
-            : Expression(ExprKind::FLOAT_LITERAL, ln, col), value(val) {
+        FloatLiteralExpr(double val, uint32_t ln, uint32_t col, bool single = false)
+            : Expression(ExprKind::FLOAT_LITERAL, ln, col), value(val), is_float(single) {
         }
     };
 

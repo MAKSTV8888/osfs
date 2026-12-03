@@ -84,8 +84,8 @@ int main() {
     Type aggregate{ TypeKind::STRUCT, 0 };
     if (!oscc::target::scalar_kind(pointer, kind) || kind != ScalarKind::POINTER ||
         msvc_x64_scalar_layout(kind).size != 8 ||
-        !oscc::target::current_scalar_size(pointer, size) || size != 4 ||
-        !oscc::target::current_scalar_size(function_pointer, size) || size != 4 ||
+        !oscc::target::current_scalar_size(pointer, size) || size != 8 ||
+        !oscc::target::current_scalar_size(function_pointer, size) || size != 8 ||
         !oscc::target::current_scalar_size(integer, size) || size != 4 ||
         oscc::target::current_scalar_size(aggregate, size)) {
         std::cerr << "type model mismatch\n";

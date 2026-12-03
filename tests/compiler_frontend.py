@@ -51,6 +51,13 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_sysroot_64_bit_types_compile(self):
+        self.source.write_text('#include <std/stddef.hp>\n#include <std/stdint.hp>\n'
+                               'int main() { size_t n = sizeof(int*); uintptr_t p = 4294967296; '
+                               'int64_t x = (int64_t)p; return n == 8 && x == 4294967296; }\n', encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_link_separate_objects_and_reject_damaged_object(self):
         other = self.root / "other.cp"
         other_object = self.root / "other.cpo"

@@ -61,7 +61,7 @@ namespace oscc::semantic {
             return true;
         }
 
-        if (left.kind != right.kind || left.pointer_depth != right.pointer_depth) {
+        if (left.kind != right.kind || left.pointer_depth != right.pointer_depth || left.is_unsigned != right.is_unsigned) {
             return false;
         }
 
@@ -114,14 +114,14 @@ namespace oscc::semantic {
                 return true;
             }
 
-            if (target.kind == oscc::frontend::TypeKind::FLOAT &&
+            if ((target.kind == oscc::frontend::TypeKind::FLOAT || target.kind == oscc::frontend::TypeKind::DOUBLE) &&
                 (is_integer_like(value) ||
-                    value.kind == oscc::frontend::TypeKind::FLOAT ||
+                    value.kind == oscc::frontend::TypeKind::FLOAT || value.kind == oscc::frontend::TypeKind::DOUBLE ||
                     value_plain_enum)) {
                 return true;
             }
 
-            if (value.kind == oscc::frontend::TypeKind::FLOAT &&
+            if ((value.kind == oscc::frontend::TypeKind::FLOAT || value.kind == oscc::frontend::TypeKind::DOUBLE) &&
                 is_integer_like(target)) {
                 return true;
             }
@@ -175,8 +175,10 @@ namespace oscc::semantic {
             type.kind == oscc::frontend::TypeKind::CHAR ||
             type.kind == oscc::frontend::TypeKind::SHORT ||
             type.kind == oscc::frontend::TypeKind::LONG ||
+            type.kind == oscc::frontend::TypeKind::LONG_LONG ||
             type.kind == oscc::frontend::TypeKind::BOOL ||
-            type.kind == oscc::frontend::TypeKind::FLOAT) {
+            type.kind == oscc::frontend::TypeKind::FLOAT ||
+            type.kind == oscc::frontend::TypeKind::DOUBLE) {
             return true;
         }
 
@@ -198,6 +200,7 @@ namespace oscc::semantic {
                 type.kind == oscc::frontend::TypeKind::CHAR ||
                 type.kind == oscc::frontend::TypeKind::SHORT ||
                 type.kind == oscc::frontend::TypeKind::LONG ||
+                type.kind == oscc::frontend::TypeKind::LONG_LONG ||
                 type.kind == oscc::frontend::TypeKind::BOOL);
     }
 

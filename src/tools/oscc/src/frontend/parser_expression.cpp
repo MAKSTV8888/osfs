@@ -1,6 +1,8 @@
 #include <oscc/frontend/parser.h>
 
 #include <cstdlib>
+#include <charconv>
+#include <system_error>
 
 namespace oscc::frontend {
 
@@ -39,22 +41,8 @@ namespace oscc::frontend {
             return '\0';
         }
 
-        int64_t parse_int_literal_value(const std::string& text) {
-            int64_t value = 0;
-
-            for (char ch : text) {
-                if (ch < '0' || ch > '9') {
-                    break;
-                }
-
-                value = value * 10 + static_cast<int64_t>(ch - '0');
-            }
-
-            return value;
-        }
-
-        float parse_float_literal_value(const std::string& text) {
-            return std::strtof(text.c_str(), nullptr);
+        double parse_float_literal_value(const std::string& text) {
+            return std::strtod(text.c_str(), nullptr);
         }
 
     } // namespace
@@ -808,19 +796,27 @@ namespace oscc::frontend {
         if (check(TokenType::INT_LITERAL)) {
             const uint32_t line = _current_token.line;
             const uint32_t column = _current_token.column;
-            const int64_t value = parse_int_literal_value(_current_token.value);
+            int64_t value = 0;
+            const auto& text = _current_token.value;
+            const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+            if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+                add_error("integer literal is out of range", line, column);
+                advance();
+                return nullptr;
+            }
             advance();
-
             return std::make_unique<IntLiteralExpr>(value, line, column);
         }
 
         if (check(TokenType::FLOAT_LITERAL)) {
             const uint32_t line = _current_token.line;
             const uint32_t column = _current_token.column;
-            const float value = parse_float_literal_value(_current_token.value);
+            const auto& text = _current_token.value;
+            const bool single = !text.empty() && (text.back() == 'f' || text.back() == 'F');
+            const double value = single ? static_cast<double>(std::strtof(text.c_str(), nullptr)) : parse_float_literal_value(text);
             advance();
 
-            return std::make_unique<FloatLiteralExpr>(value, line, column);
+            return std::make_unique<FloatLiteralExpr>(value, line, column, single);
         }
 
         if (check(TokenType::CHAR_LITERAL)) {
@@ -880,15 +876,6 @@ namespace oscc::frontend {
             }
 
             return std::make_unique<StringLiteralExpr>(std::move(decoded), line, column);
-        }
-
-        if (check(TokenType::FLOAT_LITERAL)) {
-            const uint32_t line = _current_token.line;
-            const uint32_t column = _current_token.column;
-            const float value = std::stof(_current_token.value);
-            advance();
-
-            return std::make_unique<FloatLiteralExpr>(value, line, column);
         }
 
         if (check(TokenType::TRUE)) {

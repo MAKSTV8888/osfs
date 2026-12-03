@@ -125,6 +125,7 @@ namespace oscc::frontend {
             { "int",      TokenType::INT },
             { "long",     TokenType::LONG },
             { "float",    TokenType::FLOAT },
+            { "double",   TokenType::DOUBLE },
             { "unsigned", TokenType::UNSIGNED },
             { "signed",   TokenType::SIGNED },
 
@@ -215,6 +216,7 @@ namespace oscc::frontend {
                 value.push_back(advance());
             }
 
+            if (peek() == 'f' || peek() == 'F') value.push_back(advance());
             return make_token(TokenType::FLOAT_LITERAL, std::move(value), start_line, start_column);
         }
 
@@ -330,6 +332,7 @@ namespace oscc::frontend {
                 value.push_back(advance());
             }
 
+            if (peek() == 'f' || peek() == 'F') value.push_back(advance());
             return make_token(TokenType::FLOAT_LITERAL, std::move(value), start_line, start_column);
         }
 

@@ -96,6 +96,7 @@ namespace oscc::experiment {
 
         bool convertible_expression(const Type& target, const Expression& expression) {
             if (value_pointer(target) && expression.kind == ExprKind::NULLPTR_LITERAL) return true;
+            if (signed_scalar(target) && expression.kind == ExprKind::SIZEOF_EXPR) return true;
             return convertible_subset_type(target, expression.resolved_type);
         }
 
@@ -358,9 +359,8 @@ namespace oscc::experiment {
             bool lower_direct_value(const Expression& expression, std::string& error) {
                 if (expression.kind != ExprKind::SIZEOF_EXPR) return lower_expression(expression, error);
                 const auto& size = static_cast<const SizeofExpr&>(expression);
-                // The existing semantic analyzer gives sizeof an int type,
-                // not target size_t. Only a direct conversion to signed scalar
-                // is admitted until the frontend models size_t correctly.
+                // This experimental subset only admits direct conversions of
+                // sizeof to signed scalars, within the checked int32 range.
                 const Type* type_ptr = &size.target_type;
                 uint64_t array_size = 0;
                 if (size.target_expr) {
@@ -392,8 +392,7 @@ namespace oscc::experiment {
                     if (!target::scalar_kind(type, kind)) return fail(error, "unsupported sizeof type");
                     byte_size = target::msvc_x64_scalar_layout(kind).size;
                 }
-                // Until sizeof has an unsigned 64-bit size_t type in the
-                // frontend, don't truncate or reinterpret large sizes as int.
+                // Do not truncate sizes outside this subset's int32 range.
                 if (byte_size > static_cast<uint64_t>(INT32_MAX)) return fail(error, "sizeof exceeds experimental int range");
                 emit(Opcode::PUSH_I32, static_cast<int32_t>(byte_size));
                 return true;
@@ -525,7 +524,7 @@ namespace oscc::experiment {
                     return true;
                 case StmtKind::RETURN: {
                     const auto& ret = static_cast<const ReturnStmt&>(statement);
-                    if (!ret.value || !numeric_scalar(ret.value->resolved_type)) return fail(error, "unsupported return type");
+                    if (!ret.value || (!numeric_scalar(ret.value->resolved_type) && ret.value->kind != ExprKind::SIZEOF_EXPR)) return fail(error, "unsupported return type");
                     if (!lower_direct_value(*ret.value, error)) return false;
                     convert(ret.value->resolved_type, Type{ TypeKind::INT, 0 });
                     emit(Opcode::RET);

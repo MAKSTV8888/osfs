@@ -47,8 +47,7 @@ namespace oscc::target {
         return { 0, 0 };
     }
 
-    // Currently representable frontend scalars. Long long, double and wchar
-    // still need parser/type-system work; aggregate layout is not a scalar.
+    // Aggregate layout is separate; wchar is not yet represented in the frontend.
     inline bool scalar_kind(const frontend::Type& type, ScalarKind& result) {
         if (type.pointer_depth > 0 || type.kind == frontend::TypeKind::FUNCTION_POINTER) {
             result = ScalarKind::POINTER;
@@ -60,18 +59,19 @@ namespace oscc::target {
         case frontend::TypeKind::SHORT: result = ScalarKind::SHORT; return true;
         case frontend::TypeKind::INT: result = ScalarKind::INT; return true;
         case frontend::TypeKind::LONG: result = ScalarKind::LONG; return true;
+        case frontend::TypeKind::LONG_LONG: result = ScalarKind::LONG_LONG; return true;
         case frontend::TypeKind::FLOAT: result = ScalarKind::FLOAT; return true;
+        case frontend::TypeKind::DOUBLE: result = ScalarKind::DOUBLE; return true;
         case frontend::TypeKind::ENUM: result = ScalarKind::ENUM; return true;
         default: return false;
         }
     }
 
-    // Transitional OSVM v2 size model, used until the compiler and both VM
-    // backends move together. This is not the target ABI or a product mode.
+    // Scalar storage model used by the current compiler (aggregate layout is separate).
     inline bool current_scalar_size(const frontend::Type& type, uint32_t& size) {
         ScalarKind kind{};
         if (!scalar_kind(type, kind)) return false;
-        size = kind == ScalarKind::POINTER ? 4 : msvc_x64_scalar_layout(kind).size;
+        size = msvc_x64_scalar_layout(kind).size;
         return true;
     }
 

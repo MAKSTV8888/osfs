@@ -119,6 +119,23 @@ int run_long_tests() {
             }
         )") == 60);
 
+    std::cout << "-- Long long --\n";
+    check("long long has 8-byte storage", compile_and_run("int main() { return sizeof(long long); }") == 8);
+    check("long long literal and arithmetic", compile_and_run("int main() { long long x = 4294967296; return x + 42 == 4294967338; }") == 1);
+    check("long long negatives and division", compile_and_run("int main() { long long x = -4294967296; return x / 2 == -2147483648; }") == 1);
+    check("long long modulo", compile_and_run("int main() { long long x = 4294967299; return x % 10; }") == 9);
+    check("long long unsigned division and comparison", compile_and_run("int main() { unsigned long long x = -1; return x / 2 > 4294967296; }") == 1);
+    check("long long unsigned 32 bit conversion", compile_and_run("int main() { unsigned int x = -1; long long y = x; return y == 4294967295; }") == 1);
+    check("long long local assignment and update", compile_and_run("int main() { long long x = 4294967296; x++; ++x; return x == 4294967298; }") == 1);
+    check("long long global", compile_and_run("long long x = 4294967296; int main() { x++; return x == 4294967297; }") == 1);
+    check("long long array", compile_and_run("int main() { long long a[2]; a[0] = 4294967296; a[1] = 42; return a[0] + a[1] == 4294967338; }") == 1);
+    check("long long arguments and return", compile_and_run("long long f(long long x) { return x + 42; } int main() { return f(4294967296) == 4294967338; }") == 1);
+    check("long long indirect call", compile_and_run("long long f(long long x) { return x + 42; } int main() { long long (*p)(long long) = f; return p(4294967296) == 4294967338; }") == 1);
+    check("long long bool conversion uses full value", compile_and_run("int main() { long long x = 4294967296; bool b = x; return b; }") == 1);
+    check("long long to int truncation", compile_and_run("int main() { long long x = 4294967338; int y = x; return y; }") == 42);
+    check("long long ternary preserves wide branch", compile_and_run("int main() { return (1 ? 1 : 4294967296) + 4294967296 == 4294967297; }") == 1);
+    check("long long pointer cast preserves value", compile_and_run("int main() { long long x = 4294967296; int* p = (int*)x; return (long long)p == x; }") == 1);
+
     cleanup_test_dir();
 
     return 0;

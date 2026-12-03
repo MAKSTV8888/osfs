@@ -1,24 +1,9 @@
 #include <oscc/frontend/parser.h>
+#include <charconv>
+#include <system_error>
+#include <limits>
 
 namespace oscc::frontend {
-
-    namespace {
-
-        int64_t parse_int_literal_value(const std::string& text) {
-            int64_t value = 0;
-
-            for (char ch : text) {
-                if (ch < '0' || ch > '9') {
-                    break;
-                }
-
-                value = value * 10 + static_cast<int64_t>(ch - '0');
-            }
-
-            return value;
-        }
-
-    } // namespace
 
     std::unique_ptr<Function> Parser::parse_function(
         Type return_type,
@@ -222,22 +207,36 @@ namespace oscc::frontend {
                     return nullptr;
                 }
 
-                value = parse_int_literal_value(_current_token.value);
-                if (negative) {
-                    value = -value;
+                const auto& text = _current_token.value;
+                uint64_t magnitude = 0;
+                const auto parsed = std::from_chars(text.data(), text.data() + text.size(), magnitude);
+                const uint64_t limit = negative ? uint64_t{INT64_MAX} + 1 : uint64_t{INT64_MAX};
+                if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || magnitude > limit) {
+                    add_error("enum integer literal is out of range", _current_token.line, _current_token.column);
+                    return nullptr;
                 }
+                value = negative && magnitude == uint64_t{INT64_MAX} + 1 ? INT64_MIN :
+                    negative ? -static_cast<int64_t>(magnitude) : static_cast<int64_t>(magnitude);
 
                 advance();
             }
 
             values.push_back(EnumValue{ std::move(value_name), value });
-            next_value = value + 1;
+            const bool at_limit = value == (std::numeric_limits<int64_t>::max)();
+            next_value = at_limit ? value : value + 1;
 
             if (match(TokenType::COMMA)) {
                 if (check(TokenType::RBRACE)) {
                     break;
                 }
-
+                if (at_limit && check(TokenType::IDENTIFIER)) {
+                    // An explicit following value may reset the sequence.
+                    const bool has_explicit = _token_index < _tokens.size() && _tokens[_token_index].type == TokenType::ASSIGN;
+                    if (!has_explicit) {
+                        add_error("enum value is out of range", _current_token.line, _current_token.column);
+                        return nullptr;
+                    }
+                }
                 continue;
             }
 

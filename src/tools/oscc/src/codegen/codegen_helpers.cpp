@@ -63,13 +63,72 @@ namespace oscc::codegen {
         oscc::frontend::Type source_type,
         oscc::frontend::Type target_type
     ) {
-        if (source_type.pointer_depth > 0 || target_type.pointer_depth > 0) {
+        const bool source_pointer = source_type.pointer_depth > 0 || source_type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
+        const bool target_pointer = target_type.pointer_depth > 0 || target_type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
+        if (target_pointer) {
+            if (!source_pointer && source_type.kind != oscc::frontend::TypeKind::LONG_LONG)
+                emit(source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
             return;
+        }
+        if (source_pointer && target_type.kind == oscc::frontend::TypeKind::LONG_LONG) return;
+        if (source_pointer) {
+            if (target_type.kind == oscc::frontend::TypeKind::BOOL) {
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+                emit(shared::vm::Opcode::CMP_NE_I64);
+                return;
+            }
+            emit(shared::vm::Opcode::I32_TO_I64);
+            source_type = oscc::frontend::Type{ oscc::frontend::TypeKind::INT, 0 };
         }
 
         if (source_type.kind == target_type.kind && source_type.is_unsigned == target_type.is_unsigned) {
             return;
         }
+
+        if (target_type.kind == oscc::frontend::TypeKind::DOUBLE) {
+            if (source_type.kind == oscc::frontend::TypeKind::FLOAT) emit(shared::vm::Opcode::F32_TO_F64);
+            else if (source_type.kind != oscc::frontend::TypeKind::DOUBLE) {
+                if (source_type.kind != oscc::frontend::TypeKind::LONG_LONG)
+                    emit(source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
+                emit(source_type.is_unsigned ? shared::vm::Opcode::U64_TO_F64 : shared::vm::Opcode::I64_TO_F64);
+            }
+            return;
+        }
+        if (source_type.kind == oscc::frontend::TypeKind::DOUBLE) {
+            if (target_type.kind == oscc::frontend::TypeKind::FLOAT) {
+                emit(shared::vm::Opcode::F64_TO_F32);
+                return;
+            }
+            if (target_type.kind == oscc::frontend::TypeKind::BOOL) {
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+                emit(shared::vm::Opcode::F64_CMP_NE);
+                return;
+            }
+            emit(target_type.is_unsigned ? shared::vm::Opcode::F64_TO_U64 : shared::vm::Opcode::F64_TO_I64);
+            source_type = oscc::frontend::Type{ oscc::frontend::TypeKind::LONG_LONG, 0 };
+            source_type.is_unsigned = target_type.is_unsigned;
+        }
+
+        const bool source_wide = source_type.kind == oscc::frontend::TypeKind::LONG_LONG;
+        const bool target_wide = target_type.kind == oscc::frontend::TypeKind::LONG_LONG;
+        if (target_type.kind == oscc::frontend::TypeKind::BOOL && source_wide) {
+            emit(shared::vm::Opcode::PUSH_CONST, 0);
+            emit(shared::vm::Opcode::CMP_NE_I64);
+            return;
+        }
+        if (source_wide && target_type.kind == oscc::frontend::TypeKind::FLOAT) {
+            emit(source_type.is_unsigned ? shared::vm::Opcode::U64_TO_F32 : shared::vm::Opcode::I64_TO_F32);
+            return;
+        }
+        if (target_wide && source_type.kind == oscc::frontend::TypeKind::FLOAT) {
+            emit(target_type.is_unsigned ? shared::vm::Opcode::F32_TO_U64 : shared::vm::Opcode::F32_TO_I64);
+            return;
+        }
+        if (target_wide && !source_wide) {
+            emit(source_type.is_unsigned ? shared::vm::Opcode::U32_TO_I64 : shared::vm::Opcode::I32_TO_I64);
+            return;
+        }
+        if (source_wide && !target_wide) emit(shared::vm::Opcode::I32_TO_I64);
 
         if (target_type.kind == oscc::frontend::TypeKind::BOOL) {
             if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
@@ -85,7 +144,10 @@ namespace oscc::codegen {
         }
 
         if (target_type.kind == oscc::frontend::TypeKind::FLOAT) {
-            emit(shared::vm::Opcode::I2F);
+            if (source_type.is_unsigned) {
+                emit(shared::vm::Opcode::U32_TO_I64);
+                emit(shared::vm::Opcode::U64_TO_F32);
+            } else emit(shared::vm::Opcode::I2F);
             return;
         }
 
@@ -134,7 +196,7 @@ namespace oscc::codegen {
         }
 
         const uint32_t size = get_type_size(type);
-        const uint32_t alignment = (size >= 4) ? 4u : 1u;
+        const uint32_t alignment = (size >= 8) ? 8u : (size >= 4) ? 4u : 1u;
         const uint32_t offset = (_local_memory_top + alignment - 1) & ~(alignment - 1);
 
         _local_memory_top = offset + size;
@@ -204,11 +266,13 @@ namespace oscc::codegen {
     }
 
     shared::vm::Opcode BytecodeGenerator::get_load_opcode(oscc::frontend::Type type) const {
-        if (type.pointer_depth > 0) {
-            return shared::vm::Opcode::LOAD_32;
+        if (type.pointer_depth > 0 || type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+            return shared::vm::Opcode::LOAD_64;
         }
 
         switch (type.kind) {
+        case oscc::frontend::TypeKind::LONG_LONG:
+        case oscc::frontend::TypeKind::DOUBLE: return shared::vm::Opcode::LOAD_64;
         case oscc::frontend::TypeKind::CHAR:
             return type.is_unsigned ? shared::vm::Opcode::LOAD_U8 : shared::vm::Opcode::LOAD_I8;
 
@@ -224,11 +288,13 @@ namespace oscc::codegen {
     }
 
     shared::vm::Opcode BytecodeGenerator::get_store_opcode(oscc::frontend::Type type) const {
-        if (type.pointer_depth > 0) {
-            return shared::vm::Opcode::STORE_32;
+        if (type.pointer_depth > 0 || type.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+            return shared::vm::Opcode::STORE_64;
         }
 
         switch (type.kind) {
+        case oscc::frontend::TypeKind::LONG_LONG:
+        case oscc::frontend::TypeKind::DOUBLE: return shared::vm::Opcode::STORE_64;
         case oscc::frontend::TypeKind::CHAR:
         case oscc::frontend::TypeKind::BOOL:
             return shared::vm::Opcode::STORE_8;
@@ -248,39 +314,10 @@ namespace oscc::codegen {
     }
 
     uint32_t BytecodeGenerator::get_index_element_size(const oscc::frontend::Expression& expression) const {
-        using namespace oscc::frontend;
-
-        if (expression.kind == ExprKind::IDENTIFIER) {
-            const auto& node = static_cast<const IdentifierExpr&>(expression);
-
-            LocalVar local_var{};
-            if (lookup_local(node.name, local_var)) {
-                if (local_var.is_array) {
-                    return get_type_size(local_var.type);
-                }
-
-                if (local_var.type.pointer_depth > 0) {
-                    Type pointee_type = local_var.type;
-                    --pointee_type.pointer_depth;
-                    return get_type_size(pointee_type);
-                }
-            }
-
-            auto global_found = _global_vars.find(node.name);
-            if (global_found != _global_vars.end()) {
-                if (global_found->second.is_array) {
-                    return get_type_size(global_found->second.type);
-                }
-
-                if (global_found->second.type.pointer_depth > 0) {
-                    Type pointee_type = global_found->second.type;
-                    --pointee_type.pointer_depth;
-                    return get_type_size(pointee_type);
-                }
-            }
-        }
-
-        return 4;
+        auto element = expression.resolved_type;
+        if (element.pointer_depth == 0) return 0;
+        --element.pointer_depth;
+        return get_type_size(element);
     }
 
     void BytecodeGenerator::push_scope() {

@@ -15,6 +15,7 @@ namespace oscc::frontend {
         INT,
         LONG,
         FLOAT,
+        DOUBLE,
         UNSIGNED,
         SIGNED,
 

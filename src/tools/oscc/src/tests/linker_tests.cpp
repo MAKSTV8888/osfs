@@ -615,6 +615,17 @@ int run_linker_tests() {
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
     }());
 
+    check("linked long long argument and return", [&]() {
+        auto a = compile_module("long long f(long long x) { return x + 42; }");
+        auto b = compile_module("extern long long f(long long x); int main() { return f(4294967296) == 4294967338; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 1;
+    }());
+    check("linked double argument and return", [&]() {
+        auto a = compile_module("double f(double x) { return x + 0.25; }");
+        auto b = compile_module("extern double f(double x); int main() { return f(16777217.0) > 16777217.0; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 1;
+    }());
+
     cleanup_test_dir();
 
     return 0;

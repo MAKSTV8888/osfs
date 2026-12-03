@@ -170,8 +170,16 @@ namespace oscc::frontend {
             match(TokenType::INT);
         }
         else if (match(TokenType::LONG)) {
-            type.kind = TypeKind::LONG;
-            match(TokenType::INT);
+            if (match(TokenType::LONG)) {
+                type.kind = TypeKind::LONG_LONG;
+                match(TokenType::INT);
+            } else if (match(TokenType::DOUBLE)) {
+                if (has_unsigned || has_signed) add_error("double cannot be signed or unsigned", _current_token.line, _current_token.column);
+                type.kind = TypeKind::DOUBLE; // MSVC x64 long double has the same representation.
+            } else {
+                type.kind = TypeKind::LONG;
+                match(TokenType::INT);
+            }
         }
         else if (match(TokenType::VOID)) {
             if (has_unsigned || has_signed) {
@@ -205,6 +213,10 @@ namespace oscc::frontend {
             }
 
             type.kind = TypeKind::FLOAT;
+        }
+        else if (match(TokenType::DOUBLE)) {
+            if (has_unsigned || has_signed) add_error("double cannot be signed or unsigned", _current_token.line, _current_token.column);
+            type.kind = TypeKind::DOUBLE;
         }
         else if (has_unsigned || has_signed) {
             type.kind = TypeKind::INT;
@@ -617,6 +629,7 @@ namespace oscc::frontend {
             type == TokenType::VOID ||
             type == TokenType::BOOL ||
             type == TokenType::FLOAT ||
+            type == TokenType::DOUBLE ||
             type == TokenType::SHORT ||
             type == TokenType::LONG ||
             type == TokenType::UNSIGNED ||

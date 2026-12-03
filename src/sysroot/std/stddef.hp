@@ -1,7 +1,7 @@
 #pragma once
 
-// C+ VM: pointers and addressable sizes are 32-bit (see the supplied tests).
-typedef unsigned int size_t;
-typedef int ptrdiff_t;
+// LLP64 target: pointers and addressable sizes are 64-bit.
+typedef unsigned long long size_t;
+typedef long long ptrdiff_t;
 
 #define NULL nullptr

@@ -109,10 +109,10 @@ namespace oscc::semantic {
         }
 
         case ExprKind::INT_LITERAL:
-            return Type{ TypeKind::INT };
+            return Type{ static_cast<const IntLiteralExpr&>(expression).value > INT32_MAX ? TypeKind::LONG_LONG : TypeKind::INT, 0 };
 
         case ExprKind::FLOAT_LITERAL:
-            return Type{ TypeKind::FLOAT, 0 };
+            return Type{ static_cast<const FloatLiteralExpr&>(expression).is_float ? TypeKind::FLOAT : TypeKind::DOUBLE, 0 };
 
         case ExprKind::CHAR_LITERAL:
             return Type{ TypeKind::CHAR };
@@ -163,7 +163,9 @@ namespace oscc::semantic {
                 }
             }
 
-            return Type{ TypeKind::INT, 0, "" };
+            Type result{ TypeKind::LONG_LONG, 0 };
+            result.is_unsigned = true;
+            return result;
         }
 
         case ExprKind::IDENTIFIER: {
@@ -219,23 +221,26 @@ namespace oscc::semantic {
             if (node.op == BinaryOp::ADD || node.op == BinaryOp::SUB) {
                 const bool left_index =
                     is_numeric_type(left_type) &&
-                    left_type.kind != TypeKind::FLOAT;
+                    left_type.kind != TypeKind::FLOAT && left_type.kind != TypeKind::DOUBLE;
 
                 const bool right_index =
                     is_numeric_type(right_type) &&
-                    right_type.kind != TypeKind::FLOAT;
+                    right_type.kind != TypeKind::FLOAT && right_type.kind != TypeKind::DOUBLE;
 
-                if (left_is_pointer && right_index) {
+                if (left_is_pointer && right_is_pointer && node.op == BinaryOp::SUB && is_same_type(left_type, right_type) &&
+                    !(left_type.kind == TypeKind::VOID && left_type.pointer_depth == 1)) return Type{TypeKind::LONG_LONG, 0};
+                if (left_is_pointer && right_index && !(left_type.kind == TypeKind::VOID && left_type.pointer_depth == 1)) {
                     return left_type;
                 }
 
-                if (left_index && right_is_pointer && node.op == BinaryOp::ADD) {
+                if (left_index && right_is_pointer && node.op == BinaryOp::ADD && !(right_type.kind == TypeKind::VOID && right_type.pointer_depth == 1)) {
                     return right_type;
                 }
             }
 
-            // Pointer comparison: == and !=
-            if ((node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ) &&
+            // Pointer comparisons use the full guest address.
+            if ((node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ || node.op == BinaryOp::LT ||
+                 node.op == BinaryOp::GT || node.op == BinaryOp::LTE || node.op == BinaryOp::GTE) &&
                 left_is_pointer && right_is_pointer) {
                 return Type{ TypeKind::INT, 0 };
             }
@@ -264,7 +269,8 @@ namespace oscc::semantic {
                 return Type{ TypeKind::INT, 0 };
             }
 
-            const bool use_float =
+            const bool use_double = left_type.kind == TypeKind::DOUBLE || right_type.kind == TypeKind::DOUBLE;
+            const bool use_float = use_double ||
                 (left_type.pointer_depth == 0 && left_type.kind == TypeKind::FLOAT) ||
                 (right_type.pointer_depth == 0 && right_type.kind == TypeKind::FLOAT);
 
@@ -283,11 +289,26 @@ namespace oscc::semantic {
             case BinaryOp::MUL:
             case BinaryOp::DIV:
                 if (use_float) {
-                    return Type{ TypeKind::FLOAT, 0 };
+                    return Type{ use_double ? TypeKind::DOUBLE : TypeKind::FLOAT, 0 };
                 }
-                return Type{ TypeKind::INT, 0 };
+                {
+                    const bool wide = left_type.kind == TypeKind::LONG_LONG || right_type.kind == TypeKind::LONG_LONG;
+                    Type result{wide ? TypeKind::LONG_LONG : TypeKind::INT, 0};
+                    result.is_unsigned = wide
+                        ? ((left_type.kind == TypeKind::LONG_LONG && left_type.is_unsigned) ||
+                           (right_type.kind == TypeKind::LONG_LONG && right_type.is_unsigned))
+                        : (left_type.is_unsigned || right_type.is_unsigned);
+                    return result;
+                }
 
-            case BinaryOp::MOD:
+            case BinaryOp::MOD: {
+                const bool wide = left_type.kind == TypeKind::LONG_LONG || right_type.kind == TypeKind::LONG_LONG;
+                Type result{wide ? TypeKind::LONG_LONG : TypeKind::INT, 0};
+                result.is_unsigned = wide
+                    ? ((left_type.kind == TypeKind::LONG_LONG && left_type.is_unsigned) || (right_type.kind == TypeKind::LONG_LONG && right_type.is_unsigned))
+                    : (left_type.is_unsigned || right_type.is_unsigned);
+                return result;
+            }
             case BinaryOp::EQ:
             case BinaryOp::NEQ:
             case BinaryOp::LT:
@@ -324,10 +345,9 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
-                if (node.op == UnaryOp::NEGATE &&
-                    operand_type.pointer_depth == 0 &&
-                    operand_type.kind == TypeKind::FLOAT) {
-                    return Type{ TypeKind::FLOAT, 0 };
+                if (node.op == UnaryOp::NEGATE && operand_type.pointer_depth == 0 &&
+                    (operand_type.kind == TypeKind::FLOAT || operand_type.kind == TypeKind::DOUBLE || operand_type.kind == TypeKind::LONG_LONG)) {
+                    return operand_type;
                 }
 
                 return Type{ TypeKind::INT, 0 };
@@ -349,7 +369,8 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
-                return Type{ operand_type.kind, operand_type.pointer_depth + 1 };
+                ++operand_type.pointer_depth;
+                return operand_type;
 
             case UnaryOp::DEREFERENCE:
                 if (operand_type.pointer_depth == 0) {
@@ -361,7 +382,8 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
-                return Type{ operand_type.kind, operand_type.pointer_depth - 1, operand_type.struct_name };
+                --operand_type.pointer_depth;
+                return operand_type;
 
             default:
                 return make_int_type();
@@ -378,7 +400,7 @@ namespace oscc::semantic {
             Type base_type = analyze_expression(*node.base);
             Type index_type = analyze_expression(*node.index);
 
-            if (!is_numeric_type(index_type)) {
+            if (!is_integer_like(index_type) && !(index_type.kind == TypeKind::ENUM && index_type.pointer_depth == 0 && !is_enum_class(index_type.struct_name))) {
                 report_error(
                     "array index must be numeric",
                     node.line,
@@ -396,7 +418,8 @@ namespace oscc::semantic {
                 return make_int_type();
             }
 
-            return Type{ base_type.kind, base_type.pointer_depth - 1, base_type.struct_name };
+            --base_type.pointer_depth;
+            return base_type;
         }
 
         case ExprKind::MEMBER_ACCESS: {
@@ -491,9 +514,10 @@ namespace oscc::semantic {
                 }
             }
 
-            if (!is_numeric_type(target_type)) {
+            if (!is_numeric_type(target_type) &&
+                !(target_type.pointer_depth > 0 && !(target_type.kind == TypeKind::VOID && target_type.pointer_depth == 1))) {
                 report_error(
-                    "update operator requires numeric operand",
+                    "update operator requires numeric or object pointer operand",
                     node.line,
                     node.column
                 );
@@ -698,6 +722,11 @@ namespace oscc::semantic {
             Type target = node.target_type;
 
             if (target.pointer_depth > 0 || source_type.pointer_depth > 0) {
+                if ((target.pointer_depth == 0 && (target.kind == TypeKind::FLOAT || target.kind == TypeKind::DOUBLE)) ||
+                    (source_type.pointer_depth == 0 && (source_type.kind == TypeKind::FLOAT || source_type.kind == TypeKind::DOUBLE))) {
+                    report_error("cannot cast between pointer and floating point", node.line, node.column);
+                    return make_int_type();
+                }
                 return target;
             }
 
@@ -707,7 +736,7 @@ namespace oscc::semantic {
 
             const bool target_numeric =
                 is_integer_like(target) ||
-                target.kind == oscc::frontend::TypeKind::FLOAT ||
+                target.kind == oscc::frontend::TypeKind::FLOAT || target.kind == oscc::frontend::TypeKind::DOUBLE ||
                 target.kind == oscc::frontend::TypeKind::ENUM;
 
             if (!source_numeric || !target_numeric) {
@@ -752,11 +781,20 @@ namespace oscc::semantic {
                 else_type.pointer_depth == 0 &&
                 is_numeric_type(then_type) &&
                 is_numeric_type(else_type) &&
-                (then_type.kind == TypeKind::FLOAT ||
-                    else_type.kind == TypeKind::FLOAT)) {
-                return Type{ TypeKind::FLOAT, 0 };
+                (then_type.kind == TypeKind::FLOAT || then_type.kind == TypeKind::DOUBLE ||
+                    else_type.kind == TypeKind::FLOAT || else_type.kind == TypeKind::DOUBLE)) {
+                return Type{ (then_type.kind == TypeKind::DOUBLE || else_type.kind == TypeKind::DOUBLE) ? TypeKind::DOUBLE : TypeKind::FLOAT, 0 };
             }
 
+            if (then_type.pointer_depth == 0 && else_type.pointer_depth == 0 &&
+                is_integer_like(then_type) && is_integer_like(else_type)) {
+                const bool wide = then_type.kind == TypeKind::LONG_LONG || else_type.kind == TypeKind::LONG_LONG;
+                Type result{wide ? TypeKind::LONG_LONG : TypeKind::INT, 0};
+                result.is_unsigned = wide ? ((then_type.kind == TypeKind::LONG_LONG && then_type.is_unsigned) ||
+                                              (else_type.kind == TypeKind::LONG_LONG && else_type.is_unsigned))
+                                          : (then_type.is_unsigned || else_type.is_unsigned);
+                return result;
+            }
             return then_type;
         }
 

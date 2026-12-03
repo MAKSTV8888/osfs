@@ -171,14 +171,14 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 |---|---|
 | `char`, `short`, `int`, `long`, `float`, `bool` | есть в текущей 32-bit VM; target — MSVC x64 |
 | `unsigned` / `signed` | частично; порядок specifier ограничен |
-| `double`, `long double` | нет |
-| 64-bit `long long`, pointers, `size_t`, `intptr_t` | нет; target обязателен |
+| `double`, `long double` | начальная поддержка 64-битных scalar operations, conversions, памяти и вызовов; ещё проверяется |
+| 64-bit `long long`, pointers, `size_t`, `intptr_t` | основной скалярный путь реализуется в v0.9.3; см. ограничения и тесты в журнале |
 | `_Bool` spelling | нет, есть только `bool` extension |
 | `void *` implicit conversions | нет |
 | Pointer ↔ integer casts | не подтверждены как C-compatible |
 | Integer promotions | не реализованы полноценно |
 | Usual arithmetic conversions | не реализованы полноценно |
-| Signed/unsigned в type identity | `is_same_type()` не сравнивает `is_unsigned` |
+| Signed/unsigned в type identity | сравнивается в идентичности типа; полная совместимость указателей и promotions ещё не закончены |
 | `const` в type identity | `is_same_type()` игнорирует const-поля |
 
 Для stdlib и OS особенно важны `void *`, `size_t`, `intptr_t`, `uintptr_t`,
@@ -253,33 +253,18 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 ### 4.8. VM и executable limits
 
-Основная VM переводится на 64 бита (типы MSVC x64 / LLP64). Стек и
-глобальные слоты уже 64-битные и поддерживают первые 64-битные операции;
-компилятор пока не генерирует их. Размер гостевой памяти, адреса и позиции
-кадров/кучи в runtime стали 64-битными, но компилятор ещё не генерирует
-64-битную адресную арифметику. Это не готовый `long long`, а поэтапная
-переработка основы:
+Основная VM содержит 64-битные scalar операции, а в v0.9.2 основной формат
+стал `opcode:u8 + operand:i64` с версионированными image/object/app. В v0.9.3
+компилятор начал генерировать 64-битные операции для `long long`, `double` и
+указателей. Подробнее о покрытии и проверках — [VERSIONS.md](VERSIONS.md).
 
-- pointer-sized values и адресная арифметика компилятора должны стать 64-битными;
-- `size_t`, `intptr_t`, `uintptr_t`, адреса и object sizes — 64 бита;
-- `int` и `long` — 32-битные, `long long` — 64-битный;
-- stack slots, frame layout, calling convention, syscall ABI и structure layout
-  должны быть спроектированы под MSVC x64 type model;
-- текущая инструкция `opcode:u8 + operand:i32` не вмещает 64-битный immediate:
-  нужен новый encoding, constant pool или отдельная схема materialization;
-- image/object/app offsets и size fields нужно проверить на 64-битную
-  пригодность, а не оставлять случайно 32-битными;
-- 32-битный режим, запуск старых 32-bit images и compatibility layer
-  не требуются;
-- операции `double`, 64-битные load/store и conversions реализованы в VM,
-  но компилятор пока не генерирует их;
-- нет bitwise/shift opcodes;
-- `MAX_GLOBALS = 256`, `MAX_FRAMES = 1024`, `MAX_STACK = 65536` — жёсткие
-  пределы текущей VM; меньшие лимиты стека и глубины задаются через VMConfig.
-
-Reference и MASM поддерживают текущий 64-битный runtime-контракт. Это не
-означает, что compiler, форматы и системные интерфейсы уже полностью
-переведены. Поддержка старых 32-битных приложений в продукте не требуется.
+Пока не завершены: полная поддержка адресов глобальных/static значений,
+широкие размеры файлов/кадров сквозь все реализации, полные правила C-like
+promotions/conversions и aggregate layout. Структурная валидация файлов не
+является bytecode verifier. Старый syscall bridge остаётся 32-битным; новые
+host calls отложены. Битовые операторы и расширенные форматы литералов —
+следующий этап. Пределы VM: `MAX_GLOBALS = 256`, `MAX_FRAMES = 1024`,
+`MAX_STACK = 65536`, с возможностью задать меньшие лимиты.
 
 ### 4.9. `defer` — собственное расширение C+
 
