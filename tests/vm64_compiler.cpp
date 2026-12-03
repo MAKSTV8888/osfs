@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <stdexcept>
 #include <span>
@@ -322,6 +323,53 @@ int main() {
     }
     if (arrays_ok) ++passed;
     else { std::cerr << "FAIL 56 generated array and loop programs\n"; ++failed; }
+
+    // A second oracle independent of OSVM v2: compare native C++ behavior
+    // with equivalent programs through the VM64 pipeline. Out-of-range
+    // narrowing is implementation-defined; the subsequent arithmetic stays
+    // in range. MSVC x64 is the target oracle; compatible hosts provide
+    // additional comparisons, not evidence of Windows behavior.
+    if (sizeof(char) == 1 && std::numeric_limits<unsigned char>::digits == 8 &&
+        std::numeric_limits<char>::is_signed && sizeof(short) == 2 &&
+        sizeof(int) == 4 && sizeof(float) == 4 && std::numeric_limits<float>::is_iec559) {
+        bool native_oracle_ok = true;
+        const std::array<int, 10> oracle_inputs = {
+            -32769, -32768, -129, -128, -1, 0, 127, 128, 255, 32768
+        };
+        for (int input : oracle_inputs) {
+            const auto char_value = static_cast<char>(input);
+            const auto short_value = static_cast<short>(input);
+            const int expected = static_cast<int>(char_value) * 3 + static_cast<int>(short_value);
+            const std::string source = "int f(char a, short b) { return a * 3 + b; } "
+                "int main() { return f(" + std::to_string(input) + ", " + std::to_string(input) + "); }";
+            const Outcome result = run(source, memory, false);
+            if (result.stage != Stage::Success || result.value != static_cast<Value>(static_cast<int64_t>(expected))) {
+                std::cerr << "FAIL native narrowing oracle input=" << input << " native=" << expected
+                    << " stage=" << static_cast<int>(result.stage) << " vm=" << result.value << '\n';
+                native_oracle_ok = false;
+            }
+        }
+        for (int input = -25; input <= 25; ++input) {
+            const float native = static_cast<float>(input) * 1.5f + 0.25f;
+            const int expected = static_cast<int>(native);
+            const std::string source = "int f(int x) { float y = x * 1.5 + 0.25; return y; } "
+                "int main() { return f(" + std::to_string(input) + "); }";
+            const Outcome result = run(source, memory, false);
+            if (result.stage != Stage::Success || result.value != static_cast<Value>(static_cast<int64_t>(expected))) {
+                std::cerr << "FAIL native float oracle input=" << input << " native=" << expected
+                    << " stage=" << static_cast<int>(result.stage) << " vm=" << result.value << '\n';
+                native_oracle_ok = false;
+            }
+        }
+        if (native_oracle_ok) ++passed;
+        else ++failed;
+#if defined(_MSC_VER) && defined(_M_X64)
+        std::cout << "MSVC x64 native scalar oracle: 61 cases\n";
+#else
+        std::cout << "Host native scalar oracle: 61 cases (not MSVC x64)\n";
+#endif
+    }
+    else std::cout << "SKIP: native scalar oracle requires signed 8-bit char, 16-bit short, 32-bit int and IEEE float\n";
 
     // The very same compiled C+ pointer program runs with its stack above 4 GiB.
     constexpr uint64_t high = 0x100000000ULL;

@@ -1,6 +1,7 @@
 #include <oscc/target/data_model.h>
 #include <runtime/linear_memory.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -22,22 +23,37 @@ static_assert(msvc_x64_scalar_layout(ScalarKind::POINTER).size == 8);
 static_assert(msvc_x64_scalar_layout(ScalarKind::POINTER).alignment == 8);
 
 #ifdef _MSC_VER
+// Under the supported MSVC x64 default options, verify every modeled scalar
+// size and alignment against the actual compiler, not the Linux host ABI.
+#if !defined(_M_X64)
+#error This MSVC target oracle must be built for x64
+#endif
 static_assert(sizeof(char) == msvc_x64_scalar_layout(ScalarKind::CHAR).size);
+static_assert(alignof(char) == msvc_x64_scalar_layout(ScalarKind::CHAR).alignment);
 static_assert(std::numeric_limits<char>::is_signed);
 static_assert(sizeof(bool) == msvc_x64_scalar_layout(ScalarKind::BOOL).size);
+static_assert(alignof(bool) == msvc_x64_scalar_layout(ScalarKind::BOOL).alignment);
 static_assert(sizeof(short) == msvc_x64_scalar_layout(ScalarKind::SHORT).size);
 static_assert(alignof(short) == msvc_x64_scalar_layout(ScalarKind::SHORT).alignment);
 static_assert(sizeof(int) == msvc_x64_scalar_layout(ScalarKind::INT).size);
 static_assert(alignof(int) == msvc_x64_scalar_layout(ScalarKind::INT).alignment);
 static_assert(sizeof(float) == msvc_x64_scalar_layout(ScalarKind::FLOAT).size);
+static_assert(alignof(float) == msvc_x64_scalar_layout(ScalarKind::FLOAT).alignment);
 static_assert(sizeof(double) == msvc_x64_scalar_layout(ScalarKind::DOUBLE).size);
 static_assert(alignof(void*) == msvc_x64_scalar_layout(ScalarKind::POINTER).alignment);
 static_assert(alignof(long long) == msvc_x64_scalar_layout(ScalarKind::LONG_LONG).alignment);
 static_assert(sizeof(long) == msvc_x64_scalar_layout(ScalarKind::LONG).size);
+static_assert(alignof(long) == msvc_x64_scalar_layout(ScalarKind::LONG).alignment);
 static_assert(sizeof(void*) == msvc_x64_scalar_layout(ScalarKind::POINTER).size);
 static_assert(sizeof(long long) == msvc_x64_scalar_layout(ScalarKind::LONG_LONG).size);
 static_assert(sizeof(long double) == msvc_x64_scalar_layout(ScalarKind::LONG_DOUBLE).size);
+static_assert(alignof(long double) == msvc_x64_scalar_layout(ScalarKind::LONG_DOUBLE).alignment);
 static_assert(sizeof(wchar_t) == msvc_x64_scalar_layout(ScalarKind::WCHAR).size);
+static_assert(alignof(wchar_t) == msvc_x64_scalar_layout(ScalarKind::WCHAR).alignment);
+enum class TargetOracleEnum { Value };
+static_assert(sizeof(TargetOracleEnum) == msvc_x64_scalar_layout(ScalarKind::ENUM).size);
+static_assert(alignof(TargetOracleEnum) == msvc_x64_scalar_layout(ScalarKind::ENUM).alignment);
+static_assert(sizeof(size_t) == msvc_x64_scalar_layout(ScalarKind::POINTER).size);
 static_assert(alignof(double) == msvc_x64_scalar_layout(ScalarKind::DOUBLE).alignment);
 #endif
 
