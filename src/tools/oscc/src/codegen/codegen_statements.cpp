@@ -26,14 +26,19 @@ namespace oscc::codegen {
 
             if (node.is_static) {
                 const int32_t global_index = _next_global_index;
-                ++_next_global_index;
+                const bool object_storage = node.array_size > 0 || is_aggregate_type(node.type);
+                const uint64_t bytes = uint64_t{get_type_size(node.type)} * (node.array_size ? node.array_size : 1);
+                _next_global_index += object_storage ? static_cast<int32_t>((bytes + 7) / 8) : 1;
 
-                const int32_t init_index = _next_global_index;
-                ++_next_global_index;
+                // Only scalar initialization uses a once flag; aggregate and
+                // array bytes are zeroed when the VM creates its global region.
+                const int32_t init_index = node.initializer ? _next_global_index++ : -1;
 
                 if (_scopes.empty()) push_scope();
                 LocalVar local_var{};
                 local_var.type = node.type;
+                local_var.is_array = node.array_size > 0;
+                local_var.array_size = node.array_size;
                 local_var.static_index = global_index;
                 _scopes.back()[node.name] = local_var;
 

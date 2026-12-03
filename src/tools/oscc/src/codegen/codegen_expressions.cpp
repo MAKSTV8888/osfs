@@ -101,9 +101,17 @@ namespace oscc::codegen {
                 if (node.target_expr->kind == ExprKind::IDENTIFIER) {
                     const auto& id = static_cast<const IdentifierExpr&>(*node.target_expr);
                     LocalVar local{};
-                    if (lookup_local(id.name, local) && local.is_array) {
-                        size = uint64_t{get_type_size(local.type)} * local.array_size;
-                        array = true;
+                    if (lookup_local(id.name, local)) {
+                        if (local.is_array) {
+                            size = uint64_t{get_type_size(local.type)} * local.array_size;
+                            array = true;
+                        }
+                    } else {
+                        auto global = _global_vars.find(id.name);
+                        if (global != _global_vars.end() && global->second.is_array) {
+                            size = uint64_t{get_type_size(global->second.type)} * global->second.array_size;
+                            array = true;
+                        }
                     }
                 }
                 if (!array) size = get_type_size(node.target_expr->resolved_type);
@@ -121,7 +129,9 @@ namespace oscc::codegen {
             LocalVar local_var{};
             if (lookup_local(node.name, local_var)) {
                 if (local_var.static_index >= 0) {
-                    emit_load_global_value(local_var.static_index, local_var.type);
+                    if (local_var.is_array || is_aggregate_type(local_var.type))
+                        emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, local_var.static_index);
+                    else emit_load_global_value(local_var.static_index, local_var.type);
                     break;
                 }
                 if (local_var.is_array || is_aggregate_type(local_var.type)) {
@@ -142,7 +152,9 @@ namespace oscc::codegen {
 
             auto global_found = _global_vars.find(node.name);
             if (global_found != _global_vars.end()) {
-                emit_load_global_value(global_found->second.index, global_found->second.type);
+                if (global_found->second.is_array || is_aggregate_type(global_found->second.type))
+                    emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, global_found->second.index);
+                else emit_load_global_value(global_found->second.index, global_found->second.type);
                 break;
             }
 

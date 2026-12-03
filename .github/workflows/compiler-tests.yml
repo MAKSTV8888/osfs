@@ -41,6 +41,7 @@ jobs:
       - name: Run compiler suite on MASM runtime
         env:
           OSCC_TEST_SYSROOT: ${{ github.workspace }}/src/sysroot
+          OSCC_REQUIRE_SPARSE: 1
         shell: pwsh
         working-directory: bin/Debug
         run: |

@@ -584,6 +584,29 @@ namespace oscc::frontend {
                 }
             }
             else {
+                uint32_t array_size = 0;
+                if (match(TokenType::LBRACKET)) {
+                    if (!check(TokenType::INT_LITERAL)) {
+                        add_error("expected array size", _current_token.line, _current_token.column);
+                        recover_top_level();
+                        continue;
+                    }
+                    uint64_t size = 0;
+                    bool invalid = false;
+                    for (char ch : _current_token.value) {
+                        const uint64_t digit = static_cast<uint64_t>(ch - '0');
+                        if (digit > 9 || size > (UINT32_MAX - digit) / 10) { invalid = true; break; }
+                        size = size * 10 + digit;
+                    }
+                    if (invalid || size == 0) {
+                        add_error("array size must be positive and in range", _current_token.line, _current_token.column);
+                        recover_top_level();
+                        continue;
+                    }
+                    array_size = static_cast<uint32_t>(size);
+                    advance();
+                    if (!expect(TokenType::RBRACKET)) { recover_top_level(); continue; }
+                }
                 ExprPtr initializer;
 
                 if (match(TokenType::ASSIGN)) {
@@ -610,6 +633,7 @@ namespace oscc::frontend {
                 auto global = std::make_unique<GlobalVar>();
                 global->type = type;
                 global->name = std::move(name);
+                global->array_size = array_size;
                 global->initializer = std::move(initializer);
                 global->is_extern = is_extern;
                 global->line = name_line;

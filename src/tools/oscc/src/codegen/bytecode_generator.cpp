@@ -18,7 +18,7 @@ namespace oscc::codegen {
         _struct_layouts.clear();
         _union_layouts.clear();
         _enum_constants.clear();
-        _next_global_index = static_cast<int32_t>(program.globals.size());
+        _next_global_index = 0;
 
         collect_structs(program);
         collect_enums(program);
@@ -32,19 +32,29 @@ namespace oscc::codegen {
             _function_indices.emplace(program.functions[i]->name, static_cast<int32_t>(i));
         }
 
+        _module.global_indices.resize(program.globals.size());
+        _module.global_sizes.resize(program.globals.size());
+        _module.global_byte_sizes.resize(program.globals.size());
         for (size_t i = 0; i < program.globals.size(); ++i) {
             if (!program.globals[i]) {
                 continue;
             }
 
             GlobalVarInfo global_var{};
-            global_var.index = static_cast<int32_t>(i);
-            global_var.type = program.globals[i]->type;
-            global_var.is_array = false;
-            global_var.array_size = 0;
-
-            _global_vars.emplace(program.globals[i]->name, std::move(global_var));
+            const auto& g = *program.globals[i];
+            const uint64_t bytes = uint64_t{get_type_size(g.type)} * (g.array_size ? g.array_size : 1);
+            const uint32_t slots = (g.array_size || is_aggregate_type(g.type)) ? static_cast<uint32_t>((bytes + 7) / 8) : 1;
+            global_var.index = _next_global_index;
+            global_var.type = g.type;
+            global_var.is_array = g.array_size != 0;
+            global_var.array_size = g.array_size;
+            _module.global_indices[i] = static_cast<uint32_t>(_next_global_index);
+            _module.global_sizes[i] = slots;
+            _module.global_byte_sizes[i] = static_cast<uint32_t>(bytes);
+            _next_global_index += slots;
+            _global_vars.emplace(g.name, std::move(global_var));
         }
+        _module.named_global_slot_count = static_cast<uint32_t>(_next_global_index);
 
         for (const auto& function : program.functions) {
             if (function && !function->is_extern) {
@@ -77,7 +87,7 @@ namespace oscc::codegen {
 
             for (size_t i = 0; i < program.globals.size(); ++i) {
                 const auto& global = program.globals[i];
-                if (!global || global->is_extern) {
+                if (!global || global->is_extern || global->array_size || is_aggregate_type(global->type)) {
                     continue;
                 }
 
@@ -88,7 +98,7 @@ namespace oscc::codegen {
                     emit(shared::vm::Opcode::PUSH_CONST, 0);
                 }
 
-                emit(shared::vm::Opcode::STORE_GLOBAL, static_cast<int32_t>(i));
+                emit(shared::vm::Opcode::STORE_GLOBAL, _module.global_indices[i]);
             }
 
             emit(shared::vm::Opcode::PUSH_CONST, 0);

@@ -2,6 +2,7 @@
 #include <oscc/codegen/object_format.h>
 
 #include <runtime/image.h>
+#include <runtime/exec_context.h>
 
 #include <cstring>
 #include <unordered_map>
@@ -13,14 +14,16 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // Current writer limits output to 4 GiB even though CPOB v6 fields are wider.
+        // Current writer limits output to 4 GiB even though CPOB v7 fields are wider.
         // Reject oversized modules rather than silently truncating references.
         if (program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
             module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||
-            module.global_slot_count < program.globals.size() || module.global_slot_count > INVALID_SYMBOL_INDEX ||
+            module.global_indices.size() != program.globals.size() || module.global_sizes.size() != program.globals.size() ||
+            module.global_byte_sizes.size() != program.globals.size() ||
+            module.named_global_slot_count > module.global_slot_count || module.global_slot_count > runtime::MAX_GLOBALS ||
             (module.init_function_index >= 0 && static_cast<size_t>(module.init_function_index) >= module.functions.size())) return {};
         // Reserve a conservative upper bound for generated local slot names.
-        uint64_t names_size = uint64_t{module.global_slot_count - program.globals.size()} * 32;
+        uint64_t names_size = uint64_t{module.global_slot_count - module.named_global_slot_count} * 32;
         for (const auto& f : program.functions) {
             if (!f || f->name.size() > UINT32_MAX || f->parameters.size() > UINT32_MAX) return {};
             names_size += f->name.size();
@@ -130,10 +133,14 @@ namespace oscc::codegen {
             symbol.name_offset = intern_name(global->name);
             symbol.name_length = static_cast<uint32_t>(global->name.size());
             symbol.kind = static_cast<uint8_t>(SymbolKind::GLOBAL);
-            symbol.object_index = static_cast<uint32_t>(i);
+            symbol.object_index = module.global_indices[i];
             symbol.payload_index = INVALID_SYMBOL_INDEX;
-            symbol.reserved = 0;
-            symbol.parameter_count = 0;
+            symbol.reserved = module.global_byte_sizes[i];
+            symbol.parameter_count = module.global_sizes[i];
+            if (!symbol.reserved || uint64_t{symbol.reserved} > uint64_t{symbol.parameter_count} * 8 ||
+                symbol.parameter_count != (uint64_t{symbol.reserved} + 7) / 8 ||
+                !symbol.parameter_count || symbol.object_index >= module.named_global_slot_count ||
+                symbol.parameter_count > module.named_global_slot_count - symbol.object_index) return {};
 
             if (global->is_extern) {
                 symbol.binding = static_cast<uint8_t>(SymbolBinding::IMPORT);
@@ -147,7 +154,7 @@ namespace oscc::codegen {
 
         // Function-local static values and their initialization flags occupy
         // private global slots. They need object-local relocations too.
-        for (uint32_t i = static_cast<uint32_t>(program.globals.size()); i < module.global_slot_count; ++i) {
+        for (uint32_t i = module.named_global_slot_count; i < module.global_slot_count; ++i) {
             const std::string name = "@local_global_" + std::to_string(i);
             SymbolEntry symbol{};
             symbol.name_offset = intern_name(name);
@@ -156,6 +163,8 @@ namespace oscc::codegen {
             symbol.binding = static_cast<uint8_t>(SymbolBinding::LOCAL);
             symbol.object_index = static_cast<uint32_t>(i);
             symbol.payload_index = INVALID_SYMBOL_INDEX;
+            symbol.reserved = 8;
+            symbol.parameter_count = 1;
             symbols.push_back(symbol);
         }
 

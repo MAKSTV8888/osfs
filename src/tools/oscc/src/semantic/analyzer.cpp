@@ -1,4 +1,5 @@
 #include <oscc/semantic/semantic_analyzer.h>
+#include <runtime/exec_context.h>
 
 namespace oscc::semantic {
 
@@ -47,9 +48,14 @@ namespace oscc::semantic {
                 continue;
             }
 
-            if (!_allow_extended_aggregates && is_aggregate_type(global->type))
-                report_error("global aggregate storage is not supported by this backend", global->line, global->column);
-            _globals.emplace(global->name, VariableSymbol{ global->type, false, 0, true });
+            if (!_allow_extended_aggregates && (global->array_size || is_aggregate_type(global->type))) {
+                const uint64_t bytes = uint64_t{compute_type_size(global->type)} * (global->array_size ? global->array_size : 1);
+                if (!bytes || bytes > uint64_t{runtime::MAX_GLOBALS} * 8)
+                    report_error("global object exceeds available global storage or has unknown type", global->line, global->column);
+                if (global->initializer)
+                    report_error("global array or aggregate initialization is not supported", global->line, global->column);
+            }
+            _globals.emplace(global->name, VariableSymbol{ global->type, global->array_size != 0, global->array_size, true });
 
             if (global->is_extern) {
                 if (global->initializer) {

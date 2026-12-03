@@ -201,13 +201,8 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 - Нет flexible array members.
 - Нет forward declarations и incomplete aggregate types.
 - `return struct` запрещён semantic analyzer.
-- Передача struct by value проходит frontend probe, но ABI/codegen требует
-  runtime-проверки: аргумент-агрегат в codegen представляется адресом,
-  а generic call path теперь использует 64-битные ячейки, но не реализует
-  полноценный ABI передачи aggregate по значению.
-- Struct assignment проходит frontend probe, но generic assignment codegen
-  использует `STORE_32`; копирование всего aggregate не подтверждено и,
-  судя по коду, не реализовано.
+- Production отклоняет передачу, возврат и копирование агрегатов по значению;
+  полноценный ABI ещё не реализован.
 
 Это **P0** для C stdlib: структуры, буферы, `div_t`, `FILE`-подобные объекты,
 парсинг форматов и OS ABI без этого нормально не написать.
@@ -249,8 +244,9 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 компилятор начал генерировать 64-битные операции для `long long`, `double` и
 указателей. Подробнее о покрытии и проверках — [VERSIONS.md](VERSIONS.md).
 
-Пока не завершены: адреса глобальных/static агрегатов и массивов,
-широкие размеры файлов/кадров сквозь все реализации, полные правила C-like
+Адреса глобальных/static агрегатов и массивов поддержаны в пределах 256
+глобальных слотов; списки инициализации и aggregate ABI ещё не реализованы.
+Пока не завершены: широкие размеры файлов/кадров сквозь все реализации, полные правила C-like
 promotions/conversions и полная поддержка aggregate ABI. Структурная валидация файлов не
 является bytecode verifier. Старый syscall bridge остаётся 32-битным; новые
 host calls отложены. Битовые операторы и расширенные форматы литералов —

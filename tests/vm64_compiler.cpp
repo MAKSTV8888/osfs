@@ -330,6 +330,7 @@ int main() {
     value("negative global float literal", "float x = -42.5f; int main() { return x; }", static_cast<Value>(-42));
     value("negative zero global literal", "float z = -0.0f; int main() { return 1.0f / z < 0.0f; }", 1);
     rejected("global nested negation not implemented", "int x = -(-42); int main() { return x; }", Stage::Unsupported);
+    rejected("global arrays are not implemented in experimental VM64", "int a[4]; int main() { return a[0]; }", Stage::Unsupported);
     rejected("nonliteral global initializer", "int x = 1 + 2; int main() { return x; }", Stage::Unsupported);
     rejected("address global initializer not implemented", "int x = 1; int* p = &x; int main() { return *p; }", Stage::Unsupported);
     value("float addition and return conversion", "int main() { float x = 1.5f; float y = 2.25f; return x + y; }", 3);

@@ -28,6 +28,11 @@ namespace oscc::vm {
         // All compiled functions
         std::vector<BytecodeFunction> functions;
 
+        // Named globals can occupy several contiguous eight-byte slots.
+        std::vector<uint32_t> global_indices;
+        std::vector<uint32_t> global_sizes;
+        std::vector<uint32_t> global_byte_sizes;
+        uint32_t named_global_slot_count = 0;
         // Includes module-private slots used for function-local statics.
         uint32_t global_slot_count = 0;
 

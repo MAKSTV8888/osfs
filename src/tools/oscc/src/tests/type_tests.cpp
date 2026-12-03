@@ -425,8 +425,10 @@ int run_type_tests() {
                 int* saved;
                 int global_value = 40;
                 int* global_ptr = &global_value;
+                long long global_array[4];
+                struct GlobalBox { char tag; long long value; }; GlobalBox global_box;
                 int read(int* p) { return p[0]; }
-                int* static_address() { static int value = 2; return &value; }
+                int* static_address() { static int value[4]; value[3] = 2; return &value[3]; }
                 int* identity(int* p) { return p; }
                 struct Box { int* p; int tag; };
                 int main() {
@@ -440,7 +442,11 @@ int run_type_tests() {
                         static_address() == (int*)(int)static_address()) { return 0; }
                     *global_ptr = fn(saved);
                     *static_address() = *p;
-                    return global_value + *static_address();
+                    global_array[3] = global_value;
+                    global_box.value = *static_address();
+                    if (&global_array[3] == (long long*)(int)&global_array[3] ||
+                        &global_box == (GlobalBox*)(int)&global_box) return 0;
+                    return (int)global_array[3] + (int)global_box.value;
                 }
             )";
             oscc::frontend::Lexer lexer(source, "<pointer-sparse>");
@@ -490,6 +496,11 @@ int run_type_tests() {
             munmap(region, length);
 #endif
         } else {
+#if defined(_WIN32)
+            if (GetEnvironmentVariableA("OSCC_REQUIRE_SPARSE", nullptr, 0) != 0) {
+                check("required production VM sparse memory above 4 GiB", false);
+            } else
+#endif
             std::cout << "  [SKIP] production VM sparse memory above 4 GiB unavailable\n";
         }
     }

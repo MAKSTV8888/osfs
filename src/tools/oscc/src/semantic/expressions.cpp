@@ -435,13 +435,6 @@ namespace oscc::semantic {
             }
 
             Type object_type = analyze_expression(*node.object);
-            if (!_allow_extended_aggregates && node.object->kind == ExprKind::IDENTIFIER) {
-                const auto& id = static_cast<const IdentifierExpr&>(*node.object);
-                VariableSymbol symbol{};
-                if (lookup_variable_symbol(id.name, symbol) && symbol.static_storage && is_aggregate_type(symbol.type))
-                    report_error("global or static aggregate storage is not supported by this backend", node.line, node.column);
-            }
-
             if (!is_aggregate_type(object_type)) {
                 report_error(
                     "member access requires struct or union type",

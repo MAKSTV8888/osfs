@@ -30,6 +30,11 @@ int run_struct_tests() {
     check("aggregate function pointer call is diagnosed",
         compile_and_run("struct P { int x; }; int main() { int (*f)(P); P p; return f(p); }").status == RunStatus::SemanticError);
 
+    check("static struct spans slots and persists",
+        compile_and_run("struct S { char a; long long b; int c; }; int f() { static S s; s.b = s.b + 20; s.c = 2; return (int)s.b + s.c; } int main() { f(); return f(); }") == 42);
+    check("static array of structs uses element layout",
+        compile_and_run("struct S { char a; long long b; }; int main() { static S a[3]; a[2].b = 42; return (int)a[2].b; }") == 42);
+
     check("struct basic",
         compile_and_run(R"(
             struct Point {

@@ -85,8 +85,18 @@ int run_pointer_tests() {
     check("global pointer write then postfix update", compile_and_run("char x = -1; int main() { char* p = &x; *p = 40; int old = x++; return old + x; }") == 81);
     check("global pointer initialized before main", compile_and_run("int x = 42; int* p = &x; int main() { return *p; }") == 42);
     check("global address never equals nullptr", compile_and_run("int x; int main() { return &x != nullptr; }") == 1);
-    check("global aggregate member is diagnosed", compile_and_run("struct S { int x; }; S s; int main() { return s.x; }").status == RunStatus::SemanticError);
-    check("static array is diagnosed", compile_and_run("int main() { static int x[2]; return 0; }").status == RunStatus::SemanticError);
+    check("global aggregate is zero initialized and addressable", compile_and_run("struct S { char x; long long y; int z; }; S s; int main() { S* p = &s; p->y = 40; s.z = 2; return s.x + (int)p->y + s.z; }") == 42);
+    check("global arrays span slots and do not alias neighbours", compile_and_run("int before = 3; long long a[4]; int after = 2; int main() { a[3] = 40; return (int)a[3] + after + a[0] + before - 3; }") == 42);
+    check("global array sizeof and pointer", compile_and_run("int a[7]; int main() { a[6] = 42; int* p = a; return sizeof(a) == 28 && p[6] == 42; }") == 1);
+    check("global struct array", compile_and_run("struct S { char c; long long x; }; S a[3]; int main() { a[2].x = 42; return (int)a[2].x; }") == 42);
+    check("global array oversized is diagnosed", compile_and_run("long long a[257]; int main() { return 0; }").status == RunStatus::SemanticError);
+    check("global array overflows storage is diagnosed", compile_and_run("int a[4294967295]; int main() { return 0; }").status == RunStatus::SemanticError);
+    check("combined global storage beyond VM limit fails image construction", compile_and_run("long long a[200]; long long b[100]; int main() { return 0; }").status == RunStatus::ImageError);
+    check("global array zero bound is diagnosed", compile_and_run("int a[0]; int main() { return 0; }").status == RunStatus::ParseError);
+    check("static array is zero initialized and persists", compile_and_run("int f() { static int x[5]; x[4] = x[4] + 21; return x[4] + x[0]; } int main() { f(); return f(); }") == 42);
+    check("static array sizeof and pointer stride", compile_and_run("int main() { static long long a[3]; a[2] = 42; long long* p = a; return sizeof(a) == 24 && *(p + 2) == 42; }") == 1);
+    check("oversized static array is diagnosed", compile_and_run("int main() { static long long a[257]; return 0; }").status == RunStatus::SemanticError);
+    check("array size overflow is diagnosed", compile_and_run("int main() { static int a[4294967296]; return 0; }").status == RunStatus::ParseError);
     check("local shadows global for address", compile_and_run("int x; int main() { int x = 42; int* p = &x; return *p; }") == 42);
     check("pointer subtraction and ordering", compile_and_run(R"(
         int main() { int a[4]; int* x = a + 3; int* y = a + 1; return (x - y) + (x > y) * 40; }

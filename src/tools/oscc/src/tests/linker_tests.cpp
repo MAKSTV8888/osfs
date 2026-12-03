@@ -536,7 +536,7 @@ int run_linker_tests() {
             function.instruction_count = UINT32_MAX;
             std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
             if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 5;
+            bad = header; bad.version = 6;
             auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
             return link_fails({ old }, "unsupported object file version");
         }());
@@ -613,6 +613,74 @@ int run_linker_tests() {
         auto config = runtime::create_default_config(); config.memory_base = memory.data(); config.memory_size = memory.size();
         const auto result = runtime::execute_image(app.data() + range.offset, range.size, config);
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
+    }());
+
+    check("linked imported global arrays retain contiguous storage", [&]() {
+        auto a = compile_module("int before = 9; long long values[4]; int after = 2; int set() { values[3] = 40; return after; }");
+        auto b = compile_module("extern long long values[4]; extern int set(); int main() { int x = set(); return (int)values[3] + x + (int)values[0]; }");
+        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+    }());
+    check("linked imported global struct spans slots", [&]() {
+        auto a = compile_module("struct S { char c; long long x; int y; }; S data; int set() { data.x = 40; data.y = 2; return 0; }");
+        auto b = compile_module("struct S { char c; long long x; int y; }; extern S data; extern int set(); int main() { set(); return (int)data.x + data.y; }");
+        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+    }());
+    check("invalid global span in object is rejected", [&]() {
+        auto a = compile_module("long long values[4]; int main() { return 0; }");
+        if (!a.success) return false;
+        auto object = write_object(a);
+        oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
+        for (uint32_t i = 0; i < h.symbol_count; ++i) {
+            const auto offset = h.symbols_offset + i * sizeof(oscc::codegen::SymbolEntry);
+            oscc::codegen::SymbolEntry s{}; std::memcpy(&s, object.data() + offset, sizeof(s));
+            if (s.kind != static_cast<uint8_t>(oscc::codegen::SymbolKind::GLOBAL)) continue;
+            s.parameter_count = UINT32_MAX; std::memcpy(object.data() + offset, &s, sizeof(s));
+            return link_fails({object}, "invalid object file structure");
+        }
+        return false;
+    }());
+
+    check("global byte size mismatch within one slot rejected", [&]() {
+        auto a = compile_module("char values[7];");
+        auto b = compile_module("extern char values[8]; int main() { return values[0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "global storage size mismatch");
+    }());
+
+    check("global storage span mismatch rejected", [&]() {
+        auto a = compile_module("long long values[4]; int set() { return 0; }");
+        auto b = compile_module("extern long long values[5]; int main() { return (int)values[0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "global storage size mismatch");
+    }());
+
+    check("object rejects shuffled private slots", [&]() {
+        auto a = compile_module("int main() { static int a[5]; return a[0]; }");
+        if (!a.success) return false;
+        auto object = write_object(a);
+        oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
+        std::vector<uint64_t> locals;
+        for (uint32_t i = 0; i < h.symbol_count; ++i) {
+            const auto offset = h.symbols_offset + i * sizeof(oscc::codegen::SymbolEntry);
+            oscc::codegen::SymbolEntry s{}; std::memcpy(&s, object.data() + offset, sizeof(s));
+            if (s.binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) locals.push_back(offset);
+        }
+        if (locals.size() < 2) return false;
+        oscc::codegen::SymbolEntry first{}, second{};
+        std::memcpy(&first, object.data() + locals[0], sizeof(first));
+        std::memcpy(&second, object.data() + locals[1], sizeof(second));
+        std::memcpy(object.data() + locals[0], &second, sizeof(second));
+        std::memcpy(object.data() + locals[1], &first, sizeof(first));
+        return link_fails({object}, "invalid object file structure");
+    }());
+
+    check("linked private static arrays retain contiguous storage", [&]() {
+        auto a = compile_module("int f() { static long long a[4]; a[3] = a[3] + 20; return (int)a[3]; }");
+        auto b = compile_module("extern int f(); int main() { static int b[7]; b[6] = 2; f(); return f() + b[6]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked private static struct spans slots", [&]() {
+        auto a = compile_module("struct S { char a; long long b; int c; }; int f() { static S s; s.b = 40; s.c = 2; return (int)s.b + s.c; }");
+        auto b = compile_module("extern int f(); int main() { return f(); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
     }());
 
     check("linked global address and partial writes", [&]() {

@@ -146,7 +146,7 @@ namespace oscc::experiment {
                 result.functions.resize(_source.functions.size() + 1);
                 for (size_t i = 0; i < _source.globals.size(); ++i) {
                     const auto& global = _source.globals[i];
-                    if (!global || global->is_extern || (!numeric_scalar(global->type) && !value_pointer(global->type))) {
+                    if (!global || global->is_extern || global->array_size || (!numeric_scalar(global->type) && !value_pointer(global->type))) {
                         return fail(error, "unsupported global declaration");
                     }
                     const int32_t offset = static_cast<int32_t>(8 + i * 8);

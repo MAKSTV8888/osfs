@@ -1,4 +1,5 @@
 #include <oscc/semantic/semantic_analyzer.h>
+#include <runtime/exec_context.h>
 
 namespace oscc::semantic {
 
@@ -92,8 +93,11 @@ namespace oscc::semantic {
                 }
             }
 
-            if (!_allow_extended_aggregates && node.is_static && (node.array_size > 0 || is_aggregate_type(node.type)))
-                report_error("static arrays and aggregates are not supported by this backend", node.line, node.column);
+            if (!_allow_extended_aggregates && node.is_static && (node.array_size > 0 || is_aggregate_type(node.type))) {
+                const uint64_t bytes = uint64_t{compute_type_size(node.type)} * (node.array_size ? node.array_size : 1);
+                if (bytes == 0 || bytes > uint64_t{runtime::MAX_GLOBALS} * 8)
+                    report_error("static object exceeds available global storage", node.line, node.column);
+            }
 
             if (node.array_size > 0) {
                 if (is_void_type(node.type)) {

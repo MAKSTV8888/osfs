@@ -8,7 +8,7 @@ namespace oscc::codegen {
     constexpr uint32_t OBJECT_MAGIC = 0x424F5043;
 
     // C+ Object file format version
-    constexpr uint32_t OBJECT_VERSION = 6;
+    constexpr uint32_t OBJECT_VERSION = 7;
 
     // Object-only pseudo-instruction: PUSH_CONST whose operand identifies a
     // function symbol. The linker resolves it to index + 1 and emits PUSH_CONST;
@@ -103,10 +103,10 @@ namespace oscc::codegen {
         // Unused for imports and globals.
         uint32_t payload_index;
 
-        // Reserved for future use
+        // Reserved for functions; exact object byte size for globals.
         uint32_t reserved;
 
-        // Parameter count for functions, 0 for globals
+        // Parameter count for functions; contiguous eight-byte slot count for globals
         uint32_t parameter_count;
     };
 

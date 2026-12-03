@@ -538,6 +538,7 @@ namespace oscc::frontend {
     struct GlobalVar {
         Type type;
         std::string name;
+        uint32_t array_size = 0;
         ExprPtr initializer;
         bool is_extern;
         uint32_t line;

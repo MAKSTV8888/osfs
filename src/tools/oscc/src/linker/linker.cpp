@@ -37,6 +37,7 @@ namespace oscc::linker {
             // Symbol kind and serialized parameter count (not a full type signature).
             oscc::codegen::SymbolKind kind;
             uint32_t parameter_count;
+            uint32_t global_bytes;
         };
 
         std::string read_symbol_name(
@@ -112,6 +113,8 @@ namespace oscc::linker {
             std::vector<bool> payloads(h.function_count, false);
             std::unordered_set<uint32_t> function_indices;
             std::unordered_set<uint32_t> global_indices;
+            bool seen_local = false;
+            uint32_t last_local = 0;
             if (h.init_function_payload_index != INVALID_SYMBOL_INDEX) {
                 if (h.init_function_payload_index >= h.function_count ||
                     functions[h.init_function_payload_index].parameter_count != 0) return false;
@@ -120,20 +123,34 @@ namespace oscc::linker {
             const auto* symbols = get_symbols(object);
             for (uint32_t i = 0; i < h.symbol_count; ++i) {
                 const auto& s = symbols[i];
-                if (s.reserved || !s.name_length || (s.name_offset > h.names_size || s.name_length > h.names_size - s.name_offset) ||
+                if (!s.name_length || (s.name_offset > h.names_size || s.name_length > h.names_size - s.name_offset) ||
                     s.object_index == INVALID_SYMBOL_INDEX ||
                     (s.kind != static_cast<uint8_t>(SymbolKind::FUNCTION) && s.kind != static_cast<uint8_t>(SymbolKind::GLOBAL)) ||
                     (s.binding != static_cast<uint8_t>(SymbolBinding::EXPORT) && s.binding != static_cast<uint8_t>(SymbolBinding::IMPORT) &&
                         !(s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL) && s.kind == static_cast<uint8_t>(SymbolKind::GLOBAL)))) return false;
-                auto& indices = s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) ? function_indices : global_indices;
-                if (!indices.insert(static_cast<uint32_t>(s.object_index)).second) return false;
+                if (seen_local && s.binding != static_cast<uint8_t>(SymbolBinding::LOCAL)) return false;
+                if (s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL)) {
+                    if (seen_local && s.object_index != last_local + 1) return false;
+                    seen_local = true;
+                    last_local = s.object_index;
+                }
+                if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION)) {
+                    if (s.reserved || !function_indices.insert(static_cast<uint32_t>(s.object_index)).second) return false;
+                } else {
+                    const uint32_t start = s.object_index;
+                    const uint32_t count = s.parameter_count;
+                    if (!s.reserved || count != (uint64_t{s.reserved} + 7) / 8 || !count ||
+                        start >= runtime::MAX_GLOBALS || count > runtime::MAX_GLOBALS - start ||
+                        (s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL) && count != 1)) return false;
+                    for (uint32_t n = 0; n < count; ++n)
+                        if (!global_indices.insert(start + n).second) return false;
+                }
                 if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) && s.binding == static_cast<uint8_t>(SymbolBinding::EXPORT)) {
                     if (s.payload_index >= h.function_count || payloads[s.payload_index] ||
                         functions[s.payload_index].parameter_count != s.parameter_count) return false;
                     payloads[s.payload_index] = true;
                 }
-                else if (s.payload_index != INVALID_SYMBOL_INDEX ||
-                         (s.kind == static_cast<uint8_t>(SymbolKind::GLOBAL) && s.parameter_count != 0)) return false;
+                else if (s.payload_index != INVALID_SYMBOL_INDEX) return false;
             }
             for (bool mapped : payloads) if (!mapped) return false;
             return true;
@@ -223,7 +240,7 @@ namespace oscc::linker {
                 if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::LOCAL)) ++global_count;
                 else if (symbols[i].binding == static_cast<uint8_t>(oscc::codegen::SymbolBinding::EXPORT)) {
                     if (symbols[i].kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) ++function_count;
-                    else ++global_count;
+                    else global_count += symbols[i].parameter_count;
                 }
             }
             if (h.init_function_payload_index != oscc::codegen::INVALID_SYMBOL_INDEX) {
@@ -276,12 +293,14 @@ namespace oscc::linker {
                 resolved.payload_index = symbol.payload_index;
                 resolved.kind = kind;
                 resolved.parameter_count = symbol.parameter_count;
+                resolved.global_bytes = symbol.reserved;
 
                 if (kind == oscc::codegen::SymbolKind::FUNCTION) {
                     resolved.final_index = next_function_index++;
                 }
                 else {
-                    resolved.final_index = next_global_index++;
+                    resolved.final_index = next_global_index;
+                    next_global_index += symbol.parameter_count;
                 }
 
                 global_symbols.emplace(name, resolved);
@@ -348,9 +367,11 @@ namespace oscc::linker {
                     add_error("symbol kind mismatch: " + name);
                     return {};
                 }
-                if (kind == oscc::codegen::SymbolKind::FUNCTION &&
-                    symbol.parameter_count != resolved.parameter_count) {
-                    add_error("function parameter count mismatch: " + name);
+                if (symbol.parameter_count != resolved.parameter_count ||
+                    (kind == oscc::codegen::SymbolKind::GLOBAL && symbol.reserved != resolved.global_bytes)) {
+                    add_error(kind == oscc::codegen::SymbolKind::FUNCTION
+                        ? "function parameter count mismatch: " + name
+                        : "global storage size mismatch: " + name);
                     return {};
                 }
 

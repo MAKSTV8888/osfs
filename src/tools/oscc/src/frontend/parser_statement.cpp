@@ -2,24 +2,6 @@
 
 namespace oscc::frontend {
 
-    namespace {
-
-        int64_t parse_int_literal_value(const std::string& text) {
-            int64_t value = 0;
-
-            for (char ch : text) {
-                if (ch < '0' || ch > '9') {
-                    break;
-                }
-
-                value = value * 10 + static_cast<int64_t>(ch - '0');
-            }
-
-            return value;
-        }
-
-    } // namespace
-
     StmtPtr Parser::parse_statement() {
         if (check(TokenType::LBRACE)) {
             return parse_block_statement();
@@ -193,7 +175,20 @@ namespace oscc::frontend {
                 return nullptr;
             }
 
-            array_size = static_cast<uint32_t>(parse_int_literal_value(_current_token.value));
+            uint64_t size = 0;
+            for (char ch : _current_token.value) {
+                const uint64_t digit = static_cast<uint64_t>(ch - '0');
+                if (digit > 9 || size > (UINT32_MAX - digit) / 10) {
+                    add_error("array size is out of range", _current_token.line, _current_token.column);
+                    return nullptr;
+                }
+                size = size * 10 + digit;
+            }
+            if (size == 0) {
+                add_error("array size must be positive", _current_token.line, _current_token.column);
+                return nullptr;
+            }
+            array_size = static_cast<uint32_t>(size);
             advance();
 
             if (!expect(TokenType::RBRACKET)) {
