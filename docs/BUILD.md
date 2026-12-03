@@ -16,18 +16,18 @@ Last updated: 2026-12-02
 `.github/workflows/compiler-tests.yml` запускает CMake/CTest на Linux, а на
 Windows — полную Debug x64 Visual Studio solution с MASM, `oscc --test
 --no-bench`, frontend CLI regressions и отдельную CMake/CTest сборку MSVC с
-reference VM и экспериментальным VM64 core. Workflow также можно запустить
+reference VM, экспериментальным VM64 core и тестовым мостом компилятора. Workflow также можно запустить
 вручную через Actions. Это не performance benchmark и не полное сравнение
 MASM с reference VM на одинаковых image. Результат нового workflow нужно
 смотреть в Actions: наличие файла само по себе не доказывает успех.
 
-На commit `48c01ac` GitHub Actions сообщил success для Linux reference и
+На commit `8394c7b` GitHub Actions сообщил success для Linux reference и
 Windows: чистая сборка solution/MSVC/MASM, `oscc --test --no-bench`, CLI
-regressions и CMake/CTest на MSVC, включая TV64 и VM64 core. Подробный лог
-задания в этой среде не загрузился; отдельные цифры Windows и факт выделения
-sparse mapping выше 4 ГиБ не утверждаем (этот тест допускает SKIP). Это ещё
-не проверка VM64 с compiler или MASM: в CMake они работают отдельно. Более
-свежие commits должны проходить собственные workflow runs.
+regressions и CMake/CTest на MSVC, включая TV64, VM64 core и тестовый мост
+компилятора. Подробный лог задания в этой среде не загрузился; отдельные
+цифры Windows и факт выделения sparse mapping выше 4 ГиБ не утверждаем
+(этот тест допускает SKIP). MASM выполняет только старый OSVM v2, а не VM64.
+Более свежие commits должны проходить собственные workflow runs.
 
 ## Windows / Visual Studio
 
@@ -66,7 +66,7 @@ src/system/kernel/src/debug/trace.cpp
 Причиной был шаблонный `.gitignore`: он игнорировал каталоги `debug/`.
 В коммите `67a34a0` оба файла восстановлены, а source directory добавлена
 в исключения `.gitignore`. Пользователь сообщил о сборке solution на
-Windows; подробный лог и clean build отдельно не проверялись.
+Windows; чистая сборка solution также прошла в GitHub Actions.
 
 ## CMake: compiler и reference VM tests
 
@@ -80,24 +80,23 @@ ctest --test-dir build --output-on-failure
 
 На Windows с Visual Studio generator вместо первого вызова использовать
 `cmake -S . -B build -A x64`, а к двум следующим добавить `--config Debug`
-для сборки и `-C Debug` для CTest соответственно. Этот Windows-путь пока
-не проверен в данной среде.
+для сборки и `-C Debug` для CTest соответственно. Этот путь проверяется
+в GitHub Actions на Windows/MSVC.
 
 CMake собирает `oscc` с переносимым C++ reference interpreter для текущего
 OSVM v2. Это временный инструмент миграции и тестирования, а не обещание
 поддерживать 32-битные приложения в будущей ОС. В Visual Studio solution
 по-прежнему используется MASM; `execute.asm` не менялся.
 
-Проверено 2026-12-02 на Linux, GCC 12.2, Debug и Release: восемь CTest-групп;
-`oscc --test --no-bench` — **387 passed, 0 failed**, 19 CLI regressions,
+Проверено 2026-12-02 на Linux, GCC 12.2, Debug и Release: девять CTest-групп;
+`oscc --test --no-bench` — **405 passed, 0 failed**, 19 CLI regressions,
 18 проверок старой reference VM, контракт препроцессора, проверки LLP64/memory
-helpers и отдельный экспериментальный VM64 core (**98 проверок**, включая
-8192 арифметических property checks и 16384 conversion round trips),
-а также 29 проверок тестового формата TV64, включая 5000 мутаций. Восемь групп также прошли ASan/UBSan.
-На Linux реально выделен sparse mapping и проверен доступ выше 4 ГиБ;
-тест явно печатает SKIP, если в данном окружении mapping недоступен.
-Подробности VM64 — `VM64_EXPERIMENT.md`. Новые изменения не проверены на
-Windows; пользовательский результат для предыдущего коммита — ниже.
+helpers, VM64 core (**98 проверок**, включая 8192 арифметических property
+checks и 16384 conversion round trips), 29 проверок TV64, включая 5000
+мутаций, и 100 проверок тестового AST → VM64 моста. Девять групп также
+прошли ASan/UBSan. На Linux реально выделен sparse mapping и проверен доступ
+выше 4 ГиБ; тест явно печатает SKIP, если mapping недоступен. Подробности и
+ограничения моста — `VM64_EXPERIMENT.md`.
 
 CTest пропускает speed benchmark; `oscc --test` без `--no-bench` сохраняет
 его. Harness создаёт отдельный каталог в системном temporary directory для
@@ -153,14 +152,15 @@ oscc --test [--no-bench]
 ### Что ещё не сделано
 
 - Старая reference VM и MASM следуют 32-битной value/address model; пробный
-  VM64 ещё не подключён к compiler/image/MASM и не определяет конечный ABI.
+  VM64 не подключён к production compiler/image/MASM и не определяет ABI;
+  отдельный AST → VM64 мост и TV64 являются только тестовыми прототипами.
 - Оба старых backend прошли по 369 проверок на разных компьютерах; детального
   сравнения одинаковых изображений и ошибочных случаев ещё нет. Reference
   намеренно ограничивает неверные memory/global accesses и переполнение
   деления, где MASM может аварийно завершиться.
 - Harness теперь отделяет status от exit code; lexer, compilation и VM errors
   не должны совпадать с результатом успешной программы. Нужны дальнейшие
-  regression tests и Windows проверка обновлённого harness.
+  regression tests и расширение проверок на Windows.
 - Нужны ABI/layout tests и перенос обоих backend на согласованный контракт.
 
 Отчёт пользователя не заменяет clean build с сохранённым логом. GoogleTest
