@@ -133,8 +133,7 @@ compiler 569/0; ASan/UBSan CTest 10/10. [CI 47131477571](https://github.com/MAKS
 операции с указателями. Для представимых struct/union подключён default MSVC
 x64 layout с padding и выравниванием локальных объектов; вложенные и циклические
 типы проверяются. Исправлена область видимости static locals. Linux Debug:
-CTest 10/10 и compiler 589/0; ASan/UBSan CTest 10/10. Windows CI на новых
-изменениях ещё выполняется.
+CTest 10/10 и compiler 589/0; ASan/UBSan CTest 10/10. [CI 47138523145](https://github.com/MAKSTV8888/osfs/actions/runs/47138523145) успешно прошёл Linux и Windows/MSVC/MASM на `4c86420`. Выполнение sparse high-address теста под Windows и сквозной путь через MASM отдельно не подтверждены.
 
 **Не считать этап законченным:** глобальные и static слоты основной VM не
 находятся в адресуемой гостевой памяти. Production frontend теперь отвергает
