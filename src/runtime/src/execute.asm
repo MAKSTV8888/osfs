@@ -29,6 +29,9 @@ CTX_SYSCALL         equ 104
 CTX_USER_DATA       equ 112
 CTX_EXIT_CODE       equ 120
 CTX_ERROR_CODE      equ 124
+CTX_RETURN_VALUE    equ 128
+CTX_MAX_STACK       equ 136
+CTX_MAX_FRAMES      equ 140
 
 ; Frame layout (32 bytes)
 FRAME_FUNC_INDEX    equ 0
@@ -382,7 +385,7 @@ dispatch:
     ; ==================== STACK ====================
 
 op_push_const:
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     movsxd rcx, r14d
     movsxd rax, edx
@@ -399,7 +402,7 @@ op_pop:
 op_dup:
     cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     movsxd rcx, r14d
     mov rax, qword ptr [r13 + rcx*8 - 8]
@@ -422,7 +425,7 @@ op_swap:
     ; ==================== GLOBALS ====================
 
 op_load_global:
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     cmp edx, MAX_GLOBALS
     jae err_invalid_local
@@ -1356,8 +1359,15 @@ do_call:
     mov r8, qword ptr [r12 + CTX_FUNCTIONS]
     lea r8, [r8 + rcx]
 
-    ; Pop params from stack
+    ; Parameter slots must fit the frame before touching guest memory.
     mov ecx, dword ptr [r8 + FUNC_PARAM_COUNT]
+    mov edx, ecx
+    shl rdx, 3
+    mov r10d, dword ptr [r8 + FUNC_FRAME_SIZE]
+    cmp rdx, r10
+    ja err_invalid_bc
+
+    ; Pop params from stack
     mov edx, r14d
     sub edx, dword ptr [rsi + FRAME_STACK_BASE]
     cmp edx, ecx
@@ -1366,7 +1376,7 @@ do_call:
 
     ; Check frame limit
     mov ecx, dword ptr [r12 + CTX_FRAME_COUNT]
-    cmp ecx, MAX_FRAMES
+    cmp ecx, dword ptr [r12 + CTX_MAX_FRAMES]
     jge err_stack_over
 
     ; New frame = frames + frame_count * FRAME_SIZE
@@ -1415,11 +1425,6 @@ call_no_frame_mem:
 call_copy_params:
     ; Copy complete eight-byte argument slots into the frame.
     mov ecx, dword ptr [r8 + FUNC_PARAM_COUNT]
-    mov edx, ecx
-    shl rdx, 3
-    mov eax, dword ptr [r8 + FUNC_FRAME_SIZE]
-    cmp rdx, rax
-    ja err_invalid_bc
     test ecx, ecx
     jz call_done
 
@@ -1474,7 +1479,7 @@ op_ret_no_value:
     jle op_ret_exit
 
     ; Push return value
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     movsxd rcx, r14d
     mov qword ptr [r13 + rcx*8], rax
@@ -1482,6 +1487,7 @@ op_ret_no_value:
     jmp dispatch
 
 op_ret_exit:
+    mov qword ptr [r12 + CTX_RETURN_VALUE], rax
     mov dword ptr [r12 + CTX_EXIT_CODE], eax
     mov dword ptr [r12 + CTX_ERROR_CODE], ERR_NONE
     jmp done
@@ -1512,8 +1518,9 @@ op_halt:
     cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle op_halt_no_val
     movsxd rcx, r14d
-    mov eax, dword ptr [r13 + rcx*8 - 8]
+    mov rax, qword ptr [r13 + rcx*8 - 8]
 op_halt_no_val:
+    mov qword ptr [r12 + CTX_RETURN_VALUE], rax
     mov dword ptr [r12 + CTX_EXIT_CODE], eax
     mov dword ptr [r12 + CTX_ERROR_CODE], ERR_NONE
     jmp done
@@ -1780,7 +1787,7 @@ op_alloca:
     mov qword ptr [r12 + CTX_HEAP_TOP], rax
 
     ; Push address
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     movsxd rcx, r14d
     mov qword ptr [r13 + rcx*8], rdx
@@ -1792,7 +1799,7 @@ op_load_string:
     jl err_invalid_local
     cmp edx, dword ptr [r12 + CTX_STRING_COUNT]
     jge err_invalid_local
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
 
     mov rax, qword ptr [r12 + CTX_STRING_ADDRS]
@@ -1804,7 +1811,7 @@ op_load_string:
     jmp dispatch
 
 op_load_local_addr:
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     get_current_frame
     mov rax, qword ptr [rsi + FRAME_BASE_PTR]
@@ -1920,6 +1927,8 @@ op_fcmp_lt:
     movss xmm0, dword ptr [r13 + rcx*8 - 8]
     comiss xmm0, dword ptr [r13 + rcx*8]
     setb al
+    setnp dl
+    and al, dl
     movzx eax, al
     movsxd rax, eax
     mov qword ptr [r13 + rcx*8 - 8], rax
@@ -1950,6 +1959,8 @@ op_fcmp_le:
     movss xmm0, dword ptr [r13 + rcx*8 - 8]
     comiss xmm0, dword ptr [r13 + rcx*8]
     setbe al
+    setnp dl
+    and al, dl
     movzx eax, al
     movsxd rax, eax
     mov qword ptr [r13 + rcx*8 - 8], rax
@@ -2007,7 +2018,7 @@ op_fneg:
     ; ==================== LOCAL FAST PATH ====================
 
 op_load_local_32:
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     get_current_frame
     test rbx, rbx
@@ -2052,7 +2063,7 @@ op_store_local_32:
     jmp dispatch
 
 op_inc_local:
-    cmp r14d, MAX_STACK
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     get_current_frame
     test rbx, rbx
@@ -2083,8 +2094,9 @@ exit_success:
     test r14d, r14d
     jle exit_no_val
     movsxd rcx, r14d
-    mov eax, dword ptr [r13 + rcx*8 - 8]
+    mov rax, qword ptr [r13 + rcx*8 - 8]
 exit_no_val:
+    mov qword ptr [r12 + CTX_RETURN_VALUE], rax
     mov dword ptr [r12 + CTX_EXIT_CODE], eax
     mov dword ptr [r12 + CTX_ERROR_CODE], ERR_NONE
     jmp done

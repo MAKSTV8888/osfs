@@ -76,8 +76,8 @@ int main() {
     value("float conversion", execute({ins(Opcode::PUSH_CONST, 42), ins(Opcode::I2F),
         ins(Opcode::F2I), ins(Opcode::RET)}), 42);
     const int32_t nan = std::bit_cast<int32_t>(0x7fc00000u);
-    value("MASM unordered float comparison", execute({ins(Opcode::PUSH_CONST, nan),
-        ins(Opcode::PUSH_CONST, 0), ins(Opcode::FCMP_LT), ins(Opcode::RET)}), 1);
+    value("unordered float comparison", execute({ins(Opcode::PUSH_CONST, nan),
+        ins(Opcode::PUSH_CONST, 0), ins(Opcode::FCMP_LT), ins(Opcode::RET)}), 0);
     error("underflow", execute({ins(Opcode::POP)}), runtime::ErrorCode::StackUnderflow);
     error("division by zero", execute({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, 0),
         ins(Opcode::DIV)}), runtime::ErrorCode::DivisionByZero);

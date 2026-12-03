@@ -72,6 +72,11 @@ namespace runtime {
         // Result (written by execute_internal)
         int32_t exit_code;
         int32_t error_code;
+        int64_t return_value;
+
+        // Effective limits, bounded by MAX_STACK and MAX_FRAMES.
+        uint32_t max_stack_size;
+        uint32_t max_call_depth;
     };
 
 } // namespace runtime

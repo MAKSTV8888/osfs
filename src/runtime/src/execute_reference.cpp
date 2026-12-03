@@ -28,7 +28,7 @@ namespace runtime {
             return false;
         };
         auto push = [&](int64_t value) {
-            if (top >= static_cast<int32_t>(MAX_STACK)) {
+            if (top >= static_cast<int32_t>(ctx->max_stack_size)) {
                 fail(ErrorCode::StackOverflow);
                 return false;
             }
@@ -163,10 +163,9 @@ namespace runtime {
                 case Opcode::FDIV: result = std::bit_cast<int32_t>(fa / fb); break;
                 case Opcode::FCMP_EQ: result = fa == fb; break;
                 case Opcode::FCMP_NE: result = fa != fb; break;
-                // MASM's comiss/setb and setbe also return true for unordered values.
-                case Opcode::FCMP_LT: result = std::isunordered(fa, fb) || fa < fb; break;
+                case Opcode::FCMP_LT: result = fa < fb; break;
                 case Opcode::FCMP_GT: result = fa > fb; break;
-                case Opcode::FCMP_LE: result = std::isunordered(fa, fb) || fa <= fb; break;
+                case Opcode::FCMP_LE: result = fa <= fb; break;
                 case Opcode::FCMP_GE: result = fa >= fb; break;
                 default: break;
                 }
@@ -284,12 +283,12 @@ namespace runtime {
                 }
                 if (target < 0 || static_cast<uint32_t>(target) >= ctx->function_count) { fail(ErrorCode::InvalidFunction); break; }
                 const Function& callee = ctx->functions[target];
+                if (static_cast<uint64_t>(callee.parameter_count) * 8 > callee.frame_size) { fail(ErrorCode::InvalidBytecode); break; }
                 if (callee.parameter_count > static_cast<uint32_t>(top - frame.stack_base)) { fail(ErrorCode::StackUnderflow); break; }
-                if (ctx->frame_count >= static_cast<int32_t>(MAX_FRAMES) || callee.frame_size > ctx->sp ||
+                if (ctx->frame_count >= static_cast<int32_t>(ctx->max_call_depth) || callee.frame_size > ctx->sp ||
                     ctx->sp - callee.frame_size < ctx->heap_top) { fail(ErrorCode::StackOverflow); break; }
                 const uint64_t base = ctx->sp - callee.frame_size;
                 if (callee.frame_size && !memory(base, callee.frame_size)) break;
-                if (static_cast<uint64_t>(callee.parameter_count) * 8 > callee.frame_size) { fail(ErrorCode::InvalidBytecode); break; }
                 top -= static_cast<int32_t>(callee.parameter_count);
                 Frame& next = ctx->frames[ctx->frame_count++];
                 next = Frame{ static_cast<uint32_t>(target), 0, base, ctx->sp, top };
@@ -307,11 +306,14 @@ namespace runtime {
                 const int64_t value = top > frame.stack_base ? stack[top - 1] : 0;
                 top = frame.stack_base;
                 ctx->sp = frame.saved_sp;
-                if (--ctx->frame_count == 0) { ctx->exit_code = low32(value); return; }
+                if (--ctx->frame_count == 0) { ctx->return_value = value; ctx->exit_code = low32(value); return; }
                 push(value);
                 break;
             }
-            case Opcode::HALT: ctx->exit_code = top > frame.stack_base ? low32(stack[top - 1]) : 0; return;
+            case Opcode::HALT:
+                ctx->return_value = top > frame.stack_base ? stack[top - 1] : 0;
+                ctx->exit_code = low32(ctx->return_value);
+                return;
             case Opcode::SYSCALL: syscall_bridge(ctx, operand); break;
             case Opcode::LOAD_STRING:
                 if (operand < 0 || static_cast<uint32_t>(operand) >= ctx->string_count) fail(ErrorCode::InvalidLocalIndex);

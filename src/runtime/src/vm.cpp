@@ -15,6 +15,13 @@ static_assert(sizeof(runtime::Frame) == 32);
 static_assert(offsetof(runtime::Frame, base_pointer) == 8);
 static_assert(offsetof(runtime::Frame, saved_sp) == 16);
 static_assert(offsetof(runtime::Frame, stack_base) == 24);
+static_assert(sizeof(runtime::Function) == 24);
+static_assert(offsetof(runtime::Function, instructions) == 0);
+static_assert(offsetof(runtime::Function, instruction_count) == 8);
+static_assert(offsetof(runtime::Function, parameter_count) == 12);
+static_assert(offsetof(runtime::Function, frame_size) == 16);
+static_assert(sizeof(runtime::Instruction) == 5);
+static_assert(offsetof(runtime::Instruction, operand) == 1);
 static_assert(static_cast<int>(shared::vm::Opcode::ADD_I64) == 61);
 static_assert(static_cast<int>(shared::vm::Opcode::SUB_I64) == 62);
 static_assert(static_cast<int>(shared::vm::Opcode::MUL_I64) == 63);
@@ -76,6 +83,9 @@ static_assert(offsetof(runtime::ExecContext, syscall_handler) == 104);
 static_assert(offsetof(runtime::ExecContext, user_data) == 112);
 static_assert(offsetof(runtime::ExecContext, exit_code) == 120);
 static_assert(offsetof(runtime::ExecContext, error_code) == 124);
+static_assert(offsetof(runtime::ExecContext, return_value) == 128);
+static_assert(offsetof(runtime::ExecContext, max_stack_size) == 136);
+static_assert(offsetof(runtime::ExecContext, max_call_depth) == 140);
 
 namespace runtime {
 
@@ -151,9 +161,10 @@ namespace runtime {
             return result;
         }
 
-        ExecResult make_success(int32_t exit_code) {
+        ExecResult make_success(int64_t value) {
             ExecResult result{};
-            result.exit_code = exit_code;
+            result.exit_code = std::bit_cast<int32_t>(static_cast<uint32_t>(value));
+            result.return_value = value;
             result.success = true;
             result.error_code = static_cast<int32_t>(ErrorCode::None);
             return result;
@@ -181,7 +192,8 @@ namespace runtime {
         std::memset(_frames.get(), 0, sizeof(Frame) * MAX_FRAMES);
         std::memset(_globals.get(), 0, sizeof(int64_t) * MAX_GLOBALS);
 
-        if (_config.memory_size > (std::numeric_limits<size_t>::max)() || _config.heap_start > _config.memory_size) {
+        if (_config.memory_size > (std::numeric_limits<size_t>::max)() || _config.heap_start > _config.memory_size ||
+            _config.max_stack_size > MAX_STACK || _config.max_call_depth > MAX_FRAMES) {
             return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
         }
 
@@ -211,8 +223,13 @@ namespace runtime {
         ctx.user_data = _config.user_data;
         ctx.exit_code = 0;
         ctx.error_code = static_cast<int32_t>(ErrorCode::None);
+        ctx.max_stack_size = _config.max_stack_size ? _config.max_stack_size : MAX_STACK;
+        ctx.max_call_depth = _config.max_call_depth ? _config.max_call_depth : MAX_FRAMES;
 
         const Function& entry = module.functions[module.entry_function];
+        if (entry.parameter_count != 0) {
+            return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+        }
 
         Frame& frame = ctx.frames[0];
         frame.function_index = module.entry_function;
@@ -247,7 +264,7 @@ namespace runtime {
             return make_fail(ctx.error_code);
         }
 
-        return make_success(ctx.exit_code);
+        return make_success(ctx.return_value);
     }
 
     VMConfig create_default_config() {

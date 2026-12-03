@@ -32,14 +32,17 @@ namespace runtime {
 
         // Optional error code
         int32_t error_code;
+
+        // Complete value returned by the entry function; exit_code is its low 32 bits.
+        int64_t return_value;
     };
 
     // Execution configuration for the VM
     struct VMConfig {
-        // Maximum value stack size in 64-bit values
+        // Maximum value stack size in 64-bit values (0 selects the hard limit).
         uint32_t max_stack_size;
 
-        // Maximum call stack depth
+        // Maximum call stack depth (0 selects the hard limit).
         uint32_t max_call_depth;
 
         // Syscall callback used by the VM

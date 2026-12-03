@@ -1,5 +1,9 @@
 #include "test_helpers.h"
 
+#include <bit>
+#include <cstdint>
+#include <limits>
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -194,6 +198,121 @@ int run_type_tests() {
             ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
             ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD), ins(Opcode::PUSH_CONST, 0),
             ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+    }
+
+    {
+        // Exercise the full runtime result and call contract through the same
+        // image path used by the Windows MASM backend.
+        using shared::vm::Opcode;
+        const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
+        const auto run = [](std::vector<oscc::vm::Instruction> code,
+                            std::vector<oscc::vm::Instruction> callee = {}, uint32_t params = 0,
+                            uint32_t frame_size = 0, uint32_t stack_limit = 0, uint32_t frame_limit = 0,
+                            uint32_t entry_params = 0) {
+            oscc::vm::BytecodeModule module{};
+            module.functions.push_back({"main", std::move(code), entry_params, entry_params * 8});
+            if (!callee.empty()) module.functions.push_back({"callee", std::move(callee), params, frame_size});
+            oscc::codegen::ImageWriter writer;
+            const auto image = writer.write_runtime_image(module, {});
+            std::vector<uint8_t> memory(1024, 0);
+            auto config = runtime::create_default_config();
+            config.memory_base = memory.data();
+            config.memory_size = memory.size();
+            config.heap_start = 8;
+            config.max_stack_size = stack_limit;
+            config.max_call_depth = frame_limit;
+            return runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
+        };
+        for (const Opcode ending : {Opcode::RET, Opcode::HALT}) {
+            const auto result = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+                ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
+                ins(Opcode::PUSH_CONST, 42), ins(Opcode::ADD_I64), ins(ending)});
+            check(ending == Opcode::RET ? "VM entry RET preserves 64-bit result" : "VM HALT preserves 64-bit result",
+                result.success && result.return_value == 0x10000002aLL && result.exit_code == 42);
+        }
+        const auto recursion = run({ins(Opcode::PUSH_CONST, 3), ins(Opcode::CALL, 1), ins(Opcode::RET)}, {
+            ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::PUSH_CONST, 0),
+            ins(Opcode::CMP_EQ_I64), ins(Opcode::JMP_IF_TRUE, 13),
+            ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::SUB_I64), ins(Opcode::CALL, 1), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::ADD_I64), ins(Opcode::RET), ins(Opcode::PUSH_CONST, INT32_MAX),
+            ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2),
+            ins(Opcode::MUL_I64), ins(Opcode::RET)}, 1, 8);
+        check("VM recursive 64-bit arguments and returns", recursion.success && recursion.return_value == 0x100000003LL);
+        const auto indirect = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
+            ins(Opcode::PUSH_CONST, 1), ins(Opcode::CALL_INDIRECT), ins(Opcode::RET)},
+            {ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::RET)}, 1, 8);
+        check("VM indirect call preserves 64-bit argument and return", indirect.success && indirect.return_value == 0x100000000LL);
+        const auto stack_over = run({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, 2),
+            ins(Opcode::PUSH_CONST, 3), ins(Opcode::RET)}, {}, 0, 0, 2);
+        check("VM honors configured operand stack limit", !stack_over.success &&
+            stack_over.error_code == static_cast<int32_t>(runtime::ErrorCode::StackOverflow));
+        const auto depth_over = run({ins(Opcode::CALL, 1), ins(Opcode::RET)},
+            {ins(Opcode::PUSH_CONST, 1), ins(Opcode::RET)}, 0, 0, 0, 1);
+        check("VM honors configured call depth limit", !depth_over.success &&
+            depth_over.error_code == static_cast<int32_t>(runtime::ErrorCode::StackOverflow));
+        const auto bad_layout = run({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, 2),
+            ins(Opcode::CALL, 1), ins(Opcode::RET)}, {ins(Opcode::RET)}, 2, 8);
+        check("VM rejects argument slots outside the frame", !bad_layout.success &&
+            bad_layout.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
+        const auto bad_entry = run({ins(Opcode::RET)}, {}, 0, 0, 0, 0, 1);
+        check("VM rejects entry function parameters", !bad_entry.success &&
+            bad_entry.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
+        const auto bad_limit = run({ins(Opcode::RET)}, {}, 0, 0, 65537);
+        check("VM rejects limits exceeding allocated stack", !bad_limit.success &&
+            bad_limit.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
+        for (const Opcode op : {Opcode::FCMP_LT, Opcode::FCMP_LE}) {
+            const auto result = run({ins(Opcode::PUSH_CONST, 0x7fc00000), ins(Opcode::PUSH_CONST, 0),
+                ins(op), ins(Opcode::RET)});
+            check("VM float unordered comparison", result.success && result.return_value == 0);
+        }
+        // Construct full-width values using the existing 32-bit immediate
+        // encoding; the future image/constant format is a separate step.
+        const auto push_u64 = [&](std::vector<oscc::vm::Instruction>& code, uint64_t value) {
+            code.push_back(ins(Opcode::PUSH_CONST, std::bit_cast<int32_t>(static_cast<uint32_t>(value >> 32))));
+            code.push_back(ins(Opcode::U32_TO_I64));
+            code.push_back(ins(Opcode::PUSH_CONST, INT32_MAX));
+            code.push_back(ins(Opcode::PUSH_CONST, 1));
+            code.push_back(ins(Opcode::ADD_I64));
+            code.push_back(ins(Opcode::PUSH_CONST, 2));
+            code.push_back(ins(Opcode::MUL_I64));
+            code.push_back(ins(Opcode::MUL_I64));
+            code.push_back(ins(Opcode::PUSH_CONST, std::bit_cast<int32_t>(static_cast<uint32_t>(value))));
+            code.push_back(ins(Opcode::U32_TO_I64));
+            code.push_back(ins(Opcode::ADD_I64));
+        };
+        bool integer_ok = true;
+        const uint64_t operands[] = {0, 1, 0xffffffffULL, 0x100000000ULL, 0x7fffffffffffffffULL,
+                                     0x8000000000000000ULL, 0x8000000000000001ULL, UINT64_MAX};
+        for (const uint64_t a : operands) {
+            const uint64_t b = 0x100000001ULL;
+            const struct { Opcode op; uint64_t expected; } cases[] = {
+                {Opcode::ADD_I64, a + b}, {Opcode::SUB_I64, a - b}, {Opcode::MUL_I64, a * b},
+                {Opcode::UDIV_I64, a / b}, {Opcode::UMOD_I64, a % b},
+                {Opcode::UCMP_LT_I64, a < b}, {Opcode::CMP_LT_I64, std::bit_cast<int64_t>(a) < std::bit_cast<int64_t>(b)}
+            };
+            for (const auto& c : cases) {
+                std::vector<oscc::vm::Instruction> code;
+                push_u64(code, a); push_u64(code, b); code.push_back(ins(c.op)); code.push_back(ins(Opcode::RET));
+                const auto result = run(std::move(code));
+                integer_ok = integer_ok && result.success && std::bit_cast<uint64_t>(result.return_value) == c.expected;
+            }
+        }
+        check("VM 64-bit integer boundary matrix", integer_ok);
+        bool conversions_ok = true;
+        for (const uint64_t value : operands) {
+            for (const Opcode op : {Opcode::U64_TO_F64, Opcode::U64_TO_F32}) {
+                std::vector<oscc::vm::Instruction> code;
+                push_u64(code, value); code.push_back(ins(op)); code.push_back(ins(Opcode::RET));
+                const auto result = run(std::move(code));
+                const uint64_t expected = op == Opcode::U64_TO_F64
+                    ? std::bit_cast<uint64_t>(static_cast<double>(value))
+                    : static_cast<uint64_t>(std::bit_cast<uint32_t>(static_cast<float>(value)));
+                conversions_ok = conversions_ok && result.success && std::bit_cast<uint64_t>(result.return_value) == expected;
+            }
+        }
+        check("VM unsigned integer to floating-point boundary matrix", conversions_ok);
     }
 
     {
