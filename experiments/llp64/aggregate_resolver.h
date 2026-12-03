@@ -18,4 +18,8 @@ namespace oscc::experiment {
                                   frontend::TypeKind kind, const std::string& name,
                                   target::AggregateLayout& output, std::string& error);
 
+    // Validate every aggregate using a shared index and layout cache. Useful
+    // when all declarations must be within the supported subset.
+    bool validate_aggregate_layouts(const frontend::Program& program, std::string& error);
+
 } // namespace oscc::experiment

@@ -92,16 +92,7 @@ namespace oscc::experiment {
                 // Aggregate declarations can supply types to sizeof only.
                 // Validate all definitions so unsupported by-value fields or
                 // cycles cannot silently become accepted declarations.
-                for (const auto& definition : _source.structs) {
-                    if (!definition) return fail(error, "invalid struct declaration");
-                    target::AggregateLayout layout;
-                    if (!resolve_aggregate_layout(_source, TypeKind::STRUCT, definition->name, layout, error)) return false;
-                }
-                for (const auto& definition : _source.unions) {
-                    if (!definition) return fail(error, "invalid union declaration");
-                    target::AggregateLayout layout;
-                    if (!resolve_aggregate_layout(_source, TypeKind::UNION, definition->name, layout, error)) return false;
-                }
+                if (!validate_aggregate_layouts(_source, error)) return false;
                 if (_source.functions.empty() || _source.functions.size() > static_cast<size_t>(INT32_MAX)) {
                     return fail(error, "invalid function count");
                 }

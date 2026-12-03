@@ -511,6 +511,33 @@ int main() {
     rejected_aggregate("cached shared subtree exceeds nesting limit", &depth_over_cached, TypeKind::STRUCT, "Root", "nesting limit");
     rejected_aggregate("uncached shared subtree exceeds nesting limit", &depth_over_uncached, TypeKind::STRUCT, "Root", "nesting limit");
 
+    std::string validation_error = "stale error";
+    const bool validation_success = aggregate_ast &&
+        oscc::experiment::validate_aggregate_layouts(*aggregate_ast, validation_error) && validation_error.empty();
+    if (validation_success) ++passed;
+    else { std::cerr << "FAIL validate all aggregate definitions: " << validation_error << '\n'; ++failed; }
+    const bool validation_failure = !oscc::experiment::validate_aggregate_layouts(depth_over_cached, validation_error) &&
+        validation_error.find("nesting limit") != std::string::npos;
+    if (validation_failure) ++passed;
+    else { std::cerr << "FAIL validate all preserves depth checks: " << validation_error << '\n'; ++failed; }
+    auto cross_root = shared_tree(126, true);
+    std::rotate(cross_root.structs.begin(), cross_root.structs.begin() + 1, cross_root.structs.end());
+    const bool validation_cross_root = !oscc::experiment::validate_aggregate_layouts(cross_root, validation_error) &&
+        validation_error.find("nesting limit") != std::string::npos;
+    if (validation_cross_root) ++passed;
+    else { std::cerr << "FAIL validate all checks cached layouts across roots: " << validation_error << '\n'; ++failed; }
+    const bool validation_duplicate = duplicate_ast &&
+        !oscc::experiment::validate_aggregate_layouts(*duplicate_ast, validation_error) &&
+        validation_error.find("duplicate") != std::string::npos;
+    if (validation_duplicate) ++passed;
+    else { std::cerr << "FAIL validate all rejects duplicates: " << validation_error << '\n'; ++failed; }
+    oscc::frontend::Program null_definition;
+    null_definition.structs.push_back(nullptr);
+    const bool validation_null = !oscc::experiment::validate_aggregate_layouts(null_definition, validation_error) &&
+        validation_error.find("invalid") != std::string::npos;
+    if (validation_null) ++passed;
+    else { std::cerr << "FAIL validate all rejects null definitions: " << validation_error << '\n'; ++failed; }
+
     FixtureDirectory fixture;
     const auto header = fixture.path() / "answer.hp";
     const auto file = fixture.path() / "main.cp";

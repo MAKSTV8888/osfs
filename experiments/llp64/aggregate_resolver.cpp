@@ -27,6 +27,22 @@ namespace oscc::experiment {
                 return true;
             }
 
+            bool validate_all(std::string& error) {
+                if (!build_index(error)) return false;
+                for (const auto& definition : _program.structs) {
+                    AggregateLayout ignored;
+                    size_t depth = 0;
+                    if (!resolve_named(TypeKind::STRUCT, definition->name, 0, ignored, depth, error)) return false;
+                }
+                for (const auto& definition : _program.unions) {
+                    AggregateLayout ignored;
+                    size_t depth = 0;
+                    if (!resolve_named(TypeKind::UNION, definition->name, 0, ignored, depth, error)) return false;
+                }
+                error.clear();
+                return true;
+            }
+
         private:
             static constexpr size_t max_aggregate_depth = 128;
 
@@ -125,5 +141,9 @@ namespace oscc::experiment {
     bool resolve_aggregate_layout(const frontend::Program& program, frontend::TypeKind kind,
                                   const std::string& name, target::AggregateLayout& output, std::string& error) {
         return Resolver(program).resolve(kind, name, output, error);
+    }
+
+    bool validate_aggregate_layouts(const frontend::Program& program, std::string& error) {
+        return Resolver(program).validate_all(error);
     }
 } // namespace oscc::experiment
