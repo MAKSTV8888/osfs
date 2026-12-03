@@ -21,6 +21,9 @@ target_include_directories(oscc PRIVATE
 add_library(runtime64_reference STATIC src/runtime/src/vm64.cpp src/runtime/src/vm64_image.cpp)
 target_compile_features(runtime64_reference PRIVATE cxx_std_20)
 target_include_directories(runtime64_reference PUBLIC src/runtime/include)
+target_sources(oscc PRIVATE experiments/vm64/lower.cpp experiments/llp64/aggregate_resolver.cpp)
+target_include_directories(oscc PRIVATE experiments/vm64 experiments/llp64)
+target_link_libraries(oscc PRIVATE runtime64_reference)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -31,6 +34,11 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:oscc>"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/sysroot")
     set_tests_properties(compiler_frontend_regressions PROPERTIES TIMEOUT 30)
+    add_test(NAME vm64_cli_regressions
+        COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/vm64_cli.py"
+            "$<TARGET_FILE:oscc>")
+    set_tests_properties(vm64_cli_regressions PROPERTIES TIMEOUT 60)
     add_test(NAME compiler_vm_suite COMMAND oscc --test --no-bench)
     set_tests_properties(compiler_vm_suite PROPERTIES TIMEOUT 120)
     add_test(NAME harness_fixture_contract
@@ -57,7 +65,7 @@ if(BUILD_TESTING)
     add_test(NAME vm64_test_image COMMAND vm64_image_tests)
     set_tests_properties(vm64_test_image PROPERTIES TIMEOUT 30)
 
-    # Restricted, opt-in compiler-to-VM64 experiment; not used by oscc CLI.
+    # Restricted compiler-to-VM64 experiment; also exposed by an opt-in CLI.
     file(GLOB OSCC_SEMANTIC_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/oscc/src/semantic/*.cpp")
     add_executable(vm64_compiler_tests

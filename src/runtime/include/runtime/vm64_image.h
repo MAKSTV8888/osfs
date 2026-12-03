@@ -1,6 +1,6 @@
 #pragma once
 
-// Test-only serialization for vm64's in-memory program representation.
+// Experimental serialization for vm64's in-memory program representation.
 // This is NOT the C+ image format or a stable ABI; see VM64_EXPERIMENT.md.
 #include <runtime/vm64.h>
 

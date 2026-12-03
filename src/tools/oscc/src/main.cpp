@@ -1,5 +1,6 @@
-﻿#include <iostream>
+#include <iostream>
 #include <fstream>
+#include "vm64_cli.h"
 
 #include <oscc/codegen/app_writer.h>
 #include <oscc/codegen/bytecode_generator.h>
@@ -78,6 +79,10 @@ namespace {
 } // namespace
 
 int main(int argc, char* argv[]) {
+    if (argc > 1 && (std::string(argv[1]) == "--experimental-vm64-compile" ||
+                     std::string(argv[1]) == "--experimental-vm64-run")) {
+        return run_experimental_vm64_cli(argc, argv);
+    }
     if (argc > 1 && std::string(argv[1]) == "--test") {
         const bool run_benchmarks = argc <= 2 || std::string(argv[2]) != "--no-bench";
         return run_all_tests(run_benchmarks);
@@ -362,6 +367,8 @@ int main(int argc, char* argv[]) {
         std::cout << "       oscc --link <input1.cpo> <input2.cpo> ... [-o output.app]\n";
         std::cout << "       oscc --check <input.cp>\n";
         std::cout << "       oscc --test [--no-bench]\n";
+        std::cout << "       oscc --experimental-vm64-compile <input.cp> -o <image.tv64> [--sysroot path]\n";
+        std::cout << "       oscc --experimental-vm64-run <image.tv64>\n";
         return 1;
     }
 

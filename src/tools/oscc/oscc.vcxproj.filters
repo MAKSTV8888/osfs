@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Исходные файлы">
@@ -18,6 +18,11 @@
     <ClCompile Include="src\main.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
+    <ClCompile Include="src\vm64_cli.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="..\..\..\experiments\vm64\lower.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="..\..\..\experiments\llp64\aggregate_resolver.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="..\..\runtime\src\vm64.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="..\..\runtime\src\vm64_image.cpp"><Filter>Исходные файлы</Filter></ClCompile>
     <ClCompile Include="src\frontend\lexer.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
@@ -149,6 +154,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\vm64_cli.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="..\..\..\experiments\vm64\lower.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="..\..\..\experiments\llp64\aggregate_resolver.h"><Filter>Файлы заголовков</Filter></ClInclude>
     <ClInclude Include="include\oscc\frontend\lexer.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>

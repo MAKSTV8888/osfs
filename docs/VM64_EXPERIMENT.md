@@ -8,11 +8,11 @@ Last updated: 2026-12-02
 `src/runtime/include/runtime/vm64.h`, `src/runtime/src/vm64.cpp`,
 `vm64_image.h`/`.cpp` и tests `vm64.cpp`, `vm64_image.cpp`; CMake targets
 `runtime64_reference`, `vm64_tests`, `vm64_image_tests`.
-Отдельный тестовый мост компилятора `experiments/vm64/lower.*` и тест
-`vm64_compiler_tests` описаны ниже. Он не подключён к production CLI/codegen,
-linker, production image format, syscalls, Windows solution или `execute.asm`. Существующие C+ тесты по-прежнему
-исполняются старым OSVM v2: это только миграционный тест, не обещание
-поддержки 32-битных программ в целевой ОС.
+Экспериментальный мост `experiments/vm64/lower.*` доступен через явно
+обозначенные опциональные команды `oscc` и тест `vm64_compiler_tests`.
+Он не заменяет production codegen, linker, image format, syscalls или
+Windows `execute.asm`. Обычные `.app` и C+ тесты по-прежнему используют OSVM
+v2: это миграционный путь, не обещание поддержки 32-битных программ в целевой ОС.
 
 ## Текущая модель эксперимента (не финальный контракт)
 
@@ -62,7 +62,7 @@ linker, production image format, syscalls, Windows solution или `execute.asm`
 ## Тестовый сериализованный формат TV64
 
 Для проверки полного пути encode → decode → execute сделан отдельный формат
-`TV64` версии 3, используемый только тестовым мостом компилятора и не обещающий
+`TV64` версии 3, используемый экспериментальным мостом и CLI и не обещающий
 совместимости будущих программ. Decoder также принимает версии 1 и 2; encoder
 всегда пишет версию 3. Он намеренно отличается от `.app` и OSVM v2 и не является
 согласованным форматом целевой ОС.
@@ -100,13 +100,34 @@ reserved поля, indices функций/констант/jumps, frame и не�
 mapping (если выделение недоступно, проверка печатает SKIP). Тесты не доказывают
 отсутствия ошибок и не делают формат production-ready.
 
-## Тестовый мост AST → VM64
+## Экспериментальный CLI и мост AST → VM64
 
-CMake/CTest `vm64_compiler_subset`: lexer (для файлов также preprocessor) →
-parser → semantic analysis → ограниченный lowerer → TV64 encode/decode →
-reference VM64. Это не часть production CLI или Windows solution; MSVC
-проверяет его через отдельную CMake-сборку. Lowerer принимает только явно
-поддерживаемые конструкции, остальные отклоняет; проверяемые случаи:
+В CMake и Windows solution доступны **отдельные экспериментальные** команды:
+
+```text
+oscc --experimental-vm64-compile example.cp -o example.tv64 [--sysroot path]
+oscc --experimental-vm64-run example.tv64
+```
+
+Например, файл `example.cp` с содержимым `int main() { return sizeof(int*); }`
+после этих двух команд выводит `VM64 result: 8`. Более полный готовый пример
+`examples/vm64_demo.cp` использует функцию, цикл, глобал и указатель и должен
+вернуть `VM64 result: 42`. Код возврата `oscc` равен 0
+при успешном выполнении, а результат `main` выводится текстом; ошибка сборки,
+чтения или выполнения даёт ненулевой код. Передача `--sysroot` необязательна,
+по умолчанию используется `sysroot` относительно текущего рабочего каталога.
+При ошибке компиляции существующий output не меняется; при ошибке записи файл
+может остаться частичным. Входной файл нельзя использовать как output.
+
+Это не `.app` и не запускается в ОС или MASM: запуск использует C++ reference
+VM64, 4 МиБ гостевой памяти и предел 1 000 000 инструкций. Образ ограничен
+16 МиБ и не является sandbox или стабильным форматом. Нельзя считать его
+предназначенным для недоверенных программ. Обычные команды `oscc` не меняются.
+
+CMake/CTest `vm64_compiler_subset` и CLI: preprocessor → parser → semantic
+analysis → ограниченный lowerer → TV64 encode/decode → reference VM64.
+Lowerer принимает только явно поддерживаемые конструкции; остальные отклоняет.
+Основные поддерживаемые случаи:
 
 - Определённые функции с результатом `int`, без extern, точка входа
   `main()` без аргументов, прямые вызовы и рекурсия. Параметры и локальные

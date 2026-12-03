@@ -28,6 +28,11 @@
     <ClCompile Include="src\frontend\preprocessor.cpp" />
     <ClCompile Include="src\linker\linker.cpp" />
     <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\vm64_cli.cpp" />
+    <ClCompile Include="..\..\..\experiments\vm64\lower.cpp" />
+    <ClCompile Include="..\..\..\experiments\llp64\aggregate_resolver.cpp" />
+    <ClCompile Include="..\..\runtime\src\vm64.cpp" />
+    <ClCompile Include="..\..\runtime\src\vm64_image.cpp" />
     <ClCompile Include="src\semantic\analyzer.cpp" />
     <ClCompile Include="src\semantic\expressions.cpp" />
     <ClCompile Include="src\semantic\statements.cpp" />
@@ -75,6 +80,9 @@
     <ClInclude Include="include\oscc\vm\bytecode_module.h" />
     <ClInclude Include="include\oscc\vm\instruction.h" />
     <ClInclude Include="src\tests\test_helpers.h" />
+    <ClInclude Include="src\vm64_cli.h" />
+    <ClInclude Include="..\..\..\experiments\vm64\lower.h" />
+    <ClInclude Include="..\..\..\experiments\llp64\aggregate_resolver.h" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -125,7 +133,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(ProjectDir)include;$(SolutionDir)src\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(ProjectDir)include;$(SolutionDir)src\shared\include;$(SolutionDir)experiments\vm64;$(SolutionDir)experiments\llp64;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -150,7 +158,7 @@ xcopy /E /Y /I "$(SolutionDir)src\sysroot" "$(OutDir)sysroot"</Command>
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(ProjectDir)include;$(SolutionDir)src\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(ProjectDir)include;$(SolutionDir)src\shared\include;$(SolutionDir)experiments\vm64;$(SolutionDir)experiments\llp64;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>

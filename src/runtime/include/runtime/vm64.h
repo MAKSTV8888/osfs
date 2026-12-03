@@ -2,7 +2,8 @@
 
 // Experimental 64-bit reference core for the next guest ABI. It is not yet
 // connected to the production C+ compiler, image format, or Windows MASM VM.
-// A separate test-only AST bridge and TV64 serialization are available.
+// An experimental AST bridge and TV64 serialization are available through
+// explicit opt-in compiler commands; neither is a stable production ABI.
 #include <cstdint>
 #include <span>
 

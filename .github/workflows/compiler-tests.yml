@@ -49,6 +49,11 @@ jobs:
         run: |
           python tests/compiler_frontend.py bin/Debug/oscc.exe src/sysroot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run experimental VM64 CLI regressions on solution build
+        shell: pwsh
+        run: |
+          python tests/vm64_cli.py bin/Debug/oscc.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Configure portable reference build
         run: cmake -S . -B build -A x64
       - name: Build reference VM and tests
