@@ -316,6 +316,8 @@ namespace oscc::codegen {
         case StmtKind::FOR: {
             const auto& node = static_cast<const ForStmt&>(statement);
 
+            push_scope();
+
             if (node.init) {
                 generate_statement(*node.init);
             }
@@ -395,6 +397,7 @@ namespace oscc::codegen {
             }
 
             _loops.pop_back();
+            pop_scope();
             break;
         }
 

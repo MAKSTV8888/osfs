@@ -8,6 +8,33 @@ int run_loop_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("for initializer shadows outer variable only inside the loop",
+        compile_and_run(R"(
+            int main() {
+                int x = 42;
+                for (int x = 0; x < 3; x++) { }
+                return x;
+            }
+        )") == 42);
+
+    check("for initializer is not visible after the loop",
+        compile_and_run(R"(
+            int main() {
+                for (int x = 0; x < 3; x++) { }
+                return x;
+            }
+        )").status == RunStatus::SemanticError);
+
+    check("separate for loops can reuse the initializer name",
+        compile_and_run(R"(
+            int main() {
+                int sum = 0;
+                for (int x = 0; x < 2; x++) { sum = sum + x; }
+                for (int x = 0; x < 3; x++) { sum = sum + x; }
+                return sum;
+            }
+        )") == 4);
+
     // ---- While ----
     std::cout << "\n-- While --\n";
 

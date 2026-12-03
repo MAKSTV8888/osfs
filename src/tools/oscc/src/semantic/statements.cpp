@@ -254,6 +254,8 @@ namespace oscc::semantic {
         case StmtKind::FOR: {
             const auto& node = static_cast<const ForStmt&>(statement);
 
+            push_scope();
+
             if (node.init) {
                 analyze_statement(*node.init);
             }
@@ -281,6 +283,7 @@ namespace oscc::semantic {
             }
 
             --_loop_depth;
+            pop_scope();
 
             break;
         }
