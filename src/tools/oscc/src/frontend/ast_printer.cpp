@@ -187,7 +187,9 @@ namespace oscc::frontend {
 
                 stream << "Global ";
                 print_type(global->type, stream);
-                stream << " " << global->name << "\n";
+                stream << " " << global->name;
+                if (global->array_size) stream << "[" << global->array_size << "]";
+                stream << "\n";
 
                 if (global->initializer) {
                     print_expression(*global->initializer, stream, 2);
