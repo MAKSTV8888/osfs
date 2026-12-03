@@ -1,0 +1,694 @@
+#include "lower.h"
+
+#include <oscc/target/data_model.h>
+
+#include <bit>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace oscc::experiment {
+    namespace {
+        using namespace frontend;
+        using runtime::vm64::Opcode;
+        using runtime::vm64::OwnedFunction;
+        using runtime::vm64::OwnedProgram;
+
+        bool int_type(const Type& type) {
+            return type.kind == TypeKind::INT && type.pointer_depth == 0 && !type.is_unsigned;
+        }
+
+        bool signed_scalar(const Type& type) {
+            if (type.pointer_depth != 0 || type.is_unsigned) return false;
+            return type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT ||
+                type.kind == TypeKind::INT || type.kind == TypeKind::LONG;
+        }
+
+        bool float_scalar(const Type& type) {
+            return type.kind == TypeKind::FLOAT && type.pointer_depth == 0;
+        }
+
+        bool numeric_scalar(const Type& type) {
+            return signed_scalar(type) || float_scalar(type);
+        }
+
+        Opcode load_scalar(const Type& type) {
+            if (float_scalar(type)) return Opcode::LOAD_U32;
+            if (type.kind == TypeKind::CHAR) return Opcode::LOAD_I8;
+            if (type.kind == TypeKind::SHORT) return Opcode::LOAD_I16;
+            return Opcode::LOAD_I32;
+        }
+
+        Opcode store_scalar(const Type& type) {
+            if (type.kind == TypeKind::CHAR) return Opcode::STORE_8;
+            if (type.kind == TypeKind::SHORT) return Opcode::STORE_16;
+            return Opcode::STORE_32;
+        }
+
+        bool int_pointer(const Type& type) {
+            return type.kind == TypeKind::INT && type.pointer_depth == 1 && !type.is_unsigned;
+        }
+
+        bool same_subset_type(const Type& a, const Type& b) {
+            return (numeric_scalar(a) && numeric_scalar(b) && a.kind == b.kind) || (int_pointer(a) && int_pointer(b));
+        }
+
+        bool convertible_subset_type(const Type& target, const Type& source) {
+            return (numeric_scalar(target) && numeric_scalar(source)) || (int_pointer(target) && int_pointer(source));
+        }
+
+        bool convertible_expression(const Type& target, const Expression& expression) {
+            if (int_pointer(target) && expression.kind == ExprKind::NULLPTR_LITERAL) return true;
+            return convertible_subset_type(target, expression.resolved_type);
+        }
+
+        bool condition_type(const Type& type) {
+            return numeric_scalar(type) || int_pointer(type) ||
+                (type.kind == TypeKind::VOID && type.pointer_depth == 1);
+        }
+
+        struct Local {
+            Type type;
+            int32_t offset;
+            uint32_t array_size;
+            bool global;
+        };
+
+        struct Loop {
+            std::vector<size_t> break_jumps;
+            std::vector<size_t> continue_jumps;
+        };
+
+        class Lowerer {
+        public:
+            explicit Lowerer(const Program& source) : _source(source) {}
+
+            bool lower(Vm64Subset& output, std::string& error) {
+                if (!_source.structs.empty() || !_source.unions.empty() || !_source.enums.empty()) {
+                    return fail(error, "top-level declarations outside the subset");
+                }
+                if (_source.functions.empty() || _source.functions.size() > static_cast<size_t>(INT32_MAX)) {
+                    return fail(error, "invalid function count");
+                }
+                Vm64Subset lowered;
+                OwnedProgram& result = lowered.program;
+                const bool has_globals = !_source.globals.empty();
+                if (_source.globals.size() > static_cast<size_t>((INT32_MAX - 8) / 8)) {
+                    return fail(error, "global storage is too large");
+                }
+                result.functions.resize(_source.functions.size() + (has_globals ? 1 : 0));
+                for (size_t i = 0; i < _source.globals.size(); ++i) {
+                    const auto& global = _source.globals[i];
+                    if (!global || global->is_extern || (!numeric_scalar(global->type) && !int_pointer(global->type))) {
+                        return fail(error, "unsupported global declaration");
+                    }
+                    const int32_t offset = static_cast<int32_t>(8 + i * 8);
+                    if (!_globals.emplace(global->name, Local{ global->type, offset, 0, true }).second) {
+                        return fail(error, "duplicate global");
+                    }
+                }
+                lowered.required_heap_end = 8 + static_cast<uint64_t>(_source.globals.size()) * 8;
+                bool found_main = false;
+                for (size_t i = 0; i < _source.functions.size(); ++i) {
+                    const auto& function = _source.functions[i];
+                    if (!function || function->is_extern || !function->body || !int_type(function->return_type)) {
+                        return fail(error, "only defined functions returning int are supported");
+                    }
+                    if (!_functions.emplace(function->name, static_cast<int32_t>(i)).second) {
+                        return fail(error, "duplicate function");
+                    }
+                    if (function->name == "main") {
+                        if (!function->parameters.empty()) return fail(error, "main must have no parameters");
+                        found_main = true;
+                        result.entry_function = static_cast<uint32_t>(i);
+                    }
+                }
+                if (!found_main) return fail(error, "missing main");
+                for (size_t i = 0; i < _source.functions.size(); ++i) {
+                    if (!lower_function(*_source.functions[i], result.functions[i], error)) return false;
+                }
+                if (has_globals && !lower_globals(result, error)) return false;
+                output = std::move(lowered);
+                error.clear();
+                return true;
+            }
+
+        private:
+            static bool fail(std::string& error, const char* message) {
+                error = message;
+                return false;
+            }
+
+            void emit(Opcode op, int32_t operand = 0) {
+                _current->instructions.push_back({ op, operand });
+            }
+
+            int32_t position() const {
+                return static_cast<int32_t>(_current->instructions.size());
+            }
+
+            size_t jump(Opcode opcode) {
+                const size_t index = _current->instructions.size();
+                emit(opcode);
+                return index;
+            }
+
+            void patch(size_t index, int32_t target) {
+                _current->instructions[index].operand = target;
+            }
+
+            const Local* lookup(const std::string& name) const {
+                for (auto scope = _scopes.rbegin(); scope != _scopes.rend(); ++scope) {
+                    const auto found = scope->find(name);
+                    if (found != scope->end()) return &found->second;
+                }
+                const auto global = _globals.find(name);
+                return global == _globals.end() ? nullptr : &global->second;
+            }
+
+            void emit_address(const Local& local) {
+                emit(local.global ? Opcode::PUSH_I32 : Opcode::LOCAL_ADDR, local.offset);
+            }
+
+            bool add_local(const std::string& name, const Type& type, std::string& error, uint32_t array_size = 0) {
+                if (array_size && !int_type(type)) return fail(error, "only int arrays are supported");
+                if (!numeric_scalar(type) && !int_pointer(type)) return fail(error, "unsupported local or parameter type");
+                const uint64_t bytes = array_size ? uint64_t{array_size} * 4 : 8;
+                const uint64_t aligned = (bytes + 7) & ~uint64_t{7};
+                if (aligned > INT32_MAX || _next_offset > static_cast<uint64_t>(INT32_MAX) - aligned) {
+                    return fail(error, "frame too large");
+                }
+                const Local local{ type, static_cast<int32_t>(_next_offset), array_size, false };
+                if (!_scopes.back().emplace(name, local).second) return fail(error, "duplicate local");
+                _next_offset += aligned;
+                return true;
+            }
+
+            bool lower_globals(OwnedProgram& output, std::string& error) {
+                const uint32_t main = output.entry_function;
+                output.entry_function = static_cast<uint32_t>(_source.functions.size());
+                _current = &output.functions.back();
+                _scopes.clear();
+                for (const auto& global : _source.globals) {
+                    const Local& local = _globals.at(global->name);
+                    // The supplied guest memory need not start zero-filled.
+                    emit_address(local);
+                    emit(Opcode::PUSH_I32, 0);
+                    emit(Opcode::STORE_64);
+                    if (!global->initializer) continue;
+                    const auto kind = global->initializer->kind;
+                    if (kind != ExprKind::INT_LITERAL && kind != ExprKind::CHAR_LITERAL &&
+                        kind != ExprKind::FLOAT_LITERAL && kind != ExprKind::NULLPTR_LITERAL) {
+                        return fail(error, "only literal global initializers are supported");
+                    }
+                    if (!convertible_expression(global->type, *global->initializer)) {
+                        return fail(error, "unsupported global initializer type");
+                    }
+                    emit_address(local);
+                    if (!lower_expression(*global->initializer, error)) return false;
+                    convert(global->initializer->resolved_type, global->type);
+                    emit(int_pointer(global->type) ? Opcode::STORE_64 : store_scalar(global->type));
+                }
+                emit(Opcode::CALL, static_cast<int32_t>(main));
+                emit(Opcode::RET);
+                return true;
+            }
+
+            bool lower_function(const Function& function, OwnedFunction& output, std::string& error) {
+                if (function.parameters.size() > static_cast<size_t>(INT32_MAX / 8)) return fail(error, "too many parameters");
+                _current = &output;
+                _next_offset = 0;
+                _scopes.clear();
+                _loops.clear();
+                _scopes.emplace_back();
+                for (const auto& parameter : function.parameters) {
+                    if (!add_local(parameter.name, parameter.type, error)) return false;
+                }
+                output.parameter_count = static_cast<uint32_t>(function.parameters.size());
+                if (function.body->statements.empty() || !function.body->statements.back() ||
+                    function.body->statements.back()->kind != StmtKind::RETURN) {
+                    return fail(error, "function must end with an explicit return");
+                }
+                // The function body shares its scope with parameters, as in C.
+                if (!lower_statements(function.body->statements, error)) return false;
+                output.frame_size = _next_offset;
+                return true;
+            }
+
+            bool lower_statements(const std::vector<StmtPtr>& statements, std::string& error) {
+                for (const auto& statement : statements) {
+                    if (!statement) return fail(error, "missing statement");
+                    if (!lower_statement(*statement, error)) return false;
+                }
+                return true;
+            }
+
+            void convert(const Type& source, const Type& target) {
+                if (float_scalar(source) && signed_scalar(target)) emit(Opcode::F32_TO_I32);
+                else if (signed_scalar(source) && float_scalar(target)) emit(Opcode::I32_TO_F32);
+            }
+
+            bool lower_condition(const Expression& expression, std::string& error) {
+                if (!condition_type(expression.resolved_type) || !lower_expression(expression, error)) return false;
+                if (float_scalar(expression.resolved_type)) {
+                    emit(Opcode::PUSH_I32, 0); // float positive zero bits
+                    emit(Opcode::CMP_NE_F32);
+                }
+                return true;
+            }
+
+            bool lower_direct_value(const Expression& expression, std::string& error) {
+                if (expression.kind != ExprKind::SIZEOF_EXPR) return lower_expression(expression, error);
+                const auto& size = static_cast<const SizeofExpr&>(expression);
+                // The existing semantic analyzer gives sizeof an int type,
+                // not target size_t. Only a direct conversion to signed scalar
+                // is admitted until the frontend models size_t correctly.
+                if (size.target_expr) return fail(error, "sizeof expression is not supported");
+                const Type& type = size.target_type;
+                if (type.pointer_depth == 0 && !signed_scalar(type)) return fail(error, "unsupported sizeof type");
+                oscc::target::ScalarKind kind{};
+                if (!oscc::target::scalar_kind(type, kind)) return fail(error, "unsupported sizeof type");
+                const auto layout = oscc::target::msvc_x64_scalar_layout(kind);
+                emit(Opcode::PUSH_I32, static_cast<int32_t>(layout.size));
+                return true;
+            }
+
+            bool lower_statement(const Statement& statement, std::string& error) {
+                switch (statement.kind) {
+                case StmtKind::BLOCK: {
+                    const auto& block = static_cast<const BlockStmt&>(statement);
+                    _scopes.emplace_back();
+                    const bool ok = lower_statements(block.statements, error);
+                    _scopes.pop_back();
+                    return ok;
+                }
+                case StmtKind::VAR_DECL: {
+                    const auto& variable = static_cast<const VarDeclStmt&>(statement);
+                    if (variable.is_static) return fail(error, "static variables are not supported");
+                    if (variable.array_size) {
+                        if (variable.initializer) return fail(error, "array initializer is not supported");
+                        return add_local(variable.name, variable.type, error, variable.array_size);
+                    }
+                    if (!variable.initializer || !convertible_expression(variable.type, *variable.initializer) ||
+                        (variable.initializer->kind == ExprKind::SIZEOF_EXPR && !signed_scalar(variable.type))) {
+                        return fail(error, "unsupported variable declaration or initializer");
+                    }
+                    if (!add_local(variable.name, variable.type, error)) return false;
+                    const Local* local = lookup(variable.name);
+                    emit_address(*local);
+                    if (!lower_direct_value(*variable.initializer, error)) return false;
+                    convert(variable.initializer->resolved_type, variable.type);
+                    emit(int_pointer(variable.type) ? Opcode::STORE_64 : store_scalar(variable.type));
+                    return true;
+                }
+                case StmtKind::EXPR_STMT: {
+                    const auto& expr = static_cast<const ExprStmt&>(statement);
+                    if (!expr.expression) return true;
+                    if (!lower_expression(*expr.expression, error)) return false;
+                    emit(Opcode::POP);
+                    return true;
+                }
+                case StmtKind::IF: {
+                    const auto& branch = static_cast<const IfStmt&>(statement);
+                    if (!branch.condition || !branch.then_branch || !condition_type(branch.condition->resolved_type)) {
+                        return fail(error, "unsupported if condition");
+                    }
+                    if (!lower_condition(*branch.condition, error)) return false;
+                    const size_t false_jump = jump(Opcode::JMP_IF_FALSE);
+                    if (!lower_statement(*branch.then_branch, error)) return false;
+                    if (branch.else_branch) {
+                        const size_t end_jump = jump(Opcode::JMP);
+                        patch(false_jump, position());
+                        if (!lower_statement(*branch.else_branch, error)) return false;
+                        patch(end_jump, position());
+                    }
+                    else patch(false_jump, position());
+                    return true;
+                }
+                case StmtKind::WHILE: {
+                    const auto& loop = static_cast<const WhileStmt&>(statement);
+                    if (!loop.condition || !loop.body || !condition_type(loop.condition->resolved_type)) {
+                        return fail(error, "unsupported while condition");
+                    }
+                    const int32_t start = position();
+                    if (!lower_condition(*loop.condition, error)) return false;
+                    const size_t exit = jump(Opcode::JMP_IF_FALSE);
+                    _loops.push_back({});
+                    if (!lower_statement(*loop.body, error)) return false;
+                    emit(Opcode::JMP, start);
+                    const int32_t end = position();
+                    patch(exit, end);
+                    for (size_t index : _loops.back().break_jumps) patch(index, end);
+                    for (size_t index : _loops.back().continue_jumps) patch(index, start);
+                    _loops.pop_back();
+                    return true;
+                }
+                case StmtKind::DO_WHILE: {
+                    const auto& loop = static_cast<const DoWhileStmt&>(statement);
+                    if (!loop.condition || !loop.body || !condition_type(loop.condition->resolved_type)) {
+                        return fail(error, "unsupported do-while condition");
+                    }
+                    const int32_t start = position();
+                    _loops.push_back({});
+                    if (!lower_statement(*loop.body, error)) return false;
+                    const int32_t condition = position();
+                    if (!lower_condition(*loop.condition, error)) return false;
+                    emit(Opcode::JMP_IF_TRUE, start);
+                    const int32_t end = position();
+                    for (size_t index : _loops.back().break_jumps) patch(index, end);
+                    for (size_t index : _loops.back().continue_jumps) patch(index, condition);
+                    _loops.pop_back();
+                    return true;
+                }
+                case StmtKind::FOR: {
+                    const auto& loop = static_cast<const ForStmt&>(statement);
+                    if (!loop.body || (loop.condition && !condition_type(loop.condition->resolved_type))) {
+                        return fail(error, "unsupported for condition");
+                    }
+                    _scopes.emplace_back();
+                    if (loop.init && !lower_statement(*loop.init, error)) return false;
+                    const int32_t condition = position();
+                    if (loop.condition) {
+                        if (!lower_condition(*loop.condition, error)) return false;
+                    }
+                    else emit(Opcode::PUSH_I32, 1);
+                    const size_t exit = jump(Opcode::JMP_IF_FALSE);
+                    _loops.push_back({});
+                    if (!lower_statement(*loop.body, error)) return false;
+                    const int32_t update = position();
+                    if (loop.update) {
+                        if (!lower_expression(*loop.update, error)) return false;
+                        emit(Opcode::POP);
+                    }
+                    emit(Opcode::JMP, condition);
+                    const int32_t end = position();
+                    patch(exit, end);
+                    for (size_t index : _loops.back().break_jumps) patch(index, end);
+                    for (size_t index : _loops.back().continue_jumps) patch(index, update);
+                    _loops.pop_back();
+                    _scopes.pop_back();
+                    return true;
+                }
+                case StmtKind::BREAK:
+                    if (_loops.empty()) return fail(error, "break outside loop");
+                    _loops.back().break_jumps.push_back(jump(Opcode::JMP));
+                    return true;
+                case StmtKind::CONTINUE:
+                    if (_loops.empty()) return fail(error, "continue outside loop");
+                    _loops.back().continue_jumps.push_back(jump(Opcode::JMP));
+                    return true;
+                case StmtKind::RETURN: {
+                    const auto& ret = static_cast<const ReturnStmt&>(statement);
+                    if (!ret.value || !numeric_scalar(ret.value->resolved_type)) return fail(error, "unsupported return type");
+                    if (!lower_direct_value(*ret.value, error)) return false;
+                    convert(ret.value->resolved_type, Type{ TypeKind::INT, 0 });
+                    emit(Opcode::RET);
+                    return true;
+                }
+                default: return fail(error, "unsupported statement");
+                }
+            }
+
+            bool lower_address(const Expression& expression, std::string& error) {
+                if (expression.kind == ExprKind::IDENTIFIER) {
+                    const auto& name = static_cast<const IdentifierExpr&>(expression).name;
+                    const Local* local = lookup(name);
+                    if (!local || local->array_size || !same_subset_type(local->type, expression.resolved_type)) {
+                        return fail(error, "unsupported assignment target");
+                    }
+                    emit_address(*local);
+                    return true;
+                }
+                if (expression.kind == ExprKind::INDEX) {
+                    const auto& index = static_cast<const IndexExpr&>(expression);
+                    if (!index.base || !index.index || !int_pointer(index.base->resolved_type) ||
+                        !signed_scalar(index.index->resolved_type) || !int_type(expression.resolved_type)) {
+                        return fail(error, "unsupported array index");
+                    }
+                    if (!lower_expression(*index.base, error) || !lower_expression(*index.index, error)) return false;
+                    emit(Opcode::PUSH_I32, 4);
+                    emit(Opcode::MUL_I64);
+                    emit(Opcode::ADD_I64);
+                    return true;
+                }
+                if (expression.kind == ExprKind::UNARY) {
+                    const auto& unary = static_cast<const UnaryExpr&>(expression);
+                    if (unary.op == UnaryOp::DEREFERENCE && unary.operand &&
+                        int_pointer(unary.operand->resolved_type) && int_type(expression.resolved_type)) {
+                        return lower_expression(*unary.operand, error);
+                    }
+                }
+                return fail(error, "unsupported assignment target");
+            }
+
+            bool lower_expression(const Expression& expression, std::string& error) {
+                switch (expression.kind) {
+                case ExprKind::ASSIGNMENT: {
+                    const auto& assignment = static_cast<const AssignmentExpr&>(expression);
+                    if (!assignment.target || !assignment.value ||
+                        !convertible_expression(assignment.target->resolved_type, *assignment.value)) {
+                        return fail(error, "unsupported assignment types");
+                    }
+                    if (!lower_address(*assignment.target, error)) return false;
+                    // Store consumes the address and value. Keep a duplicate
+                    // address so the assignment expression returns the stored value.
+                    emit(Opcode::DUP);
+                    if (!lower_expression(*assignment.value, error)) return false;
+                    convert(assignment.value->resolved_type, assignment.target->resolved_type);
+                    const bool pointer = int_pointer(assignment.target->resolved_type);
+                    emit(pointer ? Opcode::STORE_64 : store_scalar(assignment.target->resolved_type));
+                    emit(pointer ? Opcode::LOAD_64 : load_scalar(assignment.target->resolved_type));
+                    return true;
+                }
+                case ExprKind::UPDATE: {
+                    const auto& update = static_cast<const UpdateExpr&>(expression);
+                    if (!update.target || !numeric_scalar(update.target->resolved_type)) {
+                        return fail(error, "unsupported update target");
+                    }
+                    const bool post = update.op == UpdateOp::POST_INCREMENT || update.op == UpdateOp::POST_DECREMENT;
+                    const bool increment = update.op == UpdateOp::POST_INCREMENT || update.op == UpdateOp::PRE_INCREMENT;
+                    if (!lower_address(*update.target, error)) return false;
+                    if (post) {
+                        emit(Opcode::DUP);
+                        emit(load_scalar(update.target->resolved_type));
+                        emit(Opcode::SWAP);
+                    }
+                    else emit(Opcode::DUP);
+                    emit(Opcode::DUP);
+                    emit(load_scalar(update.target->resolved_type));
+                    if (float_scalar(update.target->resolved_type)) {
+                        emit(Opcode::PUSH_I32, std::bit_cast<int32_t>(1.0f));
+                        emit(increment ? Opcode::ADD_F32 : Opcode::SUB_F32);
+                    }
+                    else {
+                        emit(Opcode::PUSH_I32, 1);
+                        emit(increment ? Opcode::ADD_I32 : Opcode::SUB_I32);
+                    }
+                    emit(store_scalar(update.target->resolved_type));
+                    if (!post) emit(load_scalar(update.target->resolved_type));
+                    return true;
+                }
+                case ExprKind::NULLPTR_LITERAL:
+                    emit(Opcode::PUSH_I32, 0);
+                    return true;
+                case ExprKind::FLOAT_LITERAL: {
+                    const float value = static_cast<const FloatLiteralExpr&>(expression).value;
+                    emit(Opcode::PUSH_U32, std::bit_cast<int32_t>(value));
+                    return true;
+                }
+                case ExprKind::CHAR_LITERAL: {
+                    const auto value = static_cast<const CharLiteralExpr&>(expression).value;
+                    const uint8_t bits = static_cast<uint8_t>(value);
+                    const int32_t extended = bits < 128 ? bits : static_cast<int32_t>(bits) - 256;
+                    emit(Opcode::PUSH_I32, extended);
+                    return true;
+                }
+                case ExprKind::INT_LITERAL: {
+                    const auto value = static_cast<const IntLiteralExpr&>(expression).value;
+                    if (value < INT32_MIN || value > INT32_MAX) return fail(error, "integer literal outside int range");
+                    emit(Opcode::PUSH_I32, static_cast<int32_t>(value));
+                    return true;
+                }
+                case ExprKind::IDENTIFIER: {
+                    const auto& name = static_cast<const IdentifierExpr&>(expression).name;
+                    const Local* local = lookup(name);
+                    if (!local) return fail(error, "unknown identifier");
+                    if (local->array_size) {
+                        if (!int_pointer(expression.resolved_type)) return fail(error, "unsupported array type");
+                        emit_address(*local);
+                        return true;
+                    }
+                    if (!same_subset_type(local->type, expression.resolved_type)) return fail(error, "unsupported identifier type");
+                    emit_address(*local);
+                    emit(int_pointer(local->type) ? Opcode::LOAD_64 : load_scalar(local->type));
+                    return true;
+                }
+                case ExprKind::INDEX:
+                    if (!lower_address(expression, error)) return false;
+                    emit(Opcode::LOAD_I32);
+                    return true;
+                case ExprKind::UNARY: {
+                    const auto& unary = static_cast<const UnaryExpr&>(expression);
+                    if (!unary.operand) return fail(error, "missing unary operand");
+                    if (unary.op == UnaryOp::ADDRESS_OF && unary.operand->kind == ExprKind::INDEX &&
+                        int_pointer(expression.resolved_type)) {
+                        return lower_address(*unary.operand, error);
+                    }
+                    if (unary.op == UnaryOp::ADDRESS_OF && unary.operand->kind == ExprKind::IDENTIFIER) {
+                        const auto& name = static_cast<const IdentifierExpr&>(*unary.operand).name;
+                        const Local* local = lookup(name);
+                        if (!local || local->array_size || !int_type(local->type) || !int_pointer(expression.resolved_type)) return fail(error, "unsupported address operand");
+                        emit_address(*local);
+                        return true;
+                    }
+                    if (unary.op == UnaryOp::DEREFERENCE && int_pointer(unary.operand->resolved_type) && int_type(expression.resolved_type)) {
+                        if (!lower_expression(*unary.operand, error)) return false;
+                        emit(Opcode::LOAD_I32);
+                        return true;
+                    }
+                    if (unary.op == UnaryOp::NOT && condition_type(unary.operand->resolved_type)) {
+                        if (!lower_condition(*unary.operand, error)) return false;
+                        emit(Opcode::NOT);
+                        return true;
+                    }
+                    if (unary.op == UnaryOp::NEGATE && signed_scalar(unary.operand->resolved_type)) {
+                        emit(Opcode::PUSH_I32, 0);
+                        if (!lower_expression(*unary.operand, error)) return false;
+                        emit(Opcode::SUB_I32);
+                        return true;
+                    }
+                    return fail(error, "unsupported unary expression");
+                }
+                case ExprKind::BINARY: {
+                    const auto& binary = static_cast<const BinaryExpr&>(expression);
+                    if (!binary.left || !binary.right) return fail(error, "missing binary operand");
+                    const bool left_pointer = int_pointer(binary.left->resolved_type);
+                    const bool right_pointer = int_pointer(binary.right->resolved_type);
+                    const bool left_null = binary.left->kind == ExprKind::NULLPTR_LITERAL;
+                    const bool right_null = binary.right->kind == ExprKind::NULLPTR_LITERAL;
+                    if (((left_pointer && (right_pointer || right_null)) || (left_null && right_pointer)) &&
+                        (binary.op == BinaryOp::EQ || binary.op == BinaryOp::NEQ)) {
+                        if (!lower_expression(*binary.left, error) || !lower_expression(*binary.right, error)) return false;
+                        emit(binary.op == BinaryOp::EQ ? Opcode::CMP_EQ : Opcode::CMP_NE);
+                        return true;
+                    }
+                    if (left_pointer && signed_scalar(binary.right->resolved_type) &&
+                        (binary.op == BinaryOp::ADD || binary.op == BinaryOp::SUB)) {
+                        if (!lower_expression(*binary.left, error) || !lower_expression(*binary.right, error)) return false;
+                        emit(Opcode::PUSH_I32, 4);
+                        emit(Opcode::MUL_I64);
+                        emit(binary.op == BinaryOp::ADD ? Opcode::ADD_I64 : Opcode::SUB_I64);
+                        return true;
+                    }
+                    if (right_pointer && signed_scalar(binary.left->resolved_type) && binary.op == BinaryOp::ADD) {
+                        if (!lower_expression(*binary.left, error)) return false;
+                        emit(Opcode::PUSH_I32, 4);
+                        emit(Opcode::MUL_I64);
+                        if (!lower_expression(*binary.right, error)) return false;
+                        emit(Opcode::ADD_I64);
+                        return true;
+                    }
+                    if (binary.op == BinaryOp::AND || binary.op == BinaryOp::OR) {
+                        if (!condition_type(binary.left->resolved_type) || !condition_type(binary.right->resolved_type)) {
+                            return fail(error, "unsupported logical operand");
+                        }
+                        if (!lower_condition(*binary.left, error)) return false;
+                        const bool is_and = binary.op == BinaryOp::AND;
+                        const size_t shortcut = jump(is_and ? Opcode::JMP_IF_FALSE : Opcode::JMP_IF_TRUE);
+                        if (!lower_condition(*binary.right, error)) return false;
+                        emit(Opcode::NOT);
+                        emit(Opcode::NOT);
+                        const size_t end = jump(Opcode::JMP);
+                        patch(shortcut, position());
+                        emit(Opcode::PUSH_I32, is_and ? 0 : 1);
+                        patch(end, position());
+                        return true;
+                    }
+                    if (!numeric_scalar(binary.left->resolved_type) || !numeric_scalar(binary.right->resolved_type)) {
+                        return fail(error, "unsupported binary operand types");
+                    }
+                    if (float_scalar(binary.left->resolved_type) || float_scalar(binary.right->resolved_type)) {
+                        Opcode float_op;
+                        bool swap_float = false;
+                        switch (binary.op) {
+                        case BinaryOp::ADD: float_op = Opcode::ADD_F32; break;
+                        case BinaryOp::SUB: float_op = Opcode::SUB_F32; break;
+                        case BinaryOp::MUL: float_op = Opcode::MUL_F32; break;
+                        case BinaryOp::DIV: float_op = Opcode::DIV_F32; break;
+                        case BinaryOp::EQ: float_op = Opcode::CMP_EQ_F32; break;
+                        case BinaryOp::NEQ: float_op = Opcode::CMP_NE_F32; break;
+                        case BinaryOp::LT: float_op = Opcode::CMP_LT_F32; break;
+                        case BinaryOp::GT: float_op = Opcode::CMP_LT_F32; swap_float = true; break;
+                        case BinaryOp::LTE: float_op = Opcode::CMP_LE_F32; break;
+                        case BinaryOp::GTE: float_op = Opcode::CMP_LE_F32; swap_float = true; break;
+                        default: return fail(error, "unsupported float operator");
+                        }
+                        const Type float_type{ TypeKind::FLOAT, 0 };
+                        if (!lower_expression(*binary.left, error)) return false;
+                        convert(binary.left->resolved_type, float_type);
+                        if (!lower_expression(*binary.right, error)) return false;
+                        convert(binary.right->resolved_type, float_type);
+                        if (swap_float) emit(Opcode::SWAP);
+                        emit(float_op);
+                        return true;
+                    }
+                    Opcode op;
+                    bool swap = false;
+                    bool invert = false;
+                    switch (binary.op) {
+                    case BinaryOp::ADD: op = Opcode::ADD_I32; break;
+                    case BinaryOp::SUB: op = Opcode::SUB_I32; break;
+                    case BinaryOp::MUL: op = Opcode::MUL_I32; break;
+                    case BinaryOp::DIV: op = Opcode::DIV_I32; break;
+                    case BinaryOp::MOD: op = Opcode::MOD_I32; break;
+                    case BinaryOp::EQ: op = Opcode::CMP_EQ; break;
+                    case BinaryOp::NEQ: op = Opcode::CMP_NE; break;
+                    case BinaryOp::LT: op = Opcode::CMP_LT_I32; break;
+                    case BinaryOp::GT: op = Opcode::CMP_LT_I32; swap = true; break;
+                    case BinaryOp::LTE: op = Opcode::CMP_LT_I32; swap = true; invert = true; break;
+                    case BinaryOp::GTE: op = Opcode::CMP_LT_I32; invert = true; break;
+                    default: return fail(error, "unsupported binary operator");
+                    }
+                    if (!lower_expression(*binary.left, error) || !lower_expression(*binary.right, error)) return false;
+                    if (swap) emit(Opcode::SWAP);
+                    emit(op);
+                    if (invert) emit(Opcode::NOT);
+                    return true;
+                }
+                case ExprKind::CALL: {
+                    const auto& call = static_cast<const CallExpr&>(expression);
+                    const auto found = _functions.find(call.callee);
+                    if (call.callee_expr || found == _functions.end()) return fail(error, "unsupported call target");
+                    const auto& target = *_source.functions[static_cast<size_t>(found->second)];
+                    if (call.arguments.size() != target.parameters.size()) return fail(error, "wrong argument count");
+                    for (size_t i = 0; i < call.arguments.size(); ++i) {
+                        if (!call.arguments[i] || !convertible_expression(target.parameters[i].type, *call.arguments[i])) {
+                            return fail(error, "unsupported argument type");
+                        }
+                        if (!lower_expression(*call.arguments[i], error)) return false;
+                        convert(call.arguments[i]->resolved_type, target.parameters[i].type);
+                    }
+                    emit(Opcode::CALL, found->second);
+                    return true;
+                }
+                default: return fail(error, "unsupported expression");
+                }
+            }
+
+            const Program& _source;
+            std::unordered_map<std::string, int32_t> _functions;
+            std::unordered_map<std::string, Local> _globals;
+            std::vector<std::unordered_map<std::string, Local>> _scopes;
+            std::vector<Loop> _loops;
+            OwnedFunction* _current = nullptr;
+            uint64_t _next_offset = 0;
+        };
+    }
+
+    bool lower_vm64_subset(const frontend::Program& program, Vm64Subset& output, std::string& error) {
+        return Lowerer(program).lower(output, error);
+    }
+} // namespace oscc::experiment

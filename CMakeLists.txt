@@ -57,6 +57,33 @@ if(BUILD_TESTING)
     add_test(NAME vm64_test_image COMMAND vm64_image_tests)
     set_tests_properties(vm64_test_image PROPERTIES TIMEOUT 30)
 
+    # Restricted, opt-in compiler-to-VM64 experiment; not used by oscc CLI.
+    file(GLOB OSCC_SEMANTIC_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/oscc/src/semantic/*.cpp")
+    add_executable(vm64_compiler_tests
+        tests/vm64_compiler.cpp
+        experiments/vm64/lower.cpp
+        src/tools/oscc/src/frontend/lexer.cpp
+        src/tools/oscc/src/frontend/preprocessor.cpp
+        src/tools/oscc/src/frontend/parser.cpp
+        src/tools/oscc/src/frontend/parser_declaration.cpp
+        src/tools/oscc/src/frontend/parser_expression.cpp
+        src/tools/oscc/src/frontend/parser_statement.cpp
+        src/tools/oscc/src/codegen/bytecode_generator.cpp
+        src/tools/oscc/src/codegen/codegen_expressions.cpp
+        src/tools/oscc/src/codegen/codegen_helpers.cpp
+        src/tools/oscc/src/codegen/codegen_statements.cpp
+        src/tools/oscc/src/codegen/codegen_symbols.cpp
+        src/tools/oscc/src/codegen/writers/image_writer.cpp
+        src/tools/oscc/src/vm/bytecode_module.cpp
+        src/tools/oscc/src/vm/instruction.cpp
+        ${OSCC_SEMANTIC_SOURCES})
+    target_compile_features(vm64_compiler_tests PRIVATE cxx_std_20)
+    target_include_directories(vm64_compiler_tests PRIVATE experiments/vm64 src/tools/oscc/include)
+    target_link_libraries(vm64_compiler_tests PRIVATE runtime64_reference runtime_reference)
+    add_test(NAME vm64_compiler_subset COMMAND vm64_compiler_tests)
+    set_tests_properties(vm64_compiler_subset PROPERTIES TIMEOUT 30)
+
     add_executable(reference_vm_tests tests/reference_vm.cpp)
     target_compile_features(reference_vm_tests PRIVATE cxx_std_20)
     target_link_libraries(reference_vm_tests PRIVATE runtime_reference)
