@@ -51,6 +51,21 @@ int main() { int x = 8; return calculate(&x, 5) + saved; }
     def test_target_pointer_size(self):
         self.assert_result("int main() { return sizeof(int*); }", 8)
 
+    def test_function_pointer(self):
+        self.assert_result('''
+typedef int (*Fn)(int);
+int add(int x) { return x + 1; }
+int apply(Fn operation, int value) { return operation(value); }
+int main() { return apply(add, 41); }
+''', 42)
+
+    def test_null_function_pointer_call(self):
+        built = self.compile("int main() { int (*fn)(int) = nullptr; return fn(42); }")
+        self.assertEqual(built.returncode, 0, built.stderr)
+        result = self.command("--experimental-vm64-run", self.image)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("invalid function", result.stderr)
+
     def test_string_and_char_pointer_function(self):
         self.assert_result('''
 char* message = "hello";

@@ -63,23 +63,44 @@ namespace oscc::experiment {
             }
         }
 
+        bool function_pointer(const Type& type) {
+            if (type.kind != TypeKind::FUNCTION_POINTER || type.pointer_depth != 0 ||
+                !type.fn_return_type || !int_type(*type.fn_return_type)) return false;
+            for (const auto& parameter : type.fn_param_types) {
+                if (!numeric_scalar(parameter) && !scalar_pointer(parameter)) return false;
+            }
+            return true;
+        }
+
         bool same_subset_type(const Type& a, const Type& b) {
-            return (numeric_scalar(a) && numeric_scalar(b) && a.kind == b.kind) ||
-                (scalar_pointer(a) && scalar_pointer(b) && a.kind == b.kind);
+            if (numeric_scalar(a) && numeric_scalar(b)) return a.kind == b.kind;
+            if (scalar_pointer(a) && scalar_pointer(b)) return a.kind == b.kind;
+            if (!function_pointer(a) || !function_pointer(b) || a.fn_param_types.size() != b.fn_param_types.size()) return false;
+            for (size_t i = 0; i < a.fn_param_types.size(); ++i) {
+                const Type& left = a.fn_param_types[i];
+                const Type& right = b.fn_param_types[i];
+                if (left.kind != right.kind || left.pointer_depth != right.pointer_depth || left.is_unsigned != right.is_unsigned)
+                    return false;
+            }
+            return true;
+        }
+
+        bool value_pointer(const Type& type) {
+            return scalar_pointer(type) || function_pointer(type);
         }
 
         bool convertible_subset_type(const Type& target, const Type& source) {
             return (numeric_scalar(target) && numeric_scalar(source)) ||
-                (scalar_pointer(target) && scalar_pointer(source) && target.kind == source.kind);
+                (value_pointer(target) && value_pointer(source) && same_subset_type(target, source));
         }
 
         bool convertible_expression(const Type& target, const Expression& expression) {
-            if (scalar_pointer(target) && expression.kind == ExprKind::NULLPTR_LITERAL) return true;
+            if (value_pointer(target) && expression.kind == ExprKind::NULLPTR_LITERAL) return true;
             return convertible_subset_type(target, expression.resolved_type);
         }
 
         bool condition_type(const Type& type) {
-            return numeric_scalar(type) || scalar_pointer(type) ||
+            return numeric_scalar(type) || value_pointer(type) ||
                 (type.kind == TypeKind::VOID && type.pointer_depth == 1);
         }
 
@@ -124,7 +145,7 @@ namespace oscc::experiment {
                 result.functions.resize(_source.functions.size() + 1);
                 for (size_t i = 0; i < _source.globals.size(); ++i) {
                     const auto& global = _source.globals[i];
-                    if (!global || global->is_extern || (!numeric_scalar(global->type) && !scalar_pointer(global->type))) {
+                    if (!global || global->is_extern || (!numeric_scalar(global->type) && !value_pointer(global->type))) {
                         return fail(error, "unsupported global declaration");
                     }
                     const int32_t offset = static_cast<int32_t>(8 + i * 8);
@@ -220,7 +241,7 @@ namespace oscc::experiment {
 
             bool add_local(const std::string& name, const Type& type, std::string& error, uint32_t array_size = 0) {
                 if (array_size && !numeric_scalar(type)) return fail(error, "only numeric scalar arrays are supported");
-                if (!numeric_scalar(type) && !scalar_pointer(type)) return fail(error, "unsupported local or parameter type");
+                if (!numeric_scalar(type) && !value_pointer(type)) return fail(error, "unsupported local or parameter type");
                 const uint64_t bytes = array_size ? uint64_t{array_size} * pointee_size(type) : 8;
                 const uint64_t aligned = (bytes + 7) & ~uint64_t{7};
                 if (aligned > INT32_MAX || _next_offset > static_cast<uint64_t>(INT32_MAX) - aligned) {
@@ -256,10 +277,15 @@ namespace oscc::experiment {
                             return fail(error, "global negation requires a numeric literal");
                         }
                     }
+                    else if (literal->kind == ExprKind::IDENTIFIER && function_pointer(global->type)) {
+                        const auto& name = static_cast<const IdentifierExpr&>(*literal).name;
+                        if (_functions.find(name) == _functions.end() || _globals.find(name) != _globals.end())
+                            return fail(error, "global function pointer requires a function name");
+                    }
                     else if (literal->kind != ExprKind::INT_LITERAL && literal->kind != ExprKind::CHAR_LITERAL &&
                              literal->kind != ExprKind::FLOAT_LITERAL && literal->kind != ExprKind::NULLPTR_LITERAL &&
                              literal->kind != ExprKind::STRING_LITERAL) {
-                        return fail(error, "only literal global initializers are supported");
+                        return fail(error, "only literal or function-name global initializers are supported");
                     }
                     if (!convertible_expression(global->type, *global->initializer)) {
                         return fail(error, "unsupported global initializer type");
@@ -267,7 +293,7 @@ namespace oscc::experiment {
                     emit_address(local);
                     if (!lower_expression(*global->initializer, error)) return false;
                     convert(global->initializer->resolved_type, global->type);
-                    emit(scalar_pointer(global->type) ? Opcode::STORE_64 : store_scalar(global->type));
+                    emit(value_pointer(global->type) ? Opcode::STORE_64 : store_scalar(global->type));
                 }
                 // Emit after global initialization so strings discovered in
                 // both function bodies and global initializers are included.
@@ -361,7 +387,7 @@ namespace oscc::experiment {
                     byte_size = layout.size;
                 }
                 else {
-                    if (type.pointer_depth == 0 && !numeric_scalar(type)) return fail(error, "unsupported sizeof type");
+                    if (type.pointer_depth == 0 && !numeric_scalar(type) && !function_pointer(type)) return fail(error, "unsupported sizeof type");
                     target::ScalarKind kind{};
                     if (!target::scalar_kind(type, kind)) return fail(error, "unsupported sizeof type");
                     byte_size = target::msvc_x64_scalar_layout(kind).size;
@@ -398,7 +424,7 @@ namespace oscc::experiment {
                     emit_address(*local);
                     if (!lower_direct_value(*variable.initializer, error)) return false;
                     convert(variable.initializer->resolved_type, variable.type);
-                    emit(scalar_pointer(variable.type) ? Opcode::STORE_64 : store_scalar(variable.type));
+                    emit(value_pointer(variable.type) ? Opcode::STORE_64 : store_scalar(variable.type));
                     return true;
                 }
                 case StmtKind::EXPR_STMT: {
@@ -557,7 +583,7 @@ namespace oscc::experiment {
                     emit(Opcode::DUP);
                     if (!lower_expression(*assignment.value, error)) return false;
                     convert(assignment.value->resolved_type, assignment.target->resolved_type);
-                    const bool pointer = scalar_pointer(assignment.target->resolved_type);
+                    const bool pointer = value_pointer(assignment.target->resolved_type);
                     emit(pointer ? Opcode::STORE_64 : store_scalar(assignment.target->resolved_type));
                     emit(pointer ? Opcode::LOAD_64 : load_scalar(assignment.target->resolved_type));
                     return true;
@@ -616,7 +642,13 @@ namespace oscc::experiment {
                 case ExprKind::IDENTIFIER: {
                     const auto& name = static_cast<const IdentifierExpr&>(expression).name;
                     const Local* local = lookup(name);
-                    if (!local) return fail(error, "unknown identifier");
+                    if (!local) {
+                        const auto function = _functions.find(name);
+                        if (function == _functions.end() || !function_pointer(expression.resolved_type))
+                            return fail(error, "unknown or unsupported identifier");
+                        emit(Opcode::FUNCTION_ADDR, function->second);
+                        return true;
+                    }
                     if (local->array_size) {
                         if (!scalar_pointer(expression.resolved_type) || expression.resolved_type.kind != local->type.kind)
                             return fail(error, "unsupported array type");
@@ -625,7 +657,7 @@ namespace oscc::experiment {
                     }
                     if (!same_subset_type(local->type, expression.resolved_type)) return fail(error, "unsupported identifier type");
                     emit_address(*local);
-                    emit(scalar_pointer(local->type) ? Opcode::LOAD_64 : load_scalar(local->type));
+                    emit(value_pointer(local->type) ? Opcode::LOAD_64 : load_scalar(local->type));
                     return true;
                 }
                 case ExprKind::INDEX:
@@ -679,8 +711,8 @@ namespace oscc::experiment {
                 case ExprKind::BINARY: {
                     const auto& binary = static_cast<const BinaryExpr&>(expression);
                     if (!binary.left || !binary.right) return fail(error, "missing binary operand");
-                    const bool left_pointer = scalar_pointer(binary.left->resolved_type);
-                    const bool right_pointer = scalar_pointer(binary.right->resolved_type);
+                    const bool left_pointer = value_pointer(binary.left->resolved_type);
+                    const bool right_pointer = value_pointer(binary.right->resolved_type);
                     const bool left_null = binary.left->kind == ExprKind::NULLPTR_LITERAL;
                     const bool right_null = binary.right->kind == ExprKind::NULLPTR_LITERAL;
                     if (((left_pointer && right_pointer && same_subset_type(binary.left->resolved_type, binary.right->resolved_type)) ||
@@ -690,7 +722,7 @@ namespace oscc::experiment {
                         emit(binary.op == BinaryOp::EQ ? Opcode::CMP_EQ : Opcode::CMP_NE);
                         return true;
                     }
-                    if (left_pointer && signed_scalar(binary.right->resolved_type) &&
+                    if (scalar_pointer(binary.left->resolved_type) && signed_scalar(binary.right->resolved_type) &&
                         (binary.op == BinaryOp::ADD || binary.op == BinaryOp::SUB)) {
                         if (!lower_expression(*binary.left, error) || !lower_expression(*binary.right, error)) return false;
                         emit(Opcode::PUSH_I32, static_cast<int32_t>(pointee_size(binary.left->resolved_type)));
@@ -698,7 +730,7 @@ namespace oscc::experiment {
                         emit(binary.op == BinaryOp::ADD ? Opcode::ADD_I64 : Opcode::SUB_I64);
                         return true;
                     }
-                    if (right_pointer && signed_scalar(binary.left->resolved_type) && binary.op == BinaryOp::ADD) {
+                    if (scalar_pointer(binary.right->resolved_type) && signed_scalar(binary.left->resolved_type) && binary.op == BinaryOp::ADD) {
                         if (!lower_expression(*binary.left, error)) return false;
                         emit(Opcode::PUSH_I32, static_cast<int32_t>(pointee_size(binary.right->resolved_type)));
                         emit(Opcode::MUL_I64);
@@ -776,17 +808,43 @@ namespace oscc::experiment {
                 case ExprKind::CALL: {
                     const auto& call = static_cast<const CallExpr&>(expression);
                     const auto found = _functions.find(call.callee);
-                    if (call.callee_expr || found == _functions.end()) return fail(error, "unsupported call target");
-                    const auto& target = *_source.functions[static_cast<size_t>(found->second)];
-                    if (call.arguments.size() != target.parameters.size()) return fail(error, "wrong argument count");
+                    const Function* direct = nullptr;
+                    const Local* indirect = nullptr;
+                    const Type* signature = nullptr;
+                    if (call.callee_expr) {
+                        signature = &call.callee_expr->resolved_type;
+                    }
+                    else if (found != _functions.end()) {
+                        direct = _source.functions[static_cast<size_t>(found->second)].get();
+                    }
+                    else {
+                        indirect = lookup(call.callee);
+                        if (indirect) signature = &indirect->type;
+                    }
+                    if (!direct && (!signature || !function_pointer(*signature))) return fail(error, "unsupported call target");
+                    const size_t parameter_count = direct ? direct->parameters.size() : signature->fn_param_types.size();
+                    if (call.arguments.size() != parameter_count) return fail(error, "wrong argument count");
                     for (size_t i = 0; i < call.arguments.size(); ++i) {
-                        if (!call.arguments[i] || !convertible_expression(target.parameters[i].type, *call.arguments[i])) {
+                        const Type& parameter = direct ? direct->parameters[i].type : signature->fn_param_types[i];
+                        if (!call.arguments[i] || !convertible_expression(parameter, *call.arguments[i])) {
                             return fail(error, "unsupported argument type");
                         }
                         if (!lower_expression(*call.arguments[i], error)) return false;
-                        convert(call.arguments[i]->resolved_type, target.parameters[i].type);
+                        convert(call.arguments[i]->resolved_type, parameter);
                     }
-                    emit(Opcode::CALL, found->second);
+                    if (direct) emit(Opcode::CALL, found->second);
+                    else {
+                        // CALL_INDIRECT consumes the function value after the
+                        // arguments, matching the VM64 stack convention.
+                        if (call.callee_expr) {
+                            if (!lower_expression(*call.callee_expr, error)) return false;
+                        }
+                        else {
+                            emit_address(*indirect);
+                            emit(Opcode::LOAD_64);
+                        }
+                        emit(Opcode::CALL_INDIRECT);
+                    }
                     return true;
                 }
                 default: return fail(error, "unsupported expression");
