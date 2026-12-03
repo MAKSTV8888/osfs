@@ -183,7 +183,11 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 Базовые поля, member access и union существуют, но C ABI не завершён.
 
-- Layout сейчас складывает поля подряд без C alignment/padding.
+- Отдельный эксперимент `oscc/target/aggregate_layout.h` вычисляет layout
+  непустых struct/union из готовых размеров/alignment, с проверкой overflow
+  и тестами по MSVC x64. Он **не подключён** к compiler/ABI и не поддерживает
+  bitfields, flexible arrays или explicit alignment.
+- Production layout сейчас складывает поля подряд без C alignment/padding.
   Probe `struct P { char c; int i; short s; };` дал `sizeof == 7`;
   при 32-битных int/short типичный C layout требует 12.
 - Нет bitfields.

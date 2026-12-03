@@ -1,10 +1,13 @@
 #include <oscc/target/data_model.h>
+#include <oscc/target/aggregate_layout.h>
 #include <runtime/linear_memory.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 #include <iostream>
 #include <limits>
+#include <vector>
 
 using oscc::target::ScalarKind;
 using oscc::target::msvc_x64_scalar_layout;
@@ -57,6 +60,19 @@ static_assert(sizeof(size_t) == msvc_x64_scalar_layout(ScalarKind::POINTER).size
 static_assert(alignof(double) == msvc_x64_scalar_layout(ScalarKind::DOUBLE).alignment);
 #endif
 
+#ifdef _MSC_VER
+struct NativeDefaultLayout { char a; int b; short c; };
+struct NativeNestedLayout { char a; NativeDefaultLayout b; int c[3]; };
+struct NativeLongPointerLayout { char a; long b; void* c; };
+union NativeUnionLayout { char a[3]; long long b; short c; };
+#pragma pack(push, 1)
+struct NativePack1Layout { char a; int b; short c; };
+#pragma pack(pop)
+#pragma pack(push, 2)
+struct NativePack2Layout { char a; int b; double c; };
+#pragma pack(pop)
+#endif
+
 int main() {
     using namespace runtime::linear_memory;
     using namespace oscc::frontend;
@@ -74,6 +90,107 @@ int main() {
         oscc::target::current_scalar_size(aggregate, size)) {
         std::cerr << "type model mismatch\n";
         return 1;
+    }
+
+    using oscc::target::AggregateKind;
+    using oscc::target::AggregateLayout;
+    using oscc::target::AggregateMemberLayout;
+    using oscc::target::layout_aggregate;
+    const std::array<AggregateMemberLayout, 3> ordinary = {{{ 1, 1 }, { 4, 4 }, { 2, 2 }}};
+    AggregateLayout layout;
+    if (!layout_aggregate(ordinary, AggregateKind::Structure, layout) ||
+        layout.size != 12 || layout.alignment != 4 || layout.offsets != std::vector<uint64_t>{ 0, 4, 8 }) {
+        std::cerr << "default structure layout mismatch\n"; return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativeDefaultLayout) || layout.alignment != alignof(NativeDefaultLayout) ||
+        layout.offsets != std::vector<uint64_t>{ offsetof(NativeDefaultLayout, a), offsetof(NativeDefaultLayout, b), offsetof(NativeDefaultLayout, c) }) {
+        std::cerr << "MSVC default structure oracle mismatch\n"; return 1;
+    }
+#endif
+    const AggregateMemberLayout nested_member{ layout.size, layout.alignment };
+    const std::array<AggregateMemberLayout, 3> nested = {{{ 1, 1 }, nested_member, { 12, 4 }}};
+    if (!layout_aggregate(nested, AggregateKind::Structure, layout) ||
+        layout.size != 28 || layout.alignment != 4 || layout.offsets != std::vector<uint64_t>{ 0, 4, 16 }) {
+        std::cerr << "nested and array field layout mismatch\n"; return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativeNestedLayout) || layout.alignment != alignof(NativeNestedLayout) ||
+        layout.offsets != std::vector<uint64_t>{ offsetof(NativeNestedLayout, a), offsetof(NativeNestedLayout, b), offsetof(NativeNestedLayout, c) }) {
+        std::cerr << "MSVC nested structure oracle mismatch\n"; return 1;
+    }
+#endif
+    if (!layout_aggregate(ordinary, AggregateKind::Structure, layout, 1) ||
+        layout.size != 7 || layout.alignment != 1 || layout.offsets != std::vector<uint64_t>{ 0, 1, 5 }) {
+        std::cerr << "pack 1 structure layout mismatch\n"; return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativePack1Layout) || layout.alignment != alignof(NativePack1Layout) ||
+        layout.offsets != std::vector<uint64_t>{ offsetof(NativePack1Layout, a), offsetof(NativePack1Layout, b), offsetof(NativePack1Layout, c) }) {
+        std::cerr << "MSVC pack 1 oracle mismatch\n"; return 1;
+    }
+#endif
+    const std::array<AggregateMemberLayout, 3> packed = {{{ 1, 1 }, { 4, 4 }, { 8, 8 }}};
+    if (!layout_aggregate(packed, AggregateKind::Structure, layout, 2) ||
+        layout.size != 14 || layout.alignment != 2 || layout.offsets != std::vector<uint64_t>{ 0, 2, 6 }) {
+        std::cerr << "pack 2 structure layout mismatch\n"; return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativePack2Layout) || layout.alignment != alignof(NativePack2Layout) ||
+        layout.offsets != std::vector<uint64_t>{ offsetof(NativePack2Layout, a), offsetof(NativePack2Layout, b), offsetof(NativePack2Layout, c) }) {
+        std::cerr << "MSVC pack 2 oracle mismatch\n"; return 1;
+    }
+#endif
+    if (!layout_aggregate(packed, AggregateKind::Structure, layout, 4) ||
+        layout.size != 16 || layout.alignment != 4 || layout.offsets != std::vector<uint64_t>{ 0, 4, 8 }) {
+        std::cerr << "pack 4 structure layout mismatch\n"; return 1;
+    }
+    if (!layout_aggregate(packed, AggregateKind::Structure, layout, 16) ||
+        layout.size != 16 || layout.alignment != 8 || layout.offsets != std::vector<uint64_t>{ 0, 4, 8 }) {
+        std::cerr << "pack 16 structure layout mismatch\n"; return 1;
+    }
+    const std::array<AggregateMemberLayout, 3> union_members = {{{ 3, 1 }, { 8, 8 }, { 2, 2 }}};
+    if (!layout_aggregate(union_members, AggregateKind::Union, layout) ||
+        layout.size != 8 || layout.alignment != 8 || layout.offsets != std::vector<uint64_t>{ 0, 0, 0 }) {
+        std::cerr << "union layout mismatch\n"; return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativeUnionLayout) || layout.alignment != alignof(NativeUnionLayout) ||
+        layout.offsets != std::vector<uint64_t>{ offsetof(NativeUnionLayout, a), offsetof(NativeUnionLayout, b), offsetof(NativeUnionLayout, c) }) {
+        std::cerr << "MSVC union oracle mismatch\n"; return 1;
+    }
+    const std::array<AggregateMemberLayout, 3> long_pointer = {{{ 1, 1 }, { 4, 4 }, { 8, 8 }}};
+    if (!layout_aggregate(long_pointer, AggregateKind::Structure, layout) ||
+        layout.size != sizeof(NativeLongPointerLayout) || layout.alignment != alignof(NativeLongPointerLayout) ||
+        layout.offsets != std::vector<uint64_t>{ offsetof(NativeLongPointerLayout, a), offsetof(NativeLongPointerLayout, b), offsetof(NativeLongPointerLayout, c) }) {
+        std::cerr << "MSVC LLP64 structure oracle mismatch\n"; return 1;
+    }
+#endif
+    if (!layout_aggregate(union_members, AggregateKind::Union, layout, 1) ||
+        layout.size != 8 || layout.alignment != 1 || layout.offsets != std::vector<uint64_t>{ 0, 0, 0 }) {
+        std::cerr << "packed union layout mismatch\n"; return 1;
+    }
+    AggregateLayout sentinel{ 77, 2, { 13 } };
+    const auto unchanged = [&]() { return sentinel.size == 77 && sentinel.alignment == 2 && sentinel.offsets == std::vector<uint64_t>{ 13 }; };
+    const std::array<AggregateMemberLayout, 1> zero_size = {{{ 0, 1 }}};
+    const std::array<AggregateMemberLayout, 1> bad_alignment = {{{ 1, 3 }}};
+    const std::array<AggregateMemberLayout, 1> zero_alignment = {{{ 1, 0 }}};
+    const std::array<AggregateMemberLayout, 2> addition_overflow = {{{ UINT64_MAX, 1 }, { 1, 1 }}};
+    const std::array<AggregateMemberLayout, 2> padding_overflow = {{{ UINT64_MAX, 1 }, { 1, 8 }}};
+    const std::array<AggregateMemberLayout, 1> final_padding_overflow = {{{ UINT64_MAX, 8 }}};
+    if (layout_aggregate({}, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(ordinary, AggregateKind::Structure, sentinel, 0) || !unchanged() ||
+        layout_aggregate(ordinary, AggregateKind::Structure, sentinel, 3) || !unchanged() ||
+        layout_aggregate(ordinary, AggregateKind::Structure, sentinel, 32) || !unchanged() ||
+        layout_aggregate(ordinary, static_cast<AggregateKind>(99), sentinel) || !unchanged() ||
+        layout_aggregate(zero_size, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(bad_alignment, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(zero_alignment, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(addition_overflow, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(padding_overflow, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(final_padding_overflow, AggregateKind::Structure, sentinel) || !unchanged() ||
+        layout_aggregate(final_padding_overflow, AggregateKind::Union, sentinel) || !unchanged()) {
+        std::cerr << "invalid or overflowing aggregate layout accepted\n"; return 1;
     }
 
     uint8_t bytes[24]{};
@@ -107,6 +224,9 @@ int main() {
         std::cerr << "invalid 64-bit memory access accepted\n";
         return 1;
     }
-    std::cout << "LLP64 scalar model and 64-bit memory checks passed\n";
+#ifdef _MSC_VER
+    std::cout << "MSVC x64 scalar and aggregate layout oracle passed\n";
+#endif
+    std::cout << "LLP64 scalar and aggregate models and 64-bit memory checks passed\n";
     return 0;
 }
