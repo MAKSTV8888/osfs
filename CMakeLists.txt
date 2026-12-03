@@ -63,7 +63,7 @@ if(BUILD_TESTING)
     add_executable(vm64_compiler_tests
         tests/vm64_compiler.cpp
         experiments/vm64/lower.cpp
-        experiments/target/aggregate_resolver.cpp
+        experiments/llp64/aggregate_resolver.cpp
         src/tools/oscc/src/frontend/lexer.cpp
         src/tools/oscc/src/frontend/preprocessor.cpp
         src/tools/oscc/src/frontend/parser.cpp
@@ -80,7 +80,7 @@ if(BUILD_TESTING)
         src/tools/oscc/src/vm/instruction.cpp
         ${OSCC_SEMANTIC_SOURCES})
     target_compile_features(vm64_compiler_tests PRIVATE cxx_std_20)
-    target_include_directories(vm64_compiler_tests PRIVATE experiments/vm64 experiments/target src/tools/oscc/include)
+    target_include_directories(vm64_compiler_tests PRIVATE experiments/vm64 experiments/llp64 src/tools/oscc/include)
     target_link_libraries(vm64_compiler_tests PRIVATE runtime64_reference runtime_reference)
     add_test(NAME vm64_compiler_subset COMMAND vm64_compiler_tests)
     set_tests_properties(vm64_compiler_subset PROPERTIES TIMEOUT 30)

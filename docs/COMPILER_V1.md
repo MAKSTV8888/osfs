@@ -183,11 +183,11 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 
 Базовые поля, member access и union существуют, но C ABI не завершён.
 
-- Отдельный эксперимент `oscc/target/aggregate_layout.h` вычисляет layout
+- Отдельный эксперимент `oscc/target_model/aggregate_layout.h` вычисляет layout
   непустых struct/union из готовых размеров/alignment, с проверкой overflow
   и тестами по MSVC x64. Он **не подключён** к compiler/ABI и не поддерживает
   bitfields, flexible arrays или explicit alignment. Отдельный тестовый мост
-  `experiments/target/aggregate_resolver.*` разрешает представимые в AST
+  `experiments/llp64/aggregate_resolver.*` разрешает представимые в AST
   поля и вложенные типы с default packing; циклы по значению, неизвестные
   определения и поля enum без модели underlying type отклоняются. Это не исправляет production layout.
 - Production layout сейчас складывает поля подряд без C alignment/padding.

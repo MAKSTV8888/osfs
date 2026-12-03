@@ -1,5 +1,5 @@
 #include <oscc/codegen/bytecode_generator.h>
-#include <oscc/target/data_model.h>
+#include <oscc/target_model/data_model.h>
 
 #include <cstring>
 

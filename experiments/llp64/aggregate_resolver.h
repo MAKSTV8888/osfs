@@ -1,7 +1,7 @@
 #pragma once
 
 #include <oscc/frontend/ast.h>
-#include <oscc/target/aggregate_layout.h>
+#include <oscc/target_model/aggregate_layout.h>
 
 #include <string>
 

@@ -1,5 +1,5 @@
-#include <oscc/target/data_model.h>
-#include <oscc/target/aggregate_layout.h>
+#include <oscc/target_model/data_model.h>
+#include <oscc/target_model/aggregate_layout.h>
 #include <runtime/linear_memory.h>
 
 #include <cstddef>

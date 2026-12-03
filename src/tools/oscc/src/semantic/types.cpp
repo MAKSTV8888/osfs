@@ -1,5 +1,5 @@
 #include <oscc/semantic/semantic_analyzer.h>
-#include <oscc/target/data_model.h>
+#include <oscc/target_model/data_model.h>
 
 namespace oscc::semantic {
 
