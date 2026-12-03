@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -34,6 +35,16 @@
 namespace {
     using namespace oscc::frontend;
     using namespace runtime::vm64;
+
+#if defined(_MSC_VER) && defined(_M_X64)
+    // Native MSVC counterparts of the parsed declarations below. The oracle
+    // checks the complete parser -> AST resolver path, not production codegen.
+    struct NativePair { char c; int i; short s; };
+    union NativeChoice { char c; int i; };
+    struct NativeBox { char tag; NativeChoice choice; int* p; };
+    struct NativeNode { NativeNode* next; int value; };
+    struct NativeTwo { NativePair first; NativePair second; };
+#endif
 
     enum class Stage { Success, Lexer, Preprocess, Parser, Semantic, Unsupported, Encode, Decode, VM, Differential };
 
@@ -357,6 +368,22 @@ int main() {
     check_aggregate("Box", TypeKind::STRUCT, 16, 8, { 0, 4, 8 });
     check_aggregate("Node", TypeKind::STRUCT, 16, 8, { 0, 8 });
     check_aggregate("Two", TypeKind::STRUCT, 24, 4, { 0, 12 });
+
+#if defined(_MSC_VER) && defined(_M_X64)
+    check_aggregate("Pair", TypeKind::STRUCT, sizeof(NativePair), alignof(NativePair),
+                    { offsetof(NativePair, c), offsetof(NativePair, i), offsetof(NativePair, s) });
+    check_aggregate("Choice", TypeKind::UNION, sizeof(NativeChoice), alignof(NativeChoice),
+                    { offsetof(NativeChoice, c), offsetof(NativeChoice, i) });
+    check_aggregate("Box", TypeKind::STRUCT, sizeof(NativeBox), alignof(NativeBox),
+                    { offsetof(NativeBox, tag), offsetof(NativeBox, choice), offsetof(NativeBox, p) });
+    check_aggregate("Node", TypeKind::STRUCT, sizeof(NativeNode), alignof(NativeNode),
+                    { offsetof(NativeNode, next), offsetof(NativeNode, value) });
+    check_aggregate("Two", TypeKind::STRUCT, sizeof(NativeTwo), alignof(NativeTwo),
+                    { offsetof(NativeTwo, first), offsetof(NativeTwo, second) });
+    std::cout << "MSVC x64 AST aggregate layout oracle executed\n";
+#else
+    std::cout << "SKIP MSVC x64 AST aggregate layout oracle (requires MSVC x64)\n";
+#endif
 
     const auto incomplete_pointer_ast = analyzed_program(
         "struct PointerOnly { struct Missing* p; int value; }; int main() { return 0; }", false);

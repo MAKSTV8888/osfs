@@ -190,7 +190,11 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
   `experiments/llp64/aggregate_resolver.*` разрешает представимые в AST
   поля и вложенные типы с default packing; циклы и неизвестные определения
   по значению, а также поля enum без модели underlying type отклоняются.
-  Указатель на incomplete type не требует развёртывать pointed-to layout. Это не исправляет production layout.
+  Указатель на incomplete type не требует развёртывать pointed-to layout.
+  Тест `vm64_compiler_subset` дополнительно сравнивает пять разобранных AST
+  с нативными struct/union через `sizeof`, `alignof` и `offsetof` под MSVC x64;
+  на остальных компиляторах этот oracle явно пропускается. Это не проверяет
+  и не исправляет production layout.
 - Production layout сейчас складывает поля подряд без C alignment/padding.
   Probe `struct P { char c; int i; short s; };` дал `sizeof == 7`;
   при 32-битных int/short типичный C layout требует 12.
