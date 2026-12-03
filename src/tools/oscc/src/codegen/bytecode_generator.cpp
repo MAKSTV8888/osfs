@@ -101,6 +101,7 @@ namespace oscc::codegen {
             _current_function = nullptr;
         }
 
+        _module.global_slot_count = static_cast<uint32_t>(_next_global_index);
         return _module;
     }
 

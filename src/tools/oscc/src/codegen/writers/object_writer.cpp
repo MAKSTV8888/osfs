@@ -13,6 +13,44 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
+        // CPOB indices are 16-bit (0xffff is reserved); offsets are 32-bit.
+        // Reject oversized modules rather than silently truncating references.
+        if (program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
+            module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||
+            module.global_slot_count < program.globals.size() || module.global_slot_count > INVALID_SYMBOL_INDEX ||
+            (module.init_function_index >= 0 && static_cast<size_t>(module.init_function_index) >= module.functions.size())) return {};
+        // Reserve a conservative upper bound for generated local slot names.
+        uint64_t names_size = uint64_t{module.global_slot_count - program.globals.size()} * 32;
+        for (const auto& f : program.functions) {
+            if (!f || f->name.size() > UINT32_MAX || f->parameters.size() > UINT32_MAX) return {};
+            names_size += f->name.size();
+            if (names_size > UINT32_MAX) return {};
+        }
+        for (const auto& g : program.globals) {
+            if (!g || g->name.size() > UINT32_MAX) return {};
+            names_size += g->name.size();
+            if (names_size > UINT32_MAX) return {};
+        }
+        uint64_t instruction_count = 0;
+        for (const auto& f : module.functions) {
+            instruction_count += f.instructions.size();
+            if (instruction_count > UINT32_MAX / sizeof(runtime::Instruction)) return {};
+            for (const auto& instruction : f.instructions) {
+                if (instruction.function_relocation && instruction.opcode != shared::vm::Opcode::PUSH_CONST) return {};
+            }
+        }
+        uint64_t strings_size = 0;
+        for (const auto& str : string_table) {
+            if (str.size() > UINT32_MAX) return {};
+            strings_size += sizeof(uint32_t) + str.size();
+            if (strings_size > UINT32_MAX) return {};
+        }
+        const uint64_t upper_size = sizeof(ObjectHeader) +
+            (program.functions.size() + module.global_slot_count) * sizeof(SymbolEntry) +
+            module.functions.size() * sizeof(ObjectFunctionEntry) +
+            instruction_count * sizeof(runtime::Instruction) + strings_size + names_size;
+        if (upper_size > UINT32_MAX) return {};
+
         // ==================== NAME BLOB ====================
 
         std::vector<uint8_t> name_blob;
@@ -107,6 +145,20 @@ namespace oscc::codegen {
             symbols.push_back(symbol);
         }
 
+        // Function-local static values and their initialization flags occupy
+        // private global slots. They need object-local relocations too.
+        for (uint32_t i = static_cast<uint32_t>(program.globals.size()); i < module.global_slot_count; ++i) {
+            const std::string name = "@local_global_" + std::to_string(i);
+            SymbolEntry symbol{};
+            symbol.name_offset = intern_name(name);
+            symbol.name_length = static_cast<uint32_t>(name.size());
+            symbol.kind = static_cast<uint8_t>(SymbolKind::GLOBAL);
+            symbol.binding = static_cast<uint8_t>(SymbolBinding::LOCAL);
+            symbol.object_index = static_cast<uint16_t>(i);
+            symbol.payload_index = INVALID_SYMBOL_INDEX;
+            symbols.push_back(symbol);
+        }
+
         // ==================== FUNCTIONS ====================
 
         std::vector<ObjectFunctionEntry> function_entries;
@@ -125,7 +177,9 @@ namespace oscc::codegen {
 
             for (const auto& instruction : bytecode_function.instructions) {
                 runtime::Instruction out{};
-                out.opcode = static_cast<uint8_t>(instruction.opcode);
+                out.opcode = instruction.function_relocation
+                    ? OBJECT_FUNCTION_ADDRESS
+                    : static_cast<uint8_t>(instruction.opcode);
                 out.operand = instruction.operand;
                 all_instructions.push_back(out);
             }

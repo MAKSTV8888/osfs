@@ -1,7 +1,11 @@
 #include "test_helpers.h"
 
 #include <oscc/codegen/object_writer.h>
+#include <oscc/codegen/object_format.h>
 #include <oscc/linker/linker.h>
+#include <runtime/image.h>
+
+#include <cstring>
 
 using namespace test;
 
@@ -421,6 +425,126 @@ int run_linker_tests() {
             auto main_obj = write_object(main_mod);
 
             return link_and_run({ obj_a, main_obj }) == 217;
+        }());
+
+    check("distinct strings in separate modules are relocated",
+        [&]() {
+            auto a = compile_module("char* first() { return \"apple\"; }");
+            auto b = compile_module("extern char* first(); int main() { char* a = first(); char* b = \"zebra\"; return a[0] + b[0]; }");
+            if (!a.success || !b.success) return false;
+            return link_and_run({ write_object(a), write_object(b) }) == 219;
+        }());
+
+    check("local function pointer is relocated between modules",
+        [&]() {
+            auto a = compile_module("int unrelated() { return 99; }");
+            auto b = compile_module("int add(int x) { return x + 1; } int main() { int (*f)(int) = add; return f(41); }");
+            if (!a.success || !b.success) return false;
+            return link_and_run({ write_object(a), write_object(b) }) == 42;
+        }());
+
+    check("imported function pointer is relocated",
+        [&]() {
+            auto a = compile_module("int unrelated() { return 99; } int add(int x) { return x + 1; }");
+            auto b = compile_module("extern int add(int x); int main() { int (*f)(int) = add; return f(41); }");
+            if (!a.success || !b.success) return false;
+            return link_and_run({ write_object(a), write_object(b) }) == 42;
+        }());
+
+    check("private static slots relocated independently per module",
+        [&]() {
+            auto a = compile_module("int tick() { static int x = 10; x = x + 1; return x; }");
+            auto b = compile_module("extern int tick(); int main() { static int x = 30; x = x + 1; return tick() + x; }");
+            if (!a.success || !b.success) return false;
+            return link_and_run({ write_object(a), write_object(b) }) == 42;
+        }());
+
+    check("global function pointer initializer is relocated",
+        [&]() {
+            auto a = compile_module("int unused() { return 99; } int add(int x) { return x + 1; }");
+            auto b = compile_module("extern int add(int x); int (*f)(int) = add; int main() { return f(41); }");
+            if (!a.success || !b.success) return false;
+            return link_and_run({ write_object(a), write_object(b) }) == 42;
+        }());
+
+    check("import kind mismatch rejected",
+        [&]() {
+            auto a = compile_module("int item = 42;");
+            auto b = compile_module("extern int item(); int main() { return item(); }");
+            if (!a.success || !b.success) return false;
+            return link_fails({ write_object(a), write_object(b) }, "symbol kind mismatch");
+        }());
+
+    check("import function parameter count mismatch rejected",
+        [&]() {
+            auto a = compile_module("int add(int x, int y) { return x + y; }");
+            auto b = compile_module("extern int add(int x); int main() { return add(42); }");
+            if (!a.success || !b.success) return false;
+            return link_fails({ write_object(a), write_object(b) }, "parameter count mismatch");
+        }());
+
+    check("malformed CPO sections and tables rejected",
+        [&]() {
+            auto compiled = compile_module("int main() { char* s = \"abc\"; return s[0]; }");
+            if (!compiled.success) return false;
+            const auto valid = write_object(compiled);
+            if (valid.size() < sizeof(oscc::codegen::ObjectHeader)) return false;
+            oscc::codegen::ObjectHeader header{};
+            std::memcpy(&header, valid.data(), sizeof(header));
+            auto header_case = [&](const oscc::codegen::ObjectHeader& changed) {
+                auto bad = valid;
+                std::memcpy(bad.data(), &changed, sizeof(changed));
+                return link_fails({ bad }, "invalid object file structure");
+            };
+            auto bad = header; bad.symbols_offset = UINT32_MAX;
+            if (!header_case(bad)) return false;
+            bad = header; bad.symbol_count = UINT32_MAX;
+            if (!header_case(bad)) return false;
+            bad = header; bad.instructions_offset = bad.functions_offset;
+            if (!header_case(bad)) return false;
+            bad = header; bad.strings_size = UINT32_MAX;
+            if (!header_case(bad)) return false;
+            bad = header; bad.string_count++;
+            if (!header_case(bad)) return false;
+            bad = header; bad.init_function_payload_index = 0;
+            if (!header_case(bad)) return false;
+            bad = header; bad.reserved = 1;
+            if (!header_case(bad)) return false;
+            auto truncated = valid; truncated.pop_back();
+            if (!link_fails({ truncated }, "invalid object file structure")) return false;
+            auto bad_string = valid;
+            const uint32_t oversized = UINT32_MAX;
+            std::memcpy(bad_string.data() + header.strings_offset, &oversized, sizeof(oversized));
+            if (!link_fails({ bad_string }, "invalid object file structure")) return false;
+            auto bad_symbol = valid;
+            oscc::codegen::SymbolEntry symbol{};
+            std::memcpy(&symbol, bad_symbol.data() + header.symbols_offset, sizeof(symbol));
+            symbol.name_offset = UINT32_MAX;
+            std::memcpy(bad_symbol.data() + header.symbols_offset, &symbol, sizeof(symbol));
+            if (!link_fails({ bad_symbol }, "invalid object file structure")) return false;
+            auto bad_function = valid;
+            oscc::codegen::ObjectFunctionEntry function{};
+            std::memcpy(&function, bad_function.data() + header.functions_offset, sizeof(function));
+            function.instruction_count = UINT32_MAX;
+            std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
+            if (!link_fails({ bad_function }, "invalid object file structure")) return false;
+            bad = header; bad.version = 3;
+            auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
+            return link_fails({ old }, "unsupported object file version");
+        }());
+
+    check("invalid object relocation rejected instead of truncated",
+        [&]() {
+            auto compiled = compile_module("int main() { return 42; }");
+            if (!compiled.success) return false;
+            auto object = write_object(compiled);
+            oscc::codegen::ObjectHeader header{};
+            std::memcpy(&header, object.data(), sizeof(header));
+            runtime::Instruction instruction{};
+            instruction.opcode = oscc::codegen::OBJECT_FUNCTION_ADDRESS;
+            instruction.operand = 65536;
+            std::memcpy(object.data() + header.instructions_offset, &instruction, sizeof(instruction));
+            return link_fails({ object }, "invalid function index");
         }());
 
     cleanup_test_dir();

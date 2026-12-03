@@ -51,6 +51,28 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_link_separate_objects_and_reject_damaged_object(self):
+        other = self.root / "other.cp"
+        other_object = self.root / "other.cpo"
+        main_object = self.root / "main.cpo"
+        other.write_text('int add(int x) { return x + 1; }\n', encoding="utf-8")
+        self.source.write_text('extern int add(int x); int main() { int (*f)(int) = add; return f(41); }\n', encoding="utf-8")
+        for source, obj in ((other, other_object), (self.source, main_object)):
+            result = self.run_compiler("-c", source, "-o", obj, "--sysroot", SYSROOT)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x04\x00\x00\x00")
+        result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.output.read_bytes()[:4], b"OSAP")
+        damaged = bytearray(main_object.read_bytes())
+        damaged[20:24] = b"\xff\xff\xff\xff"  # symbols_offset
+        main_object.write_bytes(damaged)
+        self.output.write_bytes(b"keep")
+        result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("invalid object file structure", result.stdout)
+        self.assertEqual(self.output.read_bytes(), b"keep")
+
     def test_invalid_token_is_not_silently_discarded(self):
         self.assert_rejected_in_all_modes("int main() { return ~1; }\n", "invalid token")
 

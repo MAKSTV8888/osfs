@@ -132,6 +132,7 @@ namespace oscc::codegen {
                 int32_t function_index = -1;
                 if (lookup_function_index(node.name, function_index)) {
                     emit(shared::vm::Opcode::PUSH_CONST, function_index);
+                    _current_function->instructions.back().function_relocation = true;
                     break;
                 }
             }

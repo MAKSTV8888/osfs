@@ -28,6 +28,9 @@ namespace oscc::vm {
         // All compiled functions
         std::vector<BytecodeFunction> functions;
 
+        // Includes module-private slots used for function-local statics.
+        uint32_t global_slot_count = 0;
+
         // Index of the hidden @init function for globals (-1 if none)
         int32_t init_function_index = -1;
     };

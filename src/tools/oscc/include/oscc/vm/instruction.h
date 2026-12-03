@@ -17,6 +17,11 @@ namespace oscc::vm {
 
         // Optional debug/comment text
         std::string comment;
+
+        // The immediate is a module-local function index, not an integer.
+        // ObjectWriter preserves this distinction for linker relocation;
+        // regular OSVM images still contain ordinary PUSH_CONST instructions.
+        bool function_relocation = false;
     };
 
     // Creates an instruction with no operand

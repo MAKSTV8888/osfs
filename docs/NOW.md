@@ -24,7 +24,10 @@ C++20 / MSVC v143, x64.
   BytecodeGen → Image/App/Object writers.
 - Есть прямая сборка `.app`, раздельная сборка `.cpo` и линковка нескольких
   `.cpo` через `--link`.
-- Форматы: `.app` / `OSAP` v2, runtime image `OSVM` v2, object `CPOB` v3.
+- Форматы: `.app` / `OSAP` v2, runtime image `OSVM` v2, object `CPOB` v4.
+  В v4 адреса функций в `.cpo` помечаются для переназначения linker; старые
+  v3 `.cpo` нужно пересобрать. Это исправление текущего 32-битного пути,
+  а не новый 64-битный production format.
 - В `opcode.h` и MASM VM присутствуют 61 opcode (`0..60`), включая
   `LOAD_LOCAL_32`, `STORE_LOCAL_32`, `INC_LOCAL`. Эти три opcode уже
   используются codegen, а не являются только планом.
