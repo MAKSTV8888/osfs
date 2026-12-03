@@ -92,7 +92,7 @@ namespace oscc::semantic {
                 }
             }
 
-            if (!_allow_static_aggregates && node.is_static && (node.array_size > 0 || is_aggregate_type(node.type)))
+            if (!_allow_extended_aggregates && node.is_static && (node.array_size > 0 || is_aggregate_type(node.type)))
                 report_error("static arrays and aggregates are not supported by this backend", node.line, node.column);
 
             if (node.array_size > 0) {
@@ -122,6 +122,8 @@ namespace oscc::semantic {
             }
 
             if (node.initializer) {
+                if (!_allow_extended_aggregates && is_aggregate_type(node.type))
+                    report_error("aggregate initialization by value is not supported by this backend", node.line, node.column);
                 Type initializer_type = analyze_expression(*node.initializer);
 
                 if (!is_assignable(node.type, initializer_type)) {

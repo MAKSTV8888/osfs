@@ -204,7 +204,18 @@ int run_preprocessor_tests() {
     check("preprocessor collects directive and token errors",
         preprocess_error_count("multi_mixed.cp", 2));
 
-    if (const char* sysroot = std::getenv("OSCC_TEST_SYSROOT")) {
+    std::string sysroot;
+#ifdef _MSC_VER
+    char* env_sysroot = nullptr;
+    size_t env_size = 0;
+    if (_dupenv_s(&env_sysroot, &env_size, "OSCC_TEST_SYSROOT") == 0 && env_sysroot) {
+        sysroot = env_sysroot;
+        std::free(env_sysroot);
+    }
+#else
+    if (const char* env_sysroot = std::getenv("OSCC_TEST_SYSROOT")) sysroot = env_sysroot;
+#endif
+    if (!sysroot.empty()) {
         write_test_file("real_sysroot.cp", R"(
             #include <std/stdint.hp>
             #include <std/string.hp>

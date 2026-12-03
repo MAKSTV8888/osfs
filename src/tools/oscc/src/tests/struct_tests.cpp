@@ -19,6 +19,17 @@ int run_struct_tests() {
     // ---- Struct ----
     std::cout << "\n-- Struct --\n";
 
+    check("aggregate assignment by value is diagnosed",
+        compile_and_run("struct P { int x; }; int main() { P a; P b; a = b; return 0; }").status == RunStatus::SemanticError);
+    check("aggregate initialization by value is diagnosed",
+        compile_and_run("struct P { int x; }; int main() { P a; P b = a; return 0; }").status == RunStatus::SemanticError);
+    check("aggregate parameter by value is diagnosed",
+        compile_and_run("struct P { int x; }; int f(P p) { return p.x; } int main() { P p; return f(p); }").status == RunStatus::SemanticError);
+    check("extern aggregate return signature is diagnosed",
+        compile_and_run("struct P { int x; }; extern P f(); int main() { return 0; }").status == RunStatus::SemanticError);
+    check("aggregate function pointer call is diagnosed",
+        compile_and_run("struct P { int x; }; int main() { int (*f)(P); P p; return f(p); }").status == RunStatus::SemanticError);
+
     check("struct basic",
         compile_and_run(R"(
             struct Point {

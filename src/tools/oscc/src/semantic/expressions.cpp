@@ -71,6 +71,9 @@ namespace oscc::semantic {
                 target_type = analyze_expression(*node.target);
             }
 
+            if (!_allow_extended_aggregates && is_aggregate_type(target_type))
+                report_error("aggregate assignment by value is not supported by this backend", node.line, node.column);
+
             // Propagate the resolved target type so code generation can emit
             // the correct implicit conversion for assignments.
             const_cast<Expression&>(*node.target).resolved_type = target_type;
@@ -432,7 +435,7 @@ namespace oscc::semantic {
             }
 
             Type object_type = analyze_expression(*node.object);
-            if (!_allow_static_aggregates && node.object->kind == ExprKind::IDENTIFIER) {
+            if (!_allow_extended_aggregates && node.object->kind == ExprKind::IDENTIFIER) {
                 const auto& id = static_cast<const IdentifierExpr&>(*node.object);
                 VariableSymbol symbol{};
                 if (lookup_variable_symbol(id.name, symbol) && symbol.static_storage && is_aggregate_type(symbol.type))
@@ -577,6 +580,14 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
+                if (!_allow_extended_aggregates) {
+                    if (is_aggregate_type(*callee_type.fn_return_type))
+                        report_error("aggregate return by value is not supported by this backend", node.line, node.column);
+                    for (const auto& parameter : callee_type.fn_param_types)
+                        if (is_aggregate_type(parameter))
+                            report_error("aggregate parameter by value is not supported by this backend", node.line, node.column);
+                }
+
                 if (node.arguments.size() != callee_type.fn_param_types.size()) {
                     report_error(
                         "function pointer called with incorrect number of arguments",
@@ -618,6 +629,14 @@ namespace oscc::semantic {
                     callee_var_type.kind == TypeKind::FUNCTION_POINTER &&
                     callee_var_type.pointer_depth == 0 &&
                     callee_var_type.fn_return_type) {
+
+                    if (!_allow_extended_aggregates) {
+                        if (is_aggregate_type(*callee_var_type.fn_return_type))
+                            report_error("aggregate return by value is not supported by this backend", node.line, node.column);
+                        for (const auto& parameter : callee_var_type.fn_param_types)
+                            if (is_aggregate_type(parameter))
+                                report_error("aggregate parameter by value is not supported by this backend", node.line, node.column);
+                    }
 
                     if (node.arguments.size() != callee_var_type.fn_param_types.size()) {
                         report_error(

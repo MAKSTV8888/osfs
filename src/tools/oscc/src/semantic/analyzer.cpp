@@ -47,7 +47,7 @@ namespace oscc::semantic {
                 continue;
             }
 
-            if (!_allow_static_aggregates && is_aggregate_type(global->type))
+            if (!_allow_extended_aggregates && is_aggregate_type(global->type))
                 report_error("global aggregate storage is not supported by this backend", global->line, global->column);
             _globals.emplace(global->name, VariableSymbol{ global->type, false, 0, true });
 
@@ -85,9 +85,15 @@ namespace oscc::semantic {
         }
 
         for (const auto& function : program.functions) {
-            if (function && !function->is_extern) {
-                analyze_function(*function);
+            if (!function) continue;
+            if (!_allow_extended_aggregates) {
+                if (is_aggregate_type(function->return_type))
+                    report_error("aggregate return by value is not supported by this backend", function->line, function->column);
+                for (const auto& parameter : function->parameters)
+                    if (is_aggregate_type(parameter.type))
+                        report_error("aggregate parameter by value is not supported by this backend", function->line, function->column);
             }
+            if (!function->is_extern) analyze_function(*function);
         }
 
         return _errors.empty();

@@ -13,9 +13,10 @@ namespace oscc::semantic {
     class SemanticAnalyzer {
     public:
         // Some backends support addressable aggregates in static storage;
-        // production currently supports only scalar global/static slots.
-        explicit SemanticAnalyzer(bool allow_static_aggregates = true)
-            : _allow_static_aggregates(allow_static_aggregates) {}
+        // production currently supports only scalar global/static slots and
+        // does not implement aggregate copies or aggregate call ABI.
+        explicit SemanticAnalyzer(bool allow_extended_aggregates = true)
+            : _allow_extended_aggregates(allow_extended_aggregates) {}
 
         // Analyzes the program and collects semantic errors
         bool analyze(const oscc::frontend::Program& program, const std::string& file);
@@ -167,7 +168,7 @@ namespace oscc::semantic {
         // ==================== STATE ====================
 
     private:
-        bool _allow_static_aggregates;
+        bool _allow_extended_aggregates;
         std::string _current_file;
 
         std::vector<oscc::frontend::CompileError> _errors;
