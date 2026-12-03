@@ -536,7 +536,7 @@ int run_linker_tests() {
             function.instruction_count = UINT32_MAX;
             std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
             if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 7;
+            bad = header; bad.version = 8;
             auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
             return link_fails({ old }, "unsupported object file version");
         }());
@@ -613,6 +613,32 @@ int run_linker_tests() {
         auto config = runtime::create_default_config(); config.memory_base = memory.data(); config.memory_size = memory.size();
         const auto result = runtime::execute_image(app.data() + range.offset, range.size, config);
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
+    }());
+
+    check("linked address of imported function", [&]() {
+        auto a = compile_module("int f(int x) { return x+2; }");
+        auto b = compile_module("extern int f(int x); int main() { int (*p)(int)=&f; return p(40); }");
+        return a.success && b.success && link_and_run({write_object(a),write_object(b)}) == 42;
+    }());
+    check("linked array field through aggregate calls", [&]() {
+        auto a=compile_module("struct S { char c; int a[3]; }; S f(S s) { s.a[2]=s.a[2]+2; return s; }");
+        auto b=compile_module("struct S { char c; int a[3]; }; extern S f(S s); int main() { S a; a.a[2]=40; S b=f(a); return b.a[2]; }");
+        return a.success && b.success && link_and_run({write_object(a),write_object(b)}) == 42;
+    }());
+    check("different array bounds with identical layout are rejected", [&]() {
+        auto a=compile_module("struct S { char a[3]; int b; }; int f(S s) { return s.b; }");
+        auto b=compile_module("struct S { char a[4]; int b; }; extern int f(S s); int main() { S s; return f(s); }");
+        return a.success && b.success && link_fails({write_object(a),write_object(b)}, "ABI signature mismatch");
+    }());
+    check("global aggregate array bound mismatch is rejected", [&]() {
+        auto a=compile_module("struct S { char a[3]; int b; }; S g;");
+        auto b=compile_module("struct S { char a[4]; int b; }; extern S g; int main() { return g.b; }");
+        return a.success && b.success && link_fails({write_object(a),write_object(b)}, "ABI signature mismatch");
+    }());
+    check("array versus scalar field mismatch is rejected", [&]() {
+        auto a=compile_module("struct S { int x[1]; }; int f(S s) { return s.x[0]; }");
+        auto b=compile_module("struct S { int x; }; extern int f(S s); int main() { S s; return f(s); }");
+        return a.success && b.success && link_fails({write_object(a),write_object(b)}, "ABI signature mismatch");
     }());
 
     check("linked aggregate argument and return by value", [&]() {

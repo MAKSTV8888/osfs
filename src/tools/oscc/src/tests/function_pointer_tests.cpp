@@ -159,6 +159,18 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
+    check("local function pointer shadows function name", compile_and_run(
+        "int f(int x) { return x+1; } int g(int x) { return x+2; } "
+        "int main() { int (*f)(int)=g; return f(40); }") == 42);
+    check("non-callable local shadows function name", compile_and_run(
+        "int f() { return 1; } int main() { int f=2; return f(); }").status == RunStatus::SemanticError);
+    check("function pointer integer cast retains nonzero VM representation", compile_and_run(
+        "int f() { return 0; } int main() { int (*p)()=f; return (long long)p != 0; }") == 1);
+    check("address of function yields callable function pointer", compile_and_run(
+        "int f(int x) { return x+2; } int main() { int (*p)(int)=&f; return p(40); }") == 42);
+    check("address of function pointer variable still points to storage", compile_and_run(
+        "int f(int x) { return x+2; } int main() { int (*p)(int)=f; return &p != nullptr; }") == 1);
+
     // ---- Function Pointer Errors ----
     std::cout << "\n-- Function Pointer Errors --\n";
 

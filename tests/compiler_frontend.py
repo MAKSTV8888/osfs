@@ -80,7 +80,7 @@ class CompilerFrontendTests(unittest.TestCase):
         for source, obj in ((other, other_object), (self.source, main_object)):
             result = self.run_compiler("-c", source, "-o", obj, "--sysroot", SYSROOT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x08\x00\x00\x00")
+            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x09\x00\x00\x00")
         result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.output.read_bytes()[:4], b"OSAP")

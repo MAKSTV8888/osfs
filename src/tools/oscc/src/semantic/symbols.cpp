@@ -197,6 +197,10 @@ namespace oscc::semantic {
         out_type = symbol.type;
 
         if (symbol.is_array) {
+            if (out_type.pointer_depth == 0) {
+                out_type.is_pointee_const = out_type.is_const;
+                out_type.is_const = false;
+            }
             ++out_type.pointer_depth;
         }
 

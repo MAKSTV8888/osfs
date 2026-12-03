@@ -71,35 +71,16 @@ namespace oscc::codegen {
     }
 
     bool BytecodeGenerator::get_field_offset(
+        oscc::frontend::TypeKind aggregate_kind,
         const std::string& struct_name,
         const std::string& field_name,
         uint32_t& out_offset,
         oscc::frontend::Type& out_type
     ) const {
-        auto found = _struct_layouts.find(struct_name);
-
-        if (found == _struct_layouts.end()) {
-            auto union_found = _union_layouts.find(struct_name);
-
-            if (union_found == _union_layouts.end()) {
-                return false;
-            }
-
-            const auto& layout = union_found->second;
-
-            for (size_t i = 0; i < layout.fields.size(); ++i) {
-                if (layout.fields[i].name == field_name) {
-                    out_offset = 0;
-                    out_type = layout.fields[i].type;
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
+        const auto& layouts = aggregate_kind == oscc::frontend::TypeKind::UNION ? _union_layouts : _struct_layouts;
+        const auto found = layouts.find(struct_name);
+        if (found == layouts.end()) return false;
         const auto& layout = found->second;
-
         for (size_t i = 0; i < layout.fields.size(); ++i) {
             if (layout.fields[i].name == field_name) {
                 out_offset = layout.field_offsets[i];
@@ -107,7 +88,6 @@ namespace oscc::codegen {
                 return true;
             }
         }
-
         return false;
     }
 

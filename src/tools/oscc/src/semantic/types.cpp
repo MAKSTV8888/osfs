@@ -75,6 +75,10 @@ namespace oscc::semantic {
     }
 
     bool SemanticAnalyzer::is_assignable(oscc::frontend::Type target, oscc::frontend::Type value) const {
+        if (target.pointer_depth > 0 && value.pointer_depth > 0 &&
+            value.is_pointee_const && !target.is_pointee_const) {
+            return false;
+        }
         if (is_same_type(target, value)) {
             return true;
         }
@@ -135,8 +139,13 @@ namespace oscc::semantic {
         }
 
         if (target.pointer_depth > 0 || value.pointer_depth > 0) {
-            return target.pointer_depth == value.pointer_depth &&
-                target.kind == value.kind;
+            // Object pointers require the same pointee type, except for the
+            // language's supported conversion to/from void*. Do not silently
+            // treat pointers to distinct aggregate tags as compatible.
+            if (target.pointer_depth == 1 && value.pointer_depth == 1 &&
+                (target.kind == oscc::frontend::TypeKind::VOID || value.kind == oscc::frontend::TypeKind::VOID))
+                return true;
+            return false;
         }
 
         // Integer-like types are freely assignable to each other

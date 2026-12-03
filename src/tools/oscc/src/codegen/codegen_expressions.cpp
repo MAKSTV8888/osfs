@@ -120,6 +120,15 @@ namespace oscc::codegen {
                         }
                     }
                 }
+                if (!array && node.target_expr->kind == ExprKind::MEMBER_ACCESS) {
+                    const auto& member = static_cast<const MemberAccessExpr&>(*node.target_expr);
+                    if (member.array_size) {
+                        auto element = member.resolved_type;
+                        --element.pointer_depth;
+                        size = uint64_t{get_type_size(element)} * member.array_size;
+                        array = true;
+                    }
+                }
                 if (!array) size = get_type_size(node.target_expr->resolved_type);
             } else {
                 size = get_type_size(node.target_type);
@@ -225,7 +234,7 @@ namespace oscc::codegen {
             uint32_t field_offset = 0;
             oscc::frontend::Type field_type{};
 
-            if (!get_field_offset(object_type.struct_name, node.member, field_offset, field_type)) {
+            if (!get_field_offset(object_type.kind, object_type.struct_name, node.member, field_offset, field_type)) {
                 emit(shared::vm::Opcode::PUSH_CONST, 0);
                 break;
             }
@@ -233,12 +242,13 @@ namespace oscc::codegen {
             generate_expression(*node.object);
 
             if (field_offset != 0) {
-                emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(field_offset));
+                emit(shared::vm::Opcode::PUSH_CONST, static_cast<int64_t>(field_offset));
                 emit(shared::vm::Opcode::ADD_I64);
             }
 
-            // Nested aggregate member access yields its address
-            if (is_aggregate_type(field_type)) {
+            // Array members decay to their first element; aggregate members
+            // likewise evaluate to their address.
+            if (node.array_size || is_aggregate_type(field_type)) {
                 break;
             }
 
@@ -333,7 +343,7 @@ namespace oscc::codegen {
 
                     const uint32_t scale = get_type_size(pointee_type);
                     if (scale != 1) {
-                        emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(scale));
+                        emit(shared::vm::Opcode::PUSH_CONST, static_cast<int64_t>(scale));
                         emit(shared::vm::Opcode::MUL_I64);
                     }
 
@@ -351,7 +361,7 @@ namespace oscc::codegen {
 
                     const uint32_t scale = get_type_size(pointee_type);
                     if (scale != 1) {
-                        emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(scale));
+                        emit(shared::vm::Opcode::PUSH_CONST, static_cast<int64_t>(scale));
                         emit(shared::vm::Opcode::MUL_I64);
                     }
 
@@ -436,6 +446,18 @@ namespace oscc::codegen {
                 break;
 
             case UnaryOp::ADDRESS_OF:
+                if (node.operand->kind == ExprKind::IDENTIFIER &&
+                    node.operand->resolved_type.kind == TypeKind::FUNCTION_POINTER &&
+                    node.operand->resolved_type.pointer_depth == 0) {
+                    const auto& name = static_cast<const IdentifierExpr&>(*node.operand).name;
+                    LocalVar local{};
+                    int32_t function_index = -1;
+                    if (!lookup_local(name, local) && _global_vars.find(name) == _global_vars.end() &&
+                        lookup_function_index(name, function_index)) {
+                        generate_expression(*node.operand);
+                        break;
+                    }
+                }
                 if (!generate_address(*node.operand)) {
                     emit(shared::vm::Opcode::PUSH_CONST, 0);
                 }
@@ -661,7 +683,9 @@ namespace oscc::codegen {
             LocalVar local_fp{};
             auto global_fp = _global_vars.end();
             bool has_local_fp = false;
-            const bool direct = !node.callee_expr && lookup_function_index(node.callee, function_index);
+            const bool name_is_variable = !node.callee_expr &&
+                (lookup_local(node.callee, local_fp) || _global_vars.find(node.callee) != _global_vars.end());
+            const bool direct = !node.callee_expr && !name_is_variable && lookup_function_index(node.callee, function_index);
             if (direct) {
                 if (_program && function_index >= 0 && static_cast<size_t>(function_index) < _program->functions.size() && _program->functions[function_index])
                     for (const auto& p : _program->functions[function_index]->parameters) direct_parameters.push_back(p.type);
@@ -820,7 +844,7 @@ namespace oscc::codegen {
             const uint32_t element_size = get_index_element_size(*node.base);
 
             if (element_size != 1) {
-                emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(element_size));
+                emit(shared::vm::Opcode::PUSH_CONST, static_cast<int64_t>(element_size));
                 emit(shared::vm::Opcode::MUL_I64);
             }
 
@@ -840,14 +864,14 @@ namespace oscc::codegen {
             uint32_t field_offset = 0;
             oscc::frontend::Type field_type{};
 
-            if (!get_field_offset(object_type.struct_name, node.member, field_offset, field_type)) {
+            if (!get_field_offset(object_type.kind, object_type.struct_name, node.member, field_offset, field_type)) {
                 return false;
             }
 
             generate_expression(*node.object);
 
             if (field_offset != 0) {
-                emit(shared::vm::Opcode::PUSH_CONST, static_cast<int32_t>(field_offset));
+                emit(shared::vm::Opcode::PUSH_CONST, static_cast<int64_t>(field_offset));
                 emit(shared::vm::Opcode::ADD_I64);
             }
 

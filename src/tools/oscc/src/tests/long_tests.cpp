@@ -136,6 +136,19 @@ int run_long_tests() {
     check("long long ternary preserves wide branch", compile_and_run("int main() { return (1 ? 1 : 4294967296) + 4294967296 == 4294967297; }") == 1);
     check("long long pointer cast preserves value", compile_and_run("int main() { long long x = 4294967296; int* p = (int*)x; return (long long)p == x; }") == 1);
 
+    check("unsigned 64 to double at high bit", compile_and_run(
+        "int main() { unsigned long long x=(unsigned long long)-1; double d=x; return d==18446744073709551616.0; }") == 1);
+    check("double to unsigned 64 above signed range", compile_and_run(
+        "int main() { double d=9223372036854775808.0; unsigned long long x=d; return x/4294967296==2147483648; }") == 1);
+    check("double to unsigned 64 largest representable value below limit", compile_and_run(
+        "int main() { double d=18446744073709549568.0; unsigned long long x=d; return (double)x==d; }") == 1);
+    check("unsigned 64 to float at high bit", compile_and_run(
+        "int main() { unsigned long long x=(unsigned long long)-1; float f=x; return (double)f==18446744073709551616.0; }") == 1);
+    check("float to unsigned 64 above signed range", compile_and_run(
+        "int main() { float f=9223372036854775808.0f; unsigned long long x=f; return x/4294967296==2147483648; }") == 1);
+    check("mixed wide argument and result conversion", compile_and_run(
+        "double f(unsigned long long x) { return x; } int main() { unsigned long long x=4294967296; return f(x)==4294967296.0; }") == 1);
+
     check("unsigned short promotes to signed int for comparison", compile_and_run("int main() { unsigned short x = 1; return x > -1; }") == 1);
     check("unsigned char promotes to signed int for division", compile_and_run("int main() { unsigned char x = 4; return x / -2 == -2; }") == 1);
     check("signed wide represents unsigned int", compile_and_run("int main() { unsigned int x = -1; long long y = -1; return y < x; }") == 1);

@@ -249,6 +249,8 @@ namespace oscc::frontend {
     struct MemberAccessExpr : Expression {
         ExprPtr object;
         std::string member;
+        // Populated by semantic analysis for an array member, before decay.
+        uint32_t array_size = 0;
 
         MemberAccessExpr(ExprPtr obj, std::string m, uint32_t ln, uint32_t col)
             : Expression(ExprKind::MEMBER_ACCESS, ln, col),
@@ -549,6 +551,7 @@ namespace oscc::frontend {
     struct StructField {
         Type type;
         std::string name;
+        uint32_t array_size = 0;
     };
 
     // Struct type definition

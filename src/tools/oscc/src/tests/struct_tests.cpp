@@ -3,6 +3,9 @@
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <cstddef>
 struct NativeProductionLayout { char a; long long b; char c; };
+struct NativeArrayInner { char c; int x; };
+struct NativeArrayFields { char head; NativeArrayInner items[3]; int* ptrs[2]; long long tail; };
+union NativeArrayUnion { char bytes[5]; long long values[2]; };
 static_assert(sizeof(NativeProductionLayout) == 24);
 static_assert(offsetof(NativeProductionLayout, b) == 8);
 static_assert(offsetof(NativeProductionLayout, c) == 16);
@@ -31,6 +34,69 @@ int run_struct_tests() {
     check("MSVC native by-value result matches compiled aggregate semantics",
         compile_and_run("struct P { char a; long long b; char c; }; P f(P p, int n) { p.b=p.b+n; p.c=p.c+1; return p; } int main() { P a; a.a=1; a.b=38; a.c=1; P b=f(a,2); return b.a+(int)b.b+b.c-a.c; }") == native_value);
 #endif
+
+#if defined(_MSC_VER) && defined(_M_X64)
+    check("MSVC array field size and offsets", compile_and_run(
+        "struct I { char c; int x; }; struct S { char head; I items[3]; int* ptrs[2]; long long tail; }; "
+        "int main() { S s; return sizeof(s)==56 && sizeof(s.items)==24 && sizeof(s.ptrs)==16 && "
+        "(char*)&s.items[0]-(char*)&s==4 && (char*)&s.ptrs[0]-(char*)&s==32 && (char*)&s.tail-(char*)&s==48; }") ==
+        (sizeof(NativeArrayFields) == 56 && offsetof(NativeArrayFields, items) == 4 &&
+         offsetof(NativeArrayFields, ptrs) == 32 && offsetof(NativeArrayFields, tail) == 48));
+    check("MSVC union array field size", compile_and_run(
+        "union U { char bytes[5]; long long values[2]; }; int main() { union U u; return sizeof(u)==16 && sizeof(u.values)==16; }") ==
+        (sizeof(NativeArrayUnion) == 16));
+#endif
+    check("array fields layout, sizeof, and nested member addresses", compile_and_run(
+        "struct I { char c; int x; }; struct S { char head; I items[3]; int* ptrs[2]; long long tail; }; "
+        "int main() { S s; s.items[2].x=40; s.tail=2; return sizeof(s)==56 && sizeof(s.items)==24 && sizeof(s.ptrs)==16 && "
+        "(char*)&s.items[0]-(char*)&s==4 && (char*)&s.ptrs[0]-(char*)&s==32 && s.items[2].x+(int)s.tail==42; }") == 1);
+    check("array field decays to element pointer", compile_and_run(
+        "struct S { int values[3]; }; int read(int* p) { return p[2]; } int main() { S s; s.values[2]=42; return read(s.values); }") == 42);
+    check("array field of pointers uses 64-bit elements", compile_and_run(
+        "struct S { int* p[2]; }; int main() { int x=42; S s; s.p[1]=&x; return *s.p[1]; }") == 42);
+    check("union arrays alias same storage", compile_and_run(
+        "union U { char bytes[16]; long long values[2]; }; int main() { union U u; u.values[1]=42; return (int)u.values[1] + u.bytes[0]; }") == 42);
+    check("aggregate copy and calls preserve array fields", compile_and_run(
+        "struct S { int a[3]; long long x; }; S f(S s) { s.a[2]=s.a[2]+2; return s; } "
+        "int main() { S a; a.a[2]=40; a.x=7; S b=f(a); return b.a[2] + a.a[2] - 40; }") == 42);
+    check("global and static array fields", compile_and_run(
+        "struct S { char pad; int a[4]; }; S g; int f() { static S s; s.a[3]=s.a[3]+20; return s.a[3]; } "
+        "int main() { g.a[3]=2; f(); return f()+g.a[3]; }") == 42);
+    check("sizeof array field does not evaluate its object", compile_and_run(
+        "struct S { int a[5]; }; S g; int calls; S* get() { calls=calls+1; return &g; } "
+        "int main() { int n=sizeof(get()->a); return n==20 && calls==0; }") == 1);
+    check("const aggregate pointer cannot modify array field", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; const S* p=&s; p->a[0]=1; return 0; }").status == RunStatus::SemanticError);
+    check("const pointer to mutable aggregate can modify array field", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; S* const p=&s; p->a[1]=42; return s.a[1]; }") == 42);
+    check("const aggregate array element member cannot be modified", compile_and_run(
+        "struct I { int x; }; struct S { I a[2]; }; int main() { S s; const S* p=&s; p->a[0].x=1; return 0; }").status == RunStatus::SemanticError);
+    check("const array element address cannot drop const", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; const S* p=&s; int* q=&p->a[0]; return 0; }").status == RunStatus::SemanticError);
+    check("const element array cannot be modified", compile_and_run(
+        "struct S { const int a[2]; }; int main() { S s; s.a[0]=1; return 0; }").status == RunStatus::SemanticError);
+    check("mutable nested array element member", compile_and_run(
+        "struct I { int x; }; struct S { I a[2]; }; int main() { S s; s.a[0].x=42; return s.a[0].x; }") == 42);
+    check("const aggregate array element read", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; s.a[1]=42; const S* p=&s; return p->a[1]; }") == 42);
+    check("array element address retains const for const pointer", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; s.a[1]=42; const S* p=&s; const int* q=&p->a[1]; return *q; }") == 42);
+    check("array field itself is not assignable", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; int a[2]; s.a=a; return 0; }").status == RunStatus::SemanticError);
+    check("address of whole array field is diagnosed", compile_and_run(
+        "struct S { int a[2]; }; int main() { S s; int** p=&s.a; return 0; }").status == RunStatus::SemanticError);
+    check("zero array field bound rejected", compile_and_run(
+        "struct S { int a[0]; }; int main() { return 0; }").status == RunStatus::ParseError);
+    check("flexible array field rejected", compile_and_run(
+        "struct S { int a[]; }; int main() { return 0; }").status == RunStatus::ParseError);
+    check("multidimensional array fields rejected", compile_and_run(
+        "struct S { int a[2][3]; }; int main() { return 0; }").status == RunStatus::ParseError);
+    check("expression bound array fields rejected", compile_and_run(
+        "struct S { int a[1+2]; }; int main() { return 0; }").status == RunStatus::ParseError);
+    check("oversized array field layout rejected", compile_and_run(
+        "struct S { long long a[4294967295]; }; int main() { return 0; }").status == RunStatus::SemanticError);
+    check("qualified pointer array field explicitly rejected", compile_and_run(
+        "struct S { const int* a[2]; }; int main() { return 0; }").status == RunStatus::SemanticError);
 
     check("aggregate assignment copies all fields and keeps independent storage",
         compile_and_run("struct P { char a; long long b; int c; }; int main() { P x; P y; x.a = 2; x.b = 40; x.c = 9; y = x; x.b = 1; return y.a + (int)y.b; }") == 42);

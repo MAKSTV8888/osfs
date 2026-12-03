@@ -76,6 +76,25 @@ namespace oscc::frontend {
         return parameters;
     }
 
+    bool Parser::parse_field_array_bound(uint32_t& size) {
+        size = 0;
+        if (!match(TokenType::LBRACKET)) return true;
+        if (!check(TokenType::INT_LITERAL)) {
+            add_error("expected fixed array size for field", _current_token.line, _current_token.column);
+            return false;
+        }
+        const auto& text = _current_token.value;
+        uint32_t value = 0;
+        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value == 0) {
+            add_error("field array size must be positive and in range", _current_token.line, _current_token.column);
+            return false;
+        }
+        size = value;
+        advance();
+        return expect(TokenType::RBRACKET);
+    }
+
     std::unique_ptr<StructDef> Parser::parse_struct_definition() {
         const uint32_t line = _current_token.line;
         const uint32_t column = _current_token.column;
@@ -116,12 +135,11 @@ namespace oscc::frontend {
 
             std::string field_name = _current_token.value;
             advance();
+            uint32_t array_size = 0;
+            if (!parse_field_array_bound(array_size)) return nullptr;
+            if (!expect(TokenType::SEMICOLON)) return nullptr;
 
-            if (!expect(TokenType::SEMICOLON)) {
-                return nullptr;
-            }
-
-            fields.push_back(StructField{ field_type, std::move(field_name) });
+            fields.push_back(StructField{ field_type, std::move(field_name), array_size });
         }
 
         if (!expect(TokenType::RBRACE)) {
@@ -301,12 +319,11 @@ namespace oscc::frontend {
 
             std::string field_name = _current_token.value;
             advance();
+            uint32_t array_size = 0;
+            if (!parse_field_array_bound(array_size)) return nullptr;
+            if (!expect(TokenType::SEMICOLON)) return nullptr;
 
-            if (!expect(TokenType::SEMICOLON)) {
-                return nullptr;
-            }
-
-            fields.push_back(StructField{ field_type, std::move(field_name) });
+            fields.push_back(StructField{ field_type, std::move(field_name), array_size });
         }
 
         if (!expect(TokenType::RBRACE)) {

@@ -220,6 +220,7 @@ int main() {
     target_value("sizeof recursive pointer struct",
                  "struct Node { struct Node* next; int value; }; int main() { return sizeof(struct Node); }", 16);
     target_value("sizeof aggregate pointer", "struct Pair { char c; int i; }; int main() { return sizeof(struct Pair*); }", 8);
+    rejected("array fields remain unsupported in experimental VM64", "struct S { int a[2]; }; int main() { return sizeof(S); }", Stage::Unsupported);
     rejected("aggregate local still unsupported",
              "struct Pair { char c; int i; }; int main() { struct Pair p; return 0; }", Stage::Unsupported);
     rejected("sizeof aggregate arithmetic still unsupported",

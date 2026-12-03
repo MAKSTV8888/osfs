@@ -103,10 +103,14 @@ namespace oscc::target {
                 members.reserve(fields->size());
                 size_t result_depth = 1;
                 for (const auto& field : *fields) {
+                    if (field.array_size && field.type.pointer_depth > 0 &&
+                        (field.type.is_const || field.type.is_pointee_const))
+                        return fail(error, "qualified pointer array fields are not supported");
                     ScalarKind scalar{};
+                    AggregateMemberLayout member{};
                     if (scalar_kind(field.type, scalar)) {
                         const ScalarLayout layout = msvc_x64_scalar_layout(scalar);
-                        members.push_back({ layout.size, layout.alignment });
+                        member = { layout.size, layout.alignment };
                     }
                     else if (field.type.pointer_depth == 0 &&
                              (field.type.kind == TypeKind::STRUCT || field.type.kind == TypeKind::UNION)) {
@@ -114,9 +118,15 @@ namespace oscc::target {
                         size_t nested_depth = 0;
                         if (!resolve_named(field.type.kind, field.type.struct_name, depth + 1, nested, nested_depth, error)) return false;
                         result_depth = std::max(result_depth, nested_depth + 1);
-                        members.push_back({ nested.size, nested.alignment });
+                        member = { nested.size, nested.alignment };
                     }
                     else return fail(error, "unsupported aggregate member type");
+                    if (field.array_size) {
+                        if (member.size > UINT64_MAX / field.array_size)
+                            return fail(error, "array field size overflow");
+                        member.size *= field.array_size;
+                    }
+                    members.push_back(member);
                 }
                 AggregateLayout result;
                 const AggregateKind aggregate_kind = kind == TypeKind::STRUCT ? AggregateKind::Structure : AggregateKind::Union;

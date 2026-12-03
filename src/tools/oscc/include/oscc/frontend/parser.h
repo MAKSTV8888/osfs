@@ -78,6 +78,9 @@ namespace oscc::frontend {
 
         // ==================== DECLARATIONS ====================
 
+        // Parses an optional, fixed positive array bound on a field.
+        bool parse_field_array_bound(uint32_t& size);
+
         // Parses a struct definition
         std::unique_ptr<StructDef> parse_struct_definition();
 

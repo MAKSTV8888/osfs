@@ -105,6 +105,44 @@ int run_pointer_tests() {
         int main() { int* p = (int*)0; bool b = (bool)p; return b; }
     )") == 0);
 
+    check("pointer conditional with nullptr first retains pointer type", compile_and_run(
+        "int main() { int a=42; int* p=&a; return *(0 ? nullptr : p); }") == 42);
+    check("pointer conditional with nullptr second retains pointer type", compile_and_run(
+        "int main() { int a=42; int* p=&a; return *(1 ? p : nullptr); }") == 42);
+    check("conditional pointers retain const", compile_and_run(
+        "int main() { int x=1; int* p=&x; const int* q=&x; int* r=1 ? p : q; return 0; }").status == RunStatus::SemanticError);
+    check("incompatible aggregate pointer initialization rejected", compile_and_run(
+        "struct A { int x; }; struct B { int x; }; int main() { A a; B* p=&a; return 0; }").status == RunStatus::SemanticError);
+    check("incompatible aggregate pointer comparison rejected", compile_and_run(
+        "struct A { int x; }; struct B { int x; }; int main() { A a; B b; return &a==&b; }").status == RunStatus::SemanticError);
+    check("incompatible aggregate pointer conditional rejected", compile_and_run(
+        "struct A { int x; }; struct B { int x; }; int main() { A a; B b; return (1 ? &a : &b) != nullptr; }").status == RunStatus::SemanticError);
+    check("aggregate to pointer cast rejected", compile_and_run(
+        "struct S { int x; }; int main() { S s; int* p=(int*)s; return 0; }").status == RunStatus::SemanticError);
+    check("pointer to aggregate cast rejected", compile_and_run(
+        "struct S { int x; }; int main() { int* p=nullptr; S s=(S)p; return 0; }").status == RunStatus::SemanticError);
+    check("void pointer indexing rejected", compile_and_run(
+        "int main() { void* p=nullptr; return p[0]; }").status == RunStatus::SemanticError);
+    check("void pointer dereference rejected", compile_and_run(
+        "int main() { void* p=nullptr; return *p; }").status == RunStatus::SemanticError);
+    check("incomplete pointer arithmetic rejected", compile_and_run(
+        "int main() { struct Missing* p=nullptr; p=p+1; return 0; }").status == RunStatus::SemanticError);
+    check("incomplete pointer update rejected", compile_and_run(
+        "int main() { struct Missing* p=nullptr; p++; return 0; }").status == RunStatus::SemanticError);
+    check("address of whole array explicitly rejected", compile_and_run(
+        "int main() { int a[2]; int** p=&a; return 0; }").status == RunStatus::SemanticError);
+    check("array identifier update rejected", compile_and_run(
+        "int main() { int a[2]; a++; return 0; }").status == RunStatus::SemanticError);
+    check("sizeof pointer to incomplete type is pointer width", compile_and_run(
+        "int main() { return sizeof(struct Missing*) == 8; }") == 1);
+    check("sizeof incomplete dereferenced type is rejected", compile_and_run(
+        "int main() { struct Missing* p=nullptr; return sizeof(*p); }").status == RunStatus::SemanticError);
+    check("sizeof void is rejected", compile_and_run(
+        "int main() { return sizeof(void); }").status == RunStatus::SemanticError);
+    check("pointer stride above signed 32-bit range", compile_and_run(
+        "struct Big { char a[2147483648]; int x; }; int main() { Big* p=(Big*)16; "
+        "return (long long)(p+1)==2147483668 && (long long)&p->x==2147483664; }") == 1);
+
     // ---- Bool and Nullptr ----
     std::cout << "\n-- Bool and Nullptr --\n";
 

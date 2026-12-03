@@ -38,6 +38,7 @@ namespace oscc::codegen {
                 number(fields->size());
                 for (const auto& field : *fields) {
                     number(field.name.size()); out += field.name;
+                    number(field.array_size);
                     if (!abi_type(program, field.type, out, depth + 1)) return false;
                 }
             }
@@ -61,7 +62,7 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // Current writer limits output to 4 GiB even though CPOB v8 fields are wider.
+        // Current writer limits output to 4 GiB even though CPOB v9 fields are wider.
         // Reject oversized modules rather than silently truncating references.
         if (!module.valid || program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
             module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||

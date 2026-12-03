@@ -100,6 +100,7 @@ namespace oscc::experiment {
                 members.reserve(fields->size());
                 size_t result_depth = 1;
                 for (const auto& field : *fields) {
+                    if (field.array_size) return fail(error, "array fields are not supported by experimental VM64");
                     // The frontend does not yet model or validate enum
                     // underlying types. Do not assume all enums are int.
                     if (field.type.kind == TypeKind::ENUM && field.type.pointer_depth == 0)

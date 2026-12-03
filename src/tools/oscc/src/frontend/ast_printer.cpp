@@ -144,7 +144,9 @@ namespace oscc::frontend {
                 for (const auto& field : struct_def->fields) {
                     stream << "    ";
                     print_type(field.type, stream);
-                    stream << " " << field.name << "\n";
+                    stream << " " << field.name;
+                    if (field.array_size) stream << "[" << field.array_size << "]";
+                    stream << "\n";
                 }
             }
         }
@@ -172,7 +174,9 @@ namespace oscc::frontend {
                 for (const auto& field : union_def->fields) {
                     stream << "    ";
                     print_type(field.type, stream);
-                    stream << " " << field.name << "\n";
+                    stream << " " << field.name;
+                    if (field.array_size) stream << "[" << field.array_size << "]";
+                    stream << "\n";
                 }
             }
         }

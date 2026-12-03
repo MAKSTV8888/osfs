@@ -71,6 +71,23 @@ namespace oscc::semantic {
                 target_type = analyze_expression(*node.target);
             }
 
+            if (node.target->kind == ExprKind::MEMBER_ACCESS &&
+                static_cast<const MemberAccessExpr&>(*node.target).array_size) {
+                report_error("array member is not assignable", node.line, node.column);
+                return make_int_type();
+            }
+            if (node.target->kind != ExprKind::IDENTIFIER && target_type.is_const) {
+                report_error("cannot assign to const object", node.line, node.column);
+                return make_int_type();
+            }
+            if (node.target->kind == ExprKind::INDEX) {
+                const auto& index = static_cast<const IndexExpr&>(*node.target);
+                if (index.base && index.base->resolved_type.is_pointee_const) {
+                    report_error("cannot assign through pointer to const", node.line, node.column);
+                    return make_int_type();
+                }
+            }
+
             // Propagate the resolved target type so code generation can emit
             // the correct implicit conversion for assignments.
             const_cast<Expression&>(*node.target).resolved_type = target_type;
@@ -131,9 +148,15 @@ namespace oscc::semantic {
             const auto& node = static_cast<const SizeofExpr&>(expression);
 
             if (node.target_expr) {
-                analyze_expression(*node.target_expr);
+                const Type operand = analyze_expression(*node.target_expr);
+                if ((operand.kind == TypeKind::VOID && operand.pointer_depth == 0) ||
+                    (is_aggregate_type(operand) && !compute_type_size(operand)))
+                    report_error("sizeof requires a complete object type", node.line, node.column);
             }
-            else if (node.target_type.kind == TypeKind::STRUCT) {
+            else if (node.target_type.kind == TypeKind::VOID && node.target_type.pointer_depth == 0) {
+                report_error("sizeof requires a complete object type", node.line, node.column);
+            }
+            else if (node.target_type.kind == TypeKind::STRUCT && node.target_type.pointer_depth == 0) {
                 StructSymbol symbol{};
                 if (!lookup_struct(node.target_type.struct_name, symbol)) {
                     report_error(
@@ -143,7 +166,7 @@ namespace oscc::semantic {
                     );
                 }
             }
-            else if (node.target_type.kind == TypeKind::ENUM) {
+            else if (node.target_type.kind == TypeKind::ENUM && node.target_type.pointer_depth == 0) {
                 EnumSymbol symbol{};
                 if (!lookup_enum(node.target_type.struct_name, symbol)) {
                     report_error(
@@ -153,7 +176,7 @@ namespace oscc::semantic {
                     );
                 }
             }
-            else if (node.target_type.kind == TypeKind::UNION) {
+            else if (node.target_type.kind == TypeKind::UNION && node.target_type.pointer_depth == 0) {
                 UnionSymbol symbol{};
                 if (!lookup_union(node.target_type.struct_name, symbol)) {
                     report_error(
@@ -218,6 +241,12 @@ namespace oscc::semantic {
             const bool left_is_pointer = left_type.pointer_depth > 0;
             const bool right_is_pointer = right_type.pointer_depth > 0;
 
+            // Arithmetic needs a complete object type with a known stride.
+            const auto has_pointee_size = [&](Type type) {
+                if (!type.pointer_depth) return false;
+                --type.pointer_depth;
+                return !(type.kind == TypeKind::VOID && type.pointer_depth == 0) && compute_type_size(type) != 0;
+            };
             // Pointer arithmetic: pointer +/- integer
             if (node.op == BinaryOp::ADD || node.op == BinaryOp::SUB) {
                 const bool left_index =
@@ -229,12 +258,12 @@ namespace oscc::semantic {
                     right_type.kind != TypeKind::FLOAT && right_type.kind != TypeKind::DOUBLE;
 
                 if (left_is_pointer && right_is_pointer && node.op == BinaryOp::SUB && is_same_type(left_type, right_type) &&
-                    !(left_type.kind == TypeKind::VOID && left_type.pointer_depth == 1)) return Type{TypeKind::LONG_LONG, 0};
-                if (left_is_pointer && right_index && !(left_type.kind == TypeKind::VOID && left_type.pointer_depth == 1)) {
+                    has_pointee_size(left_type)) return Type{TypeKind::LONG_LONG, 0};
+                if (left_is_pointer && right_index && has_pointee_size(left_type)) {
                     return left_type;
                 }
 
-                if (left_index && right_is_pointer && node.op == BinaryOp::ADD && !(right_type.kind == TypeKind::VOID && right_type.pointer_depth == 1)) {
+                if (left_index && right_is_pointer && node.op == BinaryOp::ADD && has_pointee_size(right_type)) {
                     return right_type;
                 }
             }
@@ -253,6 +282,11 @@ namespace oscc::semantic {
             if ((node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ || node.op == BinaryOp::LT ||
                  node.op == BinaryOp::GT || node.op == BinaryOp::LTE || node.op == BinaryOp::GTE) &&
                 left_is_pointer && right_is_pointer) {
+                const bool equality = node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ;
+                const bool void_object_pointer = equality && left_type.pointer_depth == 1 && right_type.pointer_depth == 1 &&
+                    (left_type.kind == TypeKind::VOID || right_type.kind == TypeKind::VOID);
+                if (!is_same_type(left_type, right_type) && !void_object_pointer)
+                    report_error("comparison of incompatible pointers", node.line, node.column);
                 return Type{ TypeKind::INT, 0 };
             }
 
@@ -371,6 +405,28 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
+                if (node.operand->kind == ExprKind::IDENTIFIER) {
+                    const auto& id = static_cast<const IdentifierExpr&>(*node.operand);
+                    VariableSymbol variable{};
+                    if (lookup_variable_symbol(id.name, variable)) {
+                        if (variable.is_array) {
+                            report_error("address of an array requires pointer-to-array support", node.line, node.column);
+                            return make_int_type();
+                        }
+                    } else {
+                        FunctionSymbol function{};
+                        if (lookup_function(id.name, function)) return operand_type;
+                    }
+                }
+                if (node.operand->kind == ExprKind::MEMBER_ACCESS &&
+                    static_cast<const MemberAccessExpr&>(*node.operand).array_size) {
+                    report_error("address of an array member requires pointer-to-array support", node.line, node.column);
+                    return make_int_type();
+                }
+                if (operand_type.pointer_depth == 0) {
+                    operand_type.is_pointee_const = operand_type.is_const;
+                    operand_type.is_const = false;
+                }
                 ++operand_type.pointer_depth;
                 return operand_type;
 
@@ -385,6 +441,14 @@ namespace oscc::semantic {
                 }
 
                 --operand_type.pointer_depth;
+                if (operand_type.kind == TypeKind::VOID && operand_type.pointer_depth == 0) {
+                    report_error("cannot dereference void pointer", node.line, node.column);
+                    return make_int_type();
+                }
+                if (operand_type.pointer_depth == 0) {
+                    operand_type.is_const = operand_type.is_pointee_const;
+                    operand_type.is_pointee_const = false;
+                }
                 return operand_type;
 
             default:
@@ -421,6 +485,14 @@ namespace oscc::semantic {
             }
 
             --base_type.pointer_depth;
+            if ((base_type.kind == TypeKind::VOID && base_type.pointer_depth == 0) || !compute_type_size(base_type)) {
+                report_error("index requires a complete object type", node.line, node.column);
+                return make_int_type();
+            }
+            if (base_type.pointer_depth == 0) {
+                base_type.is_const = base_type.is_pointee_const;
+                base_type.is_pointee_const = false;
+            }
             return base_type;
         }
 
@@ -472,7 +544,21 @@ namespace oscc::semantic {
 
             for (const auto& field : fields) {
                 if (field.name == node.member) {
-                    return field.type;
+                    if (!field.array_size) {
+                        Type result = field.type;
+                        result.is_const = result.is_const || object_type.is_const;
+                        return result;
+                    }
+                    if (field.type.pointer_depth && object_type.is_const) {
+                        report_error("const aggregate pointer array fields are not supported", node.line, node.column);
+                        return make_int_type();
+                    }
+                    const_cast<MemberAccessExpr&>(node).array_size = field.array_size;
+                    Type result = field.type;
+                    result.is_pointee_const = result.is_const || object_type.is_const;
+                    result.is_const = false;
+                    ++result.pointer_depth;
+                    return result;
                 }
             }
 
@@ -505,6 +591,10 @@ namespace oscc::semantic {
                 const auto& id = static_cast<const IdentifierExpr&>(*node.target);
 
                 VariableSymbol sym{};
+                if (lookup_variable_symbol(id.name, sym) && sym.is_array) {
+                    report_error("array name is not modifiable", node.line, node.column);
+                    return make_int_type();
+                }
                 if (lookup_variable_symbol(id.name, sym) && sym.type.is_const) {
                     report_error(
                         "cannot modify const variable '" + id.name + "'",
@@ -515,8 +605,10 @@ namespace oscc::semantic {
                 }
             }
 
+            Type pointee = target_type;
+            if (pointee.pointer_depth) --pointee.pointer_depth;
             if (!is_numeric_type(target_type) &&
-                !(target_type.pointer_depth > 0 && !(target_type.kind == TypeKind::VOID && target_type.pointer_depth == 1))) {
+                !(target_type.pointer_depth > 0 && !(pointee.kind == TypeKind::VOID && pointee.pointer_depth == 0) && compute_type_size(pointee))) {
                 report_error(
                     "update operator requires numeric or object pointer operand",
                     node.line,
@@ -610,8 +702,10 @@ namespace oscc::semantic {
             }
 
             FunctionSymbol function_symbol{};
-            if (!lookup_function(node.callee, function_symbol)) {
-                // Check if callee is a function pointer variable
+            VariableSymbol shadowing_variable{};
+            if (lookup_variable_symbol(node.callee, shadowing_variable) || !lookup_function(node.callee, function_symbol)) {
+                // A variable shadows a function of the same name, and may be
+                // a callable function pointer itself.
                 Type callee_var_type{};
                 if (lookup_variable(node.callee, callee_var_type) &&
                     callee_var_type.kind == TypeKind::FUNCTION_POINTER &&
@@ -734,10 +828,14 @@ namespace oscc::semantic {
             Type source_type = analyze_expression(*node.operand);
             Type target = node.target_type;
 
-            if (target.pointer_depth > 0 || source_type.pointer_depth > 0) {
-                if ((target.pointer_depth == 0 && (target.kind == TypeKind::FLOAT || target.kind == TypeKind::DOUBLE)) ||
-                    (source_type.pointer_depth == 0 && (source_type.kind == TypeKind::FLOAT || source_type.kind == TypeKind::DOUBLE))) {
-                    report_error("cannot cast between pointer and floating point", node.line, node.column);
+            const bool target_pointer = target.pointer_depth > 0 || target.kind == TypeKind::FUNCTION_POINTER;
+            const bool source_pointer = source_type.pointer_depth > 0 || source_type.kind == TypeKind::FUNCTION_POINTER;
+            if (target_pointer || source_pointer) {
+                const auto integral = [&](const Type& type) {
+                    return is_integer_like(type) || (type.pointer_depth == 0 && type.kind == TypeKind::ENUM);
+                };
+                if ((!target_pointer && !integral(target)) || (!source_pointer && !integral(source_type))) {
+                    report_error("pointer casts require an integer or pointer operand", node.line, node.column);
                     return make_int_type();
                 }
                 return target;
@@ -788,6 +886,29 @@ namespace oscc::semantic {
 
             if (node.else_expr) {
                 else_type = analyze_expression(*node.else_expr);
+            }
+
+            const bool then_null = node.then_expr && node.then_expr->kind == ExprKind::NULLPTR_LITERAL;
+            const bool else_null = node.else_expr && node.else_expr->kind == ExprKind::NULLPTR_LITERAL;
+            const bool then_pointer = then_type.pointer_depth > 0 || then_type.kind == TypeKind::FUNCTION_POINTER;
+            const bool else_pointer = else_type.pointer_depth > 0 || else_type.kind == TypeKind::FUNCTION_POINTER;
+            if (then_pointer || else_pointer) {
+                if (then_null && else_pointer) return else_type;
+                if (else_null && then_pointer) return then_type;
+                if (then_pointer && else_pointer && is_same_type(then_type, else_type)) {
+                    then_type.is_pointee_const = then_type.is_pointee_const || else_type.is_pointee_const;
+                    then_type.is_const = false;
+                    return then_type;
+                }
+                if (then_type.pointer_depth == 1 && else_type.pointer_depth == 1 &&
+                    (then_type.kind == TypeKind::VOID || else_type.kind == TypeKind::VOID)) {
+                    Type result = then_type.kind == TypeKind::VOID ? then_type : else_type;
+                    result.is_pointee_const = then_type.is_pointee_const || else_type.is_pointee_const;
+                    result.is_const = false;
+                    return result;
+                }
+                report_error("conditional pointer branches have incompatible types", node.line, node.column);
+                return make_int_type();
             }
 
             if ((is_aggregate_type(then_type) || is_aggregate_type(else_type)) && !is_same_type(then_type, else_type))

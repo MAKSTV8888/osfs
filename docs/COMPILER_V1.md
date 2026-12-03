@@ -197,7 +197,12 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 - Экспериментальный VM64 имеет свой отдельный тестовый AST resolver и не
   реализует aggregate objects; изменения его backend не входят в эту работу.
 - Нет bitfields.
-- Нет array fields.
+- Одномерные фиксированные поля-массивы поддерживают literal bound, layout,
+  indexing/decay, `sizeof(member)`, копирование и внутренний VM ABI. Прямое
+  присваивание массиву и `&member` (pointer-to-array) диагностируются. Bounds —
+  только положительные десятичные literals, не constant expressions.
+  Qualified pointer elements не поддержаны, равно как доступ к полю-массиву
+  указателей через const aggregate. Многомерные массивы не поддержаны.
 - Нет flexible array members.
 - Нет forward declarations и incomplete aggregate types.
 - Production поддерживает копирование и передачу/возврат представимых агрегатов

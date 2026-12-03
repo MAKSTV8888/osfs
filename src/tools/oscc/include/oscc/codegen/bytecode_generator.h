@@ -126,6 +126,7 @@ namespace oscc::codegen {
 
         // Returns the byte offset of a field within a struct
         bool get_field_offset(
+            oscc::frontend::TypeKind aggregate_kind,
             const std::string& struct_name,
             const std::string& field_name,
             uint32_t& out_offset,
