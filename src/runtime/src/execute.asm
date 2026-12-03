@@ -350,7 +350,8 @@ dispatch:
     jae err_invalid_func
 
     ; Get function* -> RDI
-    imul ecx, eax, FUNC_SIZE
+    mov ecx, eax
+    imul rcx, FUNC_SIZE
     mov rdi, qword ptr [r12 + CTX_FUNCTIONS]
     lea rdi, [rdi + rcx]
 
@@ -1365,7 +1366,8 @@ do_call:
     jae err_invalid_func
 
     ; target function* -> R8
-    imul ecx, eax, FUNC_SIZE
+    mov ecx, eax
+    imul rcx, FUNC_SIZE
     mov r8, qword ptr [r12 + CTX_FUNCTIONS]
     lea r8, [r8 + rcx]
 
