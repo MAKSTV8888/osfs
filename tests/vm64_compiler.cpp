@@ -205,6 +205,12 @@ int main() {
     target_value("sizeof void pointer is 8", "int main() { return sizeof(void*); }", 8);
     value("sizeof long is 4", "int main() { return sizeof(long); }", 4);
     value("sizeof short is 2", "int main() { return sizeof(short); }", 2);
+    target_value("sizeof local pointer", "int main() { int x = 1; int* p = &x; return sizeof(p); }", 8);
+    target_value("sizeof local array", "int main() { int values[3]; return sizeof(values); }", 12);
+    target_value("sizeof global", "char global; int main() { return sizeof(global); }", 1);
+    target_value("sizeof shadowed identifier", "int main() { int value = 0; { char value = 3; return sizeof(value); } return 0; }", 1);
+    target_value("sizeof identifier initializer", "int main() { float value = 1.0; int n = sizeof(value); return n; }", 4);
+    rejected("sizeof update expression remains unsupported", "int main() { int x = 1; return sizeof(x++); }", Stage::Unsupported);
     rejected("sizeof in arithmetic is not yet supported", "int main() { return sizeof(int*) + 1; }", Stage::Unsupported);
     target_value("sizeof padded struct", "struct Pair { char c; int i; short s; }; int main() { return sizeof(struct Pair); }", 12);
     target_value("sizeof union", "union Choice { char c; int* p; }; int main() { return sizeof(union Choice); }", 8);

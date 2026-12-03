@@ -51,6 +51,12 @@ int main() { int x = 8; return calculate(&x, 5) + saved; }
     def test_target_pointer_size(self):
         self.assert_result("int main() { return sizeof(int*); }", 8)
 
+    def test_sizeof_local_array(self):
+        self.assert_result("int main() { int values[3]; return sizeof(values); }", 12)
+
+    def test_sizeof_pointer_variable(self):
+        self.assert_result("int main() { int x = 4; int* p = &x; return sizeof(p); }", 8)
+
     def test_target_aggregate_size(self):
         self.assert_result("struct Pair { char a; int* p; }; int main() { return sizeof(struct Pair); }", 16)
 

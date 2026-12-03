@@ -280,10 +280,28 @@ namespace oscc::experiment {
                 // The existing semantic analyzer gives sizeof an int type,
                 // not target size_t. Only a direct conversion to signed scalar
                 // is admitted until the frontend models size_t correctly.
-                if (size.target_expr) return fail(error, "sizeof expression is not supported");
-                const Type& type = size.target_type;
+                const Type* type_ptr = &size.target_type;
+                uint64_t array_size = 0;
+                if (size.target_expr) {
+                    // Only identifiers are supported here. Do not lower the
+                    // operand: sizeof never evaluates it. Array metadata lives
+                    // in the local symbol, not in the frontend Type.
+                    if (size.target_expr->kind != ExprKind::IDENTIFIER)
+                        return fail(error, "only sizeof identifier expressions are supported");
+                    const auto& identifier = static_cast<const IdentifierExpr&>(*size.target_expr);
+                    const Local* local = lookup(identifier.name);
+                    if (!local) return fail(error, "unknown sizeof identifier");
+                    type_ptr = &local->type;
+                    array_size = local->array_size;
+                }
+                const Type& type = *type_ptr;
                 uint64_t byte_size = 0;
-                if (type.pointer_depth == 0 && (type.kind == TypeKind::STRUCT || type.kind == TypeKind::UNION)) {
+                if (array_size) {
+                    // add_local accepts arrays only for 32-bit int elements.
+                    if (!int_type(type)) return fail(error, "unsupported sizeof array type");
+                    byte_size = array_size * target::msvc_x64_scalar_layout(target::ScalarKind::INT).size;
+                }
+                else if (type.pointer_depth == 0 && (type.kind == TypeKind::STRUCT || type.kind == TypeKind::UNION)) {
                     target::AggregateLayout layout;
                     if (!resolve_aggregate_layout(_source, type.kind, type.struct_name, layout, error)) return false;
                     byte_size = layout.size;
