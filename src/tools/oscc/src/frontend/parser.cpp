@@ -1,4 +1,5 @@
 #include <oscc/frontend/parser.h>
+#include <oscc/frontend/integer_literal.h>
 
 #include <utility>
 
@@ -591,18 +592,15 @@ namespace oscc::frontend {
                         recover_top_level();
                         continue;
                     }
-                    uint64_t size = 0;
-                    bool invalid = false;
-                    for (char ch : _current_token.value) {
-                        const uint64_t digit = static_cast<uint64_t>(ch - '0');
-                        if (digit > 9 || size > (UINT32_MAX - digit) / 10) { invalid = true; break; }
-                        size = size * 10 + digit;
-                    }
-                    if (invalid || size == 0) {
+                    int64_t bits = 0;
+                    Type literal_type{};
+                    if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
+                        std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
                         add_error("array size must be positive and in range", _current_token.line, _current_token.column);
                         recover_top_level();
                         continue;
                     }
+                    const uint64_t size = std::bit_cast<uint64_t>(bits);
                     array_size = static_cast<uint32_t>(size);
                     advance();
                     if (!expect(TokenType::RBRACKET)) { recover_top_level(); continue; }

@@ -230,3 +230,21 @@ ASan/UBSan CTest 10/10. В рабочем дереве также присутс
 прошёл на `c9c7e25` на Linux/reference и Windows/MSVC/MASM; в Windows workflow
 обязательны sparse-тесты выше 4 ГиБ и native layout oracle. Windows-проверка не
 означает нативную совместимость calling ABI.
+
+## v0.9.4 — побитовые операции и литералы
+
+Production pipeline реализует `& | ^ ~ << >>`, их compound assignments и unary
+`+`; compound lvalue вычисляется один раз. Поддерживаются decimal/hex/octal/binary
+integer literals с suffix `u/l/ll`, decimal и hex floating exponent/suffix,
+обычные byte escape-последовательности и соседние строковые literals.
+Выбор целого типа использует LLP64, переполнения и некорректные формы
+диагностируются. Старые `.cpo` и OSVM образы требуют пересборки: CPOB v10,
+OSVM v5, OSAP v3. Недопустимый shift count вызывает ошибку VM; left shift
+усекается по ширине, signed right shift арифметический. Wide/unicode literals,
+backslash-newline splicing, constant expressions как array bounds и полная
+стандартная семантика всех форм ещё не реализованы. Experimental VM64 не
+реализует новые операции и диагностирует их.
+
+Локальное рабочее дерево: Linux Debug CTest 10/10, compiler/sysroot 765/0,
+ASan/UBSan CTest 10/10. Рабочее дерево содержит также пользовательские
+незакоммиченные изменения. Windows CI ожидается.

@@ -92,9 +92,11 @@ namespace oscc::frontend {
     // Integer literal: 42
     struct IntLiteralExpr : Expression {
         int64_t value;
+        Type literal_type;
 
-        IntLiteralExpr(int64_t val, uint32_t ln, uint32_t col)
-            : Expression(ExprKind::INT_LITERAL, ln, col), value(val) {
+        IntLiteralExpr(int64_t val, uint32_t ln, uint32_t col, Type type = Type{TypeKind::VOID, 0})
+            : Expression(ExprKind::INT_LITERAL, ln, col), value(val),
+              literal_type(type.kind == TypeKind::VOID ? Type{val > INT32_MAX ? TypeKind::LONG_LONG : TypeKind::INT, 0} : type) {
         }
     };
 
@@ -170,33 +172,23 @@ namespace oscc::frontend {
         }
     };
 
-    // Assignment expression: x = value
+    // Binary operators
+    enum class BinaryOp {
+        ADD, SUB, MUL, DIV, MOD, EQ, NEQ, LT, GT, LTE, GTE, AND, OR,
+        BIT_AND, BIT_OR, BIT_XOR, SHIFT_LEFT, SHIFT_RIGHT
+    };
+
+    // Compound bitwise assignments retain the lvalue for single evaluation.
     struct AssignmentExpr : Expression {
         ExprPtr target;
         ExprPtr value;
+        bool is_compound = false;
+        BinaryOp compound_op = BinaryOp::ADD;
+        Type operation_type{};
 
         AssignmentExpr(ExprPtr t, ExprPtr v, uint32_t ln, uint32_t col)
             : Expression(ExprKind::ASSIGNMENT, ln, col),
-            target(std::move(t)),
-            value(std::move(v)) {
-        }
-    };
-
-    // Binary operators
-    enum class BinaryOp {
-        ADD,
-        SUB,
-        MUL,
-        DIV,
-        MOD,
-        EQ,
-        NEQ,
-        LT,
-        GT,
-        LTE,
-        GTE,
-        AND,
-        OR
+            target(std::move(t)), value(std::move(v)) {}
     };
 
     // Binary expression: a + b
@@ -216,6 +208,8 @@ namespace oscc::frontend {
     // Unary operators
     enum class UnaryOp {
         NEGATE,
+        POSITIVE,
+        BIT_NOT,
         NOT,
         ADDRESS_OF,
         DEREFERENCE

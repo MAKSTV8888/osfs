@@ -115,6 +115,20 @@ namespace oscc::semantic {
 
             Type value_type = analyze_expression(*node.value);
 
+            if (node.is_compound) {
+                const auto integer_operand = [&](const Type& type) {
+                    return is_numeric_type(type) && type.kind != TypeKind::FLOAT && type.kind != TypeKind::DOUBLE;
+                };
+                if (!integer_operand(target_type) || !integer_operand(value_type)) {
+                    report_error("bitwise assignment requires integer operands", node.line, node.column);
+                    return make_int_type();
+                }
+                const bool shift = node.compound_op == BinaryOp::SHIFT_LEFT || node.compound_op == BinaryOp::SHIFT_RIGHT;
+                const_cast<AssignmentExpr&>(node).operation_type = shift ? target::promote_integer(target_type) :
+                    target::common_integer_type(target_type, value_type);
+                return target_type;
+            }
+
             if (!is_assignable(target_type, value_type)) {
                 report_error(
                     "cannot assign incompatible type",
@@ -127,7 +141,7 @@ namespace oscc::semantic {
         }
 
         case ExprKind::INT_LITERAL:
-            return Type{ static_cast<const IntLiteralExpr&>(expression).value > INT32_MAX ? TypeKind::LONG_LONG : TypeKind::INT, 0 };
+            return static_cast<const IntLiteralExpr&>(expression).literal_type;
 
         case ExprKind::FLOAT_LITERAL:
             return Type{ static_cast<const FloatLiteralExpr&>(expression).is_float ? TypeKind::FLOAT : TypeKind::DOUBLE, 0 };
@@ -247,6 +261,20 @@ namespace oscc::semantic {
                 --type.pointer_depth;
                 return !(type.kind == TypeKind::VOID && type.pointer_depth == 0) && compute_type_size(type) != 0;
             };
+            const bool bitwise = node.op == BinaryOp::BIT_AND || node.op == BinaryOp::BIT_OR ||
+                node.op == BinaryOp::BIT_XOR || node.op == BinaryOp::SHIFT_LEFT || node.op == BinaryOp::SHIFT_RIGHT;
+            if (bitwise) {
+                const auto integer_operand = [&](const Type& type) {
+                    return is_numeric_type(type) && type.kind != TypeKind::FLOAT && type.kind != TypeKind::DOUBLE;
+                };
+                if (!integer_operand(left_type) || !integer_operand(right_type)) {
+                    report_error("bitwise operator requires integer operands", node.line, node.column);
+                    return make_int_type();
+                }
+                if (node.op == BinaryOp::SHIFT_LEFT || node.op == BinaryOp::SHIFT_RIGHT)
+                    return target::promote_integer(left_type);
+                return target::common_integer_type(left_type, right_type);
+            }
             // Pointer arithmetic: pointer +/- integer
             if (node.op == BinaryOp::ADD || node.op == BinaryOp::SUB) {
                 const bool left_index =
@@ -369,6 +397,19 @@ namespace oscc::semantic {
             }
 
             switch (node.op) {
+            case UnaryOp::POSITIVE:
+                if (!is_numeric_type(operand_type)) {
+                    report_error("unary plus requires numeric operand", node.line, node.column);
+                    return make_int_type();
+                }
+                return operand_type.kind == TypeKind::FLOAT || operand_type.kind == TypeKind::DOUBLE ?
+                    operand_type : target::promote_integer(operand_type);
+            case UnaryOp::BIT_NOT:
+                if (!is_numeric_type(operand_type) || operand_type.kind == TypeKind::FLOAT || operand_type.kind == TypeKind::DOUBLE) {
+                    report_error("bitwise complement requires integer operand", node.line, node.column);
+                    return make_int_type();
+                }
+                return target::promote_integer(operand_type);
             case UnaryOp::NEGATE:
             case UnaryOp::NOT:
                 if (!(node.op == UnaryOp::NOT ? is_condition_type(operand_type) : is_numeric_type(operand_type))) {

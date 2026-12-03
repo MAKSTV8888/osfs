@@ -53,6 +53,12 @@ int main() {
         }
     };
 
+    value("32-bit bitwise and", execute({ins(Opcode::PUSH_CONST, 0xf0), ins(Opcode::PUSH_CONST, 0x3c), ins(Opcode::BIT_AND_32), ins(Opcode::RET)}), 0x30);
+    value("signed 32-bit right shift", execute({ins(Opcode::PUSH_CONST, -8), ins(Opcode::PUSH_CONST, 2), ins(Opcode::SHR_I32), ins(Opcode::RET)}), -2);
+    value("unsigned 32-bit right shift", execute({ins(Opcode::PUSH_CONST, INT32_MIN), ins(Opcode::PUSH_CONST, 31), ins(Opcode::SHR_U32), ins(Opcode::RET)}), 1);
+    error("invalid negative shift", execute({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, -1), ins(Opcode::SHL_64)}), runtime::ErrorCode::InvalidBytecode);
+    error("bitwise binary underflow", execute({ins(Opcode::PUSH_CONST, 1), ins(Opcode::BIT_XOR_64)}), runtime::ErrorCode::StackUnderflow);
+    error("bitwise unary underflow", execute({ins(Opcode::BIT_NOT_32)}), runtime::ErrorCode::StackUnderflow);
     auto wide = execute({ins(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)), ins(Opcode::RET)});
     if (!wide.success || wide.return_value != INT64_C(0x123456789abcdef0)) { std::cerr << "wide immediate failed\n"; ++failed; }
     error("wide function index", execute({ins(Opcode::CALL, INT64_C(4294967296))}), runtime::ErrorCode::InvalidFunction);

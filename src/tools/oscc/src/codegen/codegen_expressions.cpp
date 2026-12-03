@@ -5,6 +5,22 @@
 
 namespace oscc::codegen {
 
+    namespace {
+        shared::vm::Opcode bitwise_opcode(oscc::frontend::BinaryOp op, bool wide, bool is_unsigned) {
+            using oscc::frontend::BinaryOp;
+            using shared::vm::Opcode;
+            switch (op) {
+            case BinaryOp::BIT_AND: return wide ? Opcode::BIT_AND_64 : Opcode::BIT_AND_32;
+            case BinaryOp::BIT_OR: return wide ? Opcode::BIT_OR_64 : Opcode::BIT_OR_32;
+            case BinaryOp::BIT_XOR: return wide ? Opcode::BIT_XOR_64 : Opcode::BIT_XOR_32;
+            case BinaryOp::SHIFT_LEFT: return wide ? Opcode::SHL_64 : Opcode::SHL_32;
+            case BinaryOp::SHIFT_RIGHT: return wide ? (is_unsigned ? Opcode::SHR_U64 : Opcode::SHR_I64) :
+                (is_unsigned ? Opcode::SHR_U32 : Opcode::SHR_I32);
+            default: return Opcode::HALT; // unreachable after semantic analysis
+            }
+        }
+    }
+
     void BytecodeGenerator::generate_expression(const oscc::frontend::Expression& expression) {
         using namespace oscc::frontend;
 
@@ -18,6 +34,27 @@ namespace oscc::codegen {
             }
 
             const oscc::frontend::Type target_type = node.target->resolved_type;
+            if (node.is_compound) {
+                const uint32_t address_slot = reserve_frame(8, 8);
+                if (!generate_address(*node.target)) { emit(shared::vm::Opcode::PUSH_CONST, 0); break; }
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, address_slot);
+                emit(shared::vm::Opcode::SWAP);
+                emit(shared::vm::Opcode::STORE_64);
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, address_slot);
+                emit(shared::vm::Opcode::LOAD_64);
+                emit(get_load_opcode(target_type));
+                emit_implicit_conversion(target_type, node.operation_type);
+                const bool shift = node.compound_op == BinaryOp::SHIFT_LEFT || node.compound_op == BinaryOp::SHIFT_RIGHT;
+                generate_expression_as(*node.value, shift ? target::promote_integer(node.value->resolved_type) : node.operation_type);
+                emit(bitwise_opcode(node.compound_op, node.operation_type.kind == TypeKind::LONG_LONG, node.operation_type.is_unsigned));
+                emit_implicit_conversion(node.operation_type, target_type);
+                emit(shared::vm::Opcode::DUP);
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, address_slot);
+                emit(shared::vm::Opcode::LOAD_64);
+                emit(shared::vm::Opcode::SWAP);
+                emit(get_store_opcode(target_type));
+                break;
+            }
             if (is_aggregate_type(target_type)) {
                 generate_expression(*node.value);
                 if (!generate_address(*node.target)) { emit(shared::vm::Opcode::POP); emit(shared::vm::Opcode::PUSH_CONST, 0); break; }
@@ -379,6 +416,16 @@ namespace oscc::codegen {
             using shared::vm::Opcode;
             const Type left = node.left->resolved_type;
             const Type right = node.right->resolved_type;
+            const bool bitwise = node.op == BinaryOp::BIT_AND || node.op == BinaryOp::BIT_OR ||
+                node.op == BinaryOp::BIT_XOR || node.op == BinaryOp::SHIFT_LEFT || node.op == BinaryOp::SHIFT_RIGHT;
+            if (bitwise) {
+                const bool shift = node.op == BinaryOp::SHIFT_LEFT || node.op == BinaryOp::SHIFT_RIGHT;
+                const Type result = expression.resolved_type;
+                generate_expression_as(*node.left, result);
+                generate_expression_as(*node.right, shift ? target::promote_integer(right) : result);
+                emit(bitwise_opcode(node.op, result.kind == TypeKind::LONG_LONG, result.is_unsigned));
+                break;
+            }
             const bool use_double = left.pointer_depth == 0 && right.pointer_depth == 0 &&
                 (left.kind == TypeKind::DOUBLE || right.kind == TypeKind::DOUBLE);
             const bool use_float = use_double || (left.pointer_depth == 0 && right.pointer_depth == 0 &&
@@ -426,6 +473,13 @@ namespace oscc::codegen {
             }
 
             switch (node.op) {
+            case UnaryOp::POSITIVE:
+                generate_expression_as(*node.operand, expression.resolved_type);
+                break;
+            case UnaryOp::BIT_NOT:
+                generate_expression_as(*node.operand, expression.resolved_type);
+                emit(expression.resolved_type.kind == TypeKind::LONG_LONG ? shared::vm::Opcode::BIT_NOT_64 : shared::vm::Opcode::BIT_NOT_32);
+                break;
             case UnaryOp::NEGATE:
                 generate_expression(*node.operand);
 

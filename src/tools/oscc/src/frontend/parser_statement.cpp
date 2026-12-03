@@ -1,4 +1,5 @@
 #include <oscc/frontend/parser.h>
+#include <oscc/frontend/integer_literal.h>
 
 namespace oscc::frontend {
 
@@ -175,19 +176,14 @@ namespace oscc::frontend {
                 return nullptr;
             }
 
-            uint64_t size = 0;
-            for (char ch : _current_token.value) {
-                const uint64_t digit = static_cast<uint64_t>(ch - '0');
-                if (digit > 9 || size > (UINT32_MAX - digit) / 10) {
-                    add_error("array size is out of range", _current_token.line, _current_token.column);
-                    return nullptr;
-                }
-                size = size * 10 + digit;
-            }
-            if (size == 0) {
-                add_error("array size must be positive", _current_token.line, _current_token.column);
+            int64_t bits = 0;
+            Type literal_type{};
+            if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
+                std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
+                add_error("array size must be positive and in range", _current_token.line, _current_token.column);
                 return nullptr;
             }
+            const uint64_t size = std::bit_cast<uint64_t>(bits);
             array_size = static_cast<uint32_t>(size);
             advance();
 

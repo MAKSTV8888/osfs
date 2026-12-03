@@ -72,6 +72,8 @@
     <ClInclude Include="include\oscc\frontend\preprocessor.h" />
     <ClInclude Include="include\oscc\frontend\token.h" />
     <ClInclude Include="include\oscc\frontend\lexer.h" />
+    <ClInclude Include="include\oscc\frontend\integer_literal.h" />
+    <ClInclude Include="include\oscc\frontend\literal_escape.h" />
     <ClInclude Include="include\oscc\frontend\parser.h" />
     <ClInclude Include="include\oscc\frontend\ast.h" />
     <ClInclude Include="include\oscc\linker\linker.h" />

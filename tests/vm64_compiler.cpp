@@ -306,7 +306,9 @@ int main() {
     value("equal signed values", "int main() { return -1 == -1; }", 1);
     value("entry not first", "int helper() { return 42; } int main() { return helper(); }", 42);
     value("negative value remains sign extended", "int main() { return -1; }", UINT64_MAX);
-    rejected("unknown token", "int main() { return ~1; }", Stage::Lexer);
+    rejected("bitwise complement unsupported in experimental VM64", "int main() { return ~1; }", Stage::Unsupported);
+    rejected("unsigned 64 literal unsupported in experimental VM64", "int main() { return 0xffffffffffffffffULL; }", Stage::Unsupported);
+    rejected("unknown token", "int main() { return @1; }", Stage::Lexer);
     rejected("parser error", "int main() { return ; ; }", Stage::Parser);
     rejected("semantic error", "int main() { return missing; }", Stage::Semantic);
     rejected("missing main", "int helper() { return 1; }", Stage::Unsupported);

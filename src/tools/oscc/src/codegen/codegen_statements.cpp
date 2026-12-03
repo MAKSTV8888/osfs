@@ -122,7 +122,7 @@ namespace oscc::codegen {
 
                 const oscc::frontend::Type target_type =
                     assignment.target->resolved_type;
-                if (is_aggregate_type(target_type)) {
+                if (assignment.is_compound || is_aggregate_type(target_type)) {
                     generate_expression(*node.expression);
                     emit(shared::vm::Opcode::POP);
                     break;

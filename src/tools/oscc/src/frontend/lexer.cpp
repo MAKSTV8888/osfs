@@ -200,27 +200,27 @@ namespace oscc::frontend {
     }
 
     Token Lexer::number() {
-        const uint32_t start_line = _line;
-        const uint32_t start_column = _column;
-
+        const uint32_t start_line = _line, start_column = _column;
         std::string value;
-
-        while (std::isdigit(static_cast<unsigned char>(peek()))) {
-            value.push_back(advance());
+        bool floating = false;
+        const bool hex = peek() == '0' && (peek(1) == 'x' || peek(1) == 'X');
+        const bool binary = peek() == '0' && (peek(1) == 'b' || peek(1) == 'B');
+        if (hex || binary) { value.push_back(advance()); value.push_back(advance()); }
+        const auto digit = [&](char c) { return hex ? std::isxdigit(static_cast<unsigned char>(c)) != 0 :
+            std::isdigit(static_cast<unsigned char>(c)) != 0; };
+        while (digit(peek())) value.push_back(advance());
+        if (!binary && peek() == '.') {
+            floating = true; value.push_back(advance());
+            while (digit(peek())) value.push_back(advance());
         }
-
-        if (peek() == '.') {
-            value.push_back(advance());
-
-            while (std::isdigit(static_cast<unsigned char>(peek()))) {
-                value.push_back(advance());
-            }
-
-            if (peek() == 'f' || peek() == 'F') value.push_back(advance());
-            return make_token(TokenType::FLOAT_LITERAL, std::move(value), start_line, start_column);
+        const bool exponent = hex ? (peek() == 'p' || peek() == 'P') : (peek() == 'e' || peek() == 'E');
+        if (!binary && exponent) {
+            floating = true; value.push_back(advance());
+            if (peek() == '+' || peek() == '-') value.push_back(advance());
+            while (std::isdigit(static_cast<unsigned char>(peek()))) value.push_back(advance());
         }
-
-        return make_token(TokenType::INT_LITERAL, std::move(value), start_line, start_column);
+        while (std::isalnum(static_cast<unsigned char>(peek())) || peek() == '_') value.push_back(advance());
+        return make_token(floating ? TokenType::FLOAT_LITERAL : TokenType::INT_LITERAL, std::move(value), start_line, start_column);
     }
 
     Token Lexer::character() {
@@ -241,7 +241,13 @@ namespace oscc::frontend {
                 return make_error_token(std::move(value), start_line, start_column);
             }
 
-            value.push_back(advance());
+            const char escape = advance();
+            value.push_back(escape);
+            if (escape == 'x') {
+                while (std::isxdigit(static_cast<unsigned char>(peek()))) value.push_back(advance());
+            } else if (escape >= '0' && escape <= '7') {
+                for (int i = 0; i < 2 && peek() >= '0' && peek() <= '7'; ++i) value.push_back(advance());
+            }
         }
         else {
             value.push_back(advance());
@@ -324,17 +330,7 @@ namespace oscc::frontend {
             return string_literal();
         }
 
-        if (current == '.' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
-            std::string value;
-            value.push_back(advance());
-
-            while (std::isdigit(static_cast<unsigned char>(peek()))) {
-                value.push_back(advance());
-            }
-
-            if (peek() == 'f' || peek() == 'F') value.push_back(advance());
-            return make_token(TokenType::FLOAT_LITERAL, std::move(value), start_line, start_column);
-        }
+        if (current == '.' && std::isdigit(static_cast<unsigned char>(peek(1)))) return number();
 
         switch (current) {
         case '+':
@@ -433,6 +429,10 @@ namespace oscc::frontend {
 
         case '<':
             advance();
+            if (match('<')) {
+                if (match('=')) return make_token(TokenType::SHIFT_LEFT_ASSIGN, "<<=", start_line, start_column);
+                return make_token(TokenType::SHIFT_LEFT, "<<", start_line, start_column);
+            }
             if (match('=')) {
                 return make_token(TokenType::LTE, "<=", start_line, start_column);
             }
@@ -440,6 +440,10 @@ namespace oscc::frontend {
 
         case '>':
             advance();
+            if (match('>')) {
+                if (match('=')) return make_token(TokenType::SHIFT_RIGHT_ASSIGN, ">>=", start_line, start_column);
+                return make_token(TokenType::SHIFT_RIGHT, ">>", start_line, start_column);
+            }
             if (match('=')) {
                 return make_token(TokenType::GTE, ">=", start_line, start_column);
             }
@@ -450,6 +454,7 @@ namespace oscc::frontend {
             if (match('&')) {
                 return make_token(TokenType::AND_AND, "&&", start_line, start_column);
             }
+            if (match('=')) return make_token(TokenType::AMP_ASSIGN, "&=", start_line, start_column);
             return make_token(TokenType::AMPERSAND, "&", start_line, start_column);
 
         case '|':
@@ -457,7 +462,17 @@ namespace oscc::frontend {
             if (match('|')) {
                 return make_token(TokenType::OR_OR, "||", start_line, start_column);
             }
-            return make_error_token("|", start_line, start_column);
+            if (match('=')) return make_token(TokenType::PIPE_ASSIGN, "|=", start_line, start_column);
+            return make_token(TokenType::PIPE, "|", start_line, start_column);
+
+        case '^':
+            advance();
+            if (match('=')) return make_token(TokenType::CARET_ASSIGN, "^=", start_line, start_column);
+            return make_token(TokenType::CARET, "^", start_line, start_column);
+
+        case '~':
+            advance();
+            return make_token(TokenType::TILDE, "~", start_line, start_column);
 
         case ':':
             advance();

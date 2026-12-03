@@ -85,6 +85,9 @@ namespace oscc::frontend {
         OR_OR,
         BANG,
         AMPERSAND,
+        PIPE, CARET, TILDE,
+        SHIFT_LEFT, SHIFT_RIGHT,
+        AMP_ASSIGN, PIPE_ASSIGN, CARET_ASSIGN, SHIFT_LEFT_ASSIGN, SHIFT_RIGHT_ASSIGN,
 
         // Punctuation
         LPAREN,

@@ -536,7 +536,7 @@ int run_linker_tests() {
             function.instruction_count = UINT32_MAX;
             std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
             if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 8;
+            bad = header; bad.version = 9;
             auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
             return link_fails({ old }, "unsupported object file version");
         }());
@@ -615,6 +615,11 @@ int run_linker_tests() {
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
     }());
 
+    check("linked bitwise operations and literals", [&]() {
+        auto a = compile_module("unsigned long long f(unsigned long long x) { return (x ^ 0xff00ULL) >> 8; }");
+        auto b = compile_module("extern unsigned long long f(unsigned long long x); int main() { return f(0xd500ULL); }");
+        return a.success && b.success && link_and_run({write_object(a),write_object(b)}) == 42;
+    }());
     check("linked address of imported function", [&]() {
         auto a = compile_module("int f(int x) { return x+2; }");
         auto b = compile_module("extern int f(int x); int main() { int (*p)(int)=&f; return p(40); }");

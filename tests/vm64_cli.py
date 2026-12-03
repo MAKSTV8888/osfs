@@ -143,7 +143,7 @@ int main() { return length(message); }
         self.assertEqual(self.image.read_bytes(), b"keep")
 
     def test_invalid_source_is_rejected(self):
-        result = self.compile("int main() { return ~1; }")
+        result = self.compile("int main() { return @1; }")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("invalid token", result.stderr)
         self.assertFalse(self.image.exists())

@@ -1,4 +1,5 @@
 #include <oscc/frontend/parser.h>
+#include <oscc/frontend/integer_literal.h>
 #include <charconv>
 #include <system_error>
 #include <limits>
@@ -83,14 +84,14 @@ namespace oscc::frontend {
             add_error("expected fixed array size for field", _current_token.line, _current_token.column);
             return false;
         }
-        const auto& text = _current_token.value;
-        uint32_t value = 0;
-        const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || value == 0) {
+        int64_t bits = 0;
+        Type literal_type{};
+        if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
+            std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
             add_error("field array size must be positive and in range", _current_token.line, _current_token.column);
             return false;
         }
-        size = value;
+        size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
         advance();
         return expect(TokenType::RBRACKET);
     }
@@ -225,11 +226,12 @@ namespace oscc::frontend {
                     return nullptr;
                 }
 
-                const auto& text = _current_token.value;
-                uint64_t magnitude = 0;
-                const auto parsed = std::from_chars(text.data(), text.data() + text.size(), magnitude);
+                int64_t literal_bits = 0;
+                Type literal_type{};
+                const bool valid = parse_integer_literal(_current_token.value, literal_bits, literal_type);
+                const uint64_t magnitude = std::bit_cast<uint64_t>(literal_bits);
                 const uint64_t limit = negative ? uint64_t{INT64_MAX} + 1 : uint64_t{INT64_MAX};
-                if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || magnitude > limit) {
+                if (!valid || magnitude > limit) {
                     add_error("enum integer literal is out of range", _current_token.line, _current_token.column);
                     return nullptr;
                 }

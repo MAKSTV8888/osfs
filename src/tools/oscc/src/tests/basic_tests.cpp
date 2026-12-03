@@ -238,7 +238,7 @@ int run_basic_tests() {
         compile_and_run("int main() { return 0; } /* unfinished").status == RunStatus::LexerError);
 
     check("invalid token cannot be silently discarded by harness",
-        compile_and_run("int main() { return ~1; }").status == RunStatus::LexerError);
+        compile_and_run("int main() { return @1; }").status == RunStatus::LexerError);
 
     check("output syscall rejects unterminated guest string", [&]() {
         uint8_t memory[] = { 'x', 'y' };

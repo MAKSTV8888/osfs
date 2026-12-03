@@ -326,6 +326,20 @@ jump_table:
     dq op_u64_to_f32
     dq op_f32_to_u64
     dq op_load_global_addr
+    dq op_bit_and_32
+    dq op_bit_or_32
+    dq op_bit_xor_32
+    dq op_bit_not_32
+    dq op_shl_32
+    dq op_shr_i32
+    dq op_shr_u32
+    dq op_bit_and_64
+    dq op_bit_or_64
+    dq op_bit_xor_64
+    dq op_bit_not_64
+    dq op_shl_64
+    dq op_shr_i64
+    dq op_shr_u64
 
 execute_start:
     ; R12 = ctx*
@@ -382,7 +396,7 @@ dispatch:
 
     ; ==================== DISPATCH (jump table) ====================
 
-    cmp eax, 105
+    cmp eax, 119
     ja err_invalid_op
     lea r10, [jump_table]
     jmp qword ptr [r10 + rax*8]
@@ -469,6 +483,193 @@ op_store_global:
     ; ==================== ARITHMETIC ====================
 
 ; These operate on complete 64-bit values rather than the legacy low word.
+op_bit_and_32:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov eax, dword ptr [r13 + rcx*8 - 8]
+    and eax, dword ptr [r13 + rcx*8]
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_bit_or_32:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov eax, dword ptr [r13 + rcx*8 - 8]
+    or eax, dword ptr [r13 + rcx*8]
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_bit_xor_32:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov eax, dword ptr [r13 + rcx*8 - 8]
+    xor eax, dword ptr [r13 + rcx*8]
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_bit_not_32:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov eax, dword ptr [r13 + rcx*8 - 8]
+    not eax
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_shl_32:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd r8, r14d
+    mov rcx, qword ptr [r13 + r8*8]
+    cmp rcx, 32
+    jae err_invalid_bc
+    mov eax, dword ptr [r13 + r8*8 - 8]
+    shl eax, cl
+    movsxd rax, eax
+    mov qword ptr [r13 + r8*8 - 8], rax
+    jmp dispatch
+
+op_shr_i32:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd r8, r14d
+    mov rcx, qword ptr [r13 + r8*8]
+    cmp rcx, 32
+    jae err_invalid_bc
+    mov eax, dword ptr [r13 + r8*8 - 8]
+    sar eax, cl
+    movsxd rax, eax
+    mov qword ptr [r13 + r8*8 - 8], rax
+    jmp dispatch
+
+op_shr_u32:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd r8, r14d
+    mov rcx, qword ptr [r13 + r8*8]
+    cmp rcx, 32
+    jae err_invalid_bc
+    mov eax, dword ptr [r13 + r8*8 - 8]
+    shr eax, cl
+    movsxd rax, eax
+    mov qword ptr [r13 + r8*8 - 8], rax
+    jmp dispatch
+
+op_bit_and_64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    and rax, qword ptr [r13 + rcx*8]
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_bit_or_64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    or rax, qword ptr [r13 + rcx*8]
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_bit_xor_64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    xor rax, qword ptr [r13 + rcx*8]
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_bit_not_64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    not rax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_shl_64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd r8, r14d
+    mov rcx, qword ptr [r13 + r8*8]
+    cmp rcx, 64
+    jae err_invalid_bc
+    mov rax, qword ptr [r13 + r8*8 - 8]
+    shl rax, cl
+    mov qword ptr [r13 + r8*8 - 8], rax
+    jmp dispatch
+
+op_shr_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd r8, r14d
+    mov rcx, qword ptr [r13 + r8*8]
+    cmp rcx, 64
+    jae err_invalid_bc
+    mov rax, qword ptr [r13 + r8*8 - 8]
+    sar rax, cl
+    mov qword ptr [r13 + r8*8 - 8], rax
+    jmp dispatch
+
+op_shr_u64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd r8, r14d
+    mov rcx, qword ptr [r13 + r8*8]
+    cmp rcx, 64
+    jae err_invalid_bc
+    mov rax, qword ptr [r13 + r8*8 - 8]
+    shr rax, cl
+    mov qword ptr [r13 + r8*8 - 8], rax
+    jmp dispatch
+
 op_add_i64:
     mov ecx, r14d
     sub ecx, dword ptr [rsi + FRAME_STACK_BASE]

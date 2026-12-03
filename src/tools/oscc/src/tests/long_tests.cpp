@@ -158,6 +158,61 @@ int run_long_tests() {
     check("wide condition sees high bits", compile_and_run("int main() { long long x = 4294967296; if (x && !0) return 1; return 0; }") == 1);
     check("pointer logical operations", compile_and_run("int main() { int x = 42; int* p = &x; return p && !nullptr; }") == 1);
 
+
+    std::cout << "-- Bitwise operations and literals --\n";
+    check("bitwise operations and precedence", compile_and_run(
+        "int main() { return (1 | 2 ^ 3 & 6)==1 && (1 + 2 << 3)==24 && (8 >> 1 + 1)==2; }") == 1);
+    check("unary plus applies integer promotion", compile_and_run(
+        "int main() { unsigned char x=42; return +x==42 && sizeof(+x)==4; }") == 1);
+    check("bitwise complement integer promotion", compile_and_run(
+        "int main() { unsigned char a=1; return ~a == -2 && sizeof(~a)==4; }") == 1);
+    check("bitwise 64-bit complement and masks", compile_and_run(
+        "int main() { unsigned long long x=0xff00000000000000ULL; return (x >> 56)==255 && (~x & 0xffffULL)==65535; }") == 1);
+    check("signed and unsigned right shift", compile_and_run(
+        "int main() { int x=-8; unsigned int y=0x80000000u; return (x >> 2)==-2 && (y >> 31)==1; }") == 1);
+    check("shift result follows promoted left type", compile_and_run(
+        "int main() { int x=1; long long n=2; return sizeof(x << n)==4 && (x << n)==4; }") == 1);
+    check("bitwise compound on locals globals and members", [&]() {
+        auto r = compile_and_run("int g=3; struct S { int x; }; int main() { S s; s.x=7; s.x &= 6; g <<= 2; g |= 2; g ^= 8; return s.x+g+30; }");
+        if (!(r == 42)) std::cout << "    result=" << r.value << " error=" << r.error_code << "\n";
+        return r == 42;
+    }());
+    check("bitwise compound evaluates index once", compile_and_run(
+        "int main() { int a[2]; int i=0; a[0]=7; a[i++] &= 6; return a[0]+i; }") == 7);
+    check("bitwise compound evaluates pointer expression once", [&]() {
+        auto r = compile_and_run("int g; int calls; int* f() { calls=calls+1; return &g; } int main() { g=3; *f() <<= 2; return g+calls; }");
+        if (!(r == 13)) std::cout << "    result=" << r.value << " error=" << r.error_code << "\n";
+        return r == 13;
+    }());
+    check("bitwise compound expression converts to narrow type", compile_and_run(
+        "int main() { unsigned char x=128; int y=(x <<= 1); return x==0 && y==0; }") == 1);
+    check("bitwise operations reject floats", compile_and_run(
+        "int main() { return 1.0 & 1; }").status == RunStatus::SemanticError);
+    check("bitwise compound rejects const", compile_and_run(
+        "int main() { const int x=1; x |= 1; return 0; }").status == RunStatus::SemanticError);
+    check("negative shift traps", compile_and_run("int main() { int n=-1; return 1 << n; }").status == RunStatus::VmError);
+    check("oversized shift traps", compile_and_run("int main() { int n=32; return 1 << n; }").status == RunStatus::VmError);
+    check("hex octal binary and suffix literals", compile_and_run(
+        "int main() { return 0x20 + 010 + 0b10 + 2u == 44 && sizeof(1LL)==8 && sizeof(1L)==4; }") == 1);
+    check("hex unsigned type and full 64-bit literal", compile_and_run(
+        "int main() { return 0xffffffff > 0 && 0xffffffffffffffffULL > 0x7fffffffffffffffLL; }") == 1);
+    check("wide unsigned decimal literal", compile_and_run(
+        "int main() { return 18446744073709551615ULL == 0xffffffffffffffffULL; }") == 1);
+    check("numeric literal bases in array bounds", compile_and_run(
+        "struct S { int a[0x10]; }; int main() { int a[010]; S s; return sizeof(a)==32 && sizeof(s.a)==64; }") == 1);
+    check("invalid octal literal rejected", compile_and_run("int main() { return 09; }").status == RunStatus::ParseError);
+    check("invalid suffix rejected", compile_and_run("int main() { return 12uuu; }").status == RunStatus::ParseError);
+    check("integer literal overflow rejected", compile_and_run("int main() { return 18446744073709551616ULL; }").status == RunStatus::ParseError);
+    check("floating exponent and hexadecimal float", compile_and_run(
+        "int main() { return 1e2 + .25e1 == 102.5 && 0x1.5p5 == 42.0 && sizeof(1e1f)==4; }") == 1);
+    check("malformed exponent rejected", compile_and_run("int main() { return 1e+; }").status == RunStatus::ParseError);
+    check("hex and octal character escapes", compile_and_run(
+        R"(int main() { return '\x2a' == 42 && '\052' == 42 && '\a' == 7; })") == 1);
+    check("string escapes and adjacent string literals", compile_and_run(
+        R"(int main() { char* p="A\x42" "\103\0D"; return p[0]==65 && p[1]==66 && p[2]==67 && p[3]==0 && p[4]==68; })") == 1);
+    check("unknown escape rejected", compile_and_run(R"(int main() { return '\q'; })").status == RunStatus::ParseError);
+    check("empty hex escape rejected", compile_and_run(R"(int main() { return '\x'; })").status == RunStatus::ParseError);
+
     cleanup_test_dir();
 
     return 0;

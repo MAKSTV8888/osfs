@@ -95,6 +95,56 @@ namespace runtime {
                 push(std::bit_cast<int64_t>(ctx->global_base + static_cast<uint64_t>(operand) * 8));
                 break;
 
+            case Opcode::BIT_NOT_32:
+                if (need(1)) stack[top - 1] = std::bit_cast<int32_t>(~static_cast<uint32_t>(stack[top - 1]));
+                break;
+            case Opcode::BIT_NOT_64:
+                if (need(1)) stack[top - 1] = std::bit_cast<int64_t>(~std::bit_cast<uint64_t>(stack[top - 1]));
+                break;
+            case Opcode::BIT_AND_32: case Opcode::BIT_OR_32: case Opcode::BIT_XOR_32:
+            case Opcode::SHL_32: case Opcode::SHR_I32: case Opcode::SHR_U32:
+            case Opcode::BIT_AND_64: case Opcode::BIT_OR_64: case Opcode::BIT_XOR_64:
+            case Opcode::SHL_64: case Opcode::SHR_I64: case Opcode::SHR_U64: {
+                if (!need(2)) break;
+                const int64_t b = stack[--top];
+                const int64_t a = stack[top - 1];
+                const bool wide = op == Opcode::BIT_AND_64 || op == Opcode::BIT_OR_64 || op == Opcode::BIT_XOR_64 ||
+                    op == Opcode::SHL_64 || op == Opcode::SHR_I64 || op == Opcode::SHR_U64;
+                const bool shift = op == Opcode::SHL_32 || op == Opcode::SHR_I32 || op == Opcode::SHR_U32 ||
+                    op == Opcode::SHL_64 || op == Opcode::SHR_I64 || op == Opcode::SHR_U64;
+                if (shift && (b < 0 || static_cast<uint64_t>(b) >= (wide ? 64u : 32u))) {
+                    fail(ErrorCode::InvalidBytecode); break;
+                }
+                if (wide) {
+                    const uint64_t ua = std::bit_cast<uint64_t>(a), ub = std::bit_cast<uint64_t>(b);
+                    uint64_t result = 0;
+                    switch (op) {
+                    case Opcode::BIT_AND_64: result = ua & ub; break;
+                    case Opcode::BIT_OR_64: result = ua | ub; break;
+                    case Opcode::BIT_XOR_64: result = ua ^ ub; break;
+                    case Opcode::SHL_64: result = ua << b; break;
+                    case Opcode::SHR_U64: result = ua >> b; break;
+                    case Opcode::SHR_I64: result = std::bit_cast<uint64_t>(a >> b); break;
+                    default: break;
+                    }
+                    stack[top - 1] = std::bit_cast<int64_t>(result);
+                } else {
+                    const uint32_t ua = static_cast<uint32_t>(a), ub = static_cast<uint32_t>(b);
+                    uint32_t result = 0;
+                    switch (op) {
+                    case Opcode::BIT_AND_32: result = ua & ub; break;
+                    case Opcode::BIT_OR_32: result = ua | ub; break;
+                    case Opcode::BIT_XOR_32: result = ua ^ ub; break;
+                    case Opcode::SHL_32: result = ua << b; break;
+                    case Opcode::SHR_U32: result = ua >> b; break;
+                    case Opcode::SHR_I32: result = std::bit_cast<uint32_t>(std::bit_cast<int32_t>(ua) >> b); break;
+                    default: break;
+                    }
+                    stack[top - 1] = std::bit_cast<int32_t>(result);
+                }
+                break;
+            }
+
             case Opcode::ADD_I64: case Opcode::SUB_I64: case Opcode::MUL_I64:
             case Opcode::DIV_I64: case Opcode::MOD_I64: case Opcode::UDIV_I64: case Opcode::UMOD_I64:
             case Opcode::CMP_EQ_I64: case Opcode::CMP_NE_I64: case Opcode::CMP_LT_I64:

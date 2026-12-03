@@ -80,7 +80,7 @@ class CompilerFrontendTests(unittest.TestCase):
         for source, obj in ((other, other_object), (self.source, main_object)):
             result = self.run_compiler("-c", source, "-o", obj, "--sysroot", SYSROOT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x09\x00\x00\x00")
+            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x0a\x00\x00\x00")
         result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.output.read_bytes()[:4], b"OSAP")
@@ -94,7 +94,7 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), b"keep")
 
     def test_invalid_token_is_not_silently_discarded(self):
-        self.assert_rejected_in_all_modes("int main() { return ~1; }\n", "invalid token")
+        self.assert_rejected_in_all_modes("int main() { return @1; }\n", "invalid token")
 
     def test_unterminated_block_comment_rejected_in_all_modes(self):
         self.assert_rejected_in_all_modes("int main() { return 0; }\n/* unfinished\n", "unterminated block comment")
@@ -146,7 +146,7 @@ class CompilerFrontendTests(unittest.TestCase):
                                           "unknown preprocessor directive")
 
     def test_invalid_macro_replacement(self):
-        self.assert_rejected_in_all_modes("#define X ~1\nint main() { return X; }\n",
+        self.assert_rejected_in_all_modes("#define X @1\nint main() { return X; }\n",
                                           "invalid macro replacement")
 
     def test_included_file_error_is_propagated(self):
@@ -168,7 +168,7 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assertTrue(any(error["line"] == 2 for error in errors), errors)
 
     def test_preprocessor_reports_multiple_invalid_tokens(self):
-        self.source.write_text("int main() { return ~1 @ 2; }\n", encoding="utf-8")
+        self.source.write_text("int main() { return @1 $ 2; }\n", encoding="utf-8")
         result = self.run_compiler("--check", self.source)
         self.assertNotEqual(result.returncode, 0)
         self.assertGreaterEqual(len(json.loads(result.stdout)), 2)

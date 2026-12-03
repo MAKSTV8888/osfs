@@ -572,6 +572,7 @@ namespace oscc::experiment {
                 switch (expression.kind) {
                 case ExprKind::ASSIGNMENT: {
                     const auto& assignment = static_cast<const AssignmentExpr&>(expression);
+                    if (assignment.is_compound) return fail(error, "bitwise compound assignment unsupported in experimental VM64");
                     if (!assignment.target || !assignment.value ||
                         !convertible_expression(assignment.target->resolved_type, *assignment.value)) {
                         return fail(error, "unsupported assignment types");
@@ -634,6 +635,7 @@ namespace oscc::experiment {
                 }
                 case ExprKind::INT_LITERAL: {
                     const auto value = static_cast<const IntLiteralExpr&>(expression).value;
+                    if (!signed_scalar(expression.resolved_type)) return fail(error, "integer literal type unsupported in experimental VM64");
                     if (value < INT32_MIN || value > INT32_MAX) return fail(error, "integer literal outside int range");
                     emit(Opcode::PUSH_I32, static_cast<int32_t>(value));
                     return true;

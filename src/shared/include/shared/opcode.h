@@ -128,6 +128,10 @@ namespace shared::vm {
         U64_TO_F32 = 103,
         F32_TO_U64 = 104,
         LOAD_GLOBAL_ADDR = 105,
+        BIT_AND_32 = 106, BIT_OR_32 = 107, BIT_XOR_32 = 108, BIT_NOT_32 = 109,
+        SHL_32 = 110, SHR_I32 = 111, SHR_U32 = 112,
+        BIT_AND_64 = 113, BIT_OR_64 = 114, BIT_XOR_64 = 115, BIT_NOT_64 = 116,
+        SHL_64 = 117, SHR_I64 = 118, SHR_U64 = 119,
     };
 
 } // namespace shared::vm

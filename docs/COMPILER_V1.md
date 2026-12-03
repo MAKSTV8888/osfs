@@ -114,34 +114,36 @@ Test harness использует значения-сентинелы для о�
 | `+ - * / %`, comparisons, `&&`, `||`, `!`, `?:` | есть | — |
 | `=`, `+=`, `-=`, `*=`, `/=`, `%=` | есть | — |
 | `++`, `--`, `[]`, `.`, `->`, casts, `sizeof` | есть, с ограничениями | P1 audit |
-| `&`, `|`, `^`, `~` | нет | **P0** |
-| `<<`, `>>` | нет | **P0** |
-| `&=`, `|=`, `^=`, `<<=`, `>>=` | нет | **P0** |
-| unary `+` | нет | P1 |
+| `&`, `|`, `^`, `~` | есть, целые 32/64-bit | — |
+| `<<`, `>>` | есть, включая знаковый и беззнаковый right shift | — |
+| `&=`, `|=`, `^=`, `<<=`, `>>=` | есть, lvalue вычисляется один раз | — |
+| unary `+` | есть | — |
 | comma operator | нет | P1 |
 | compound literals `(T){...}` | нет | P1 |
 | `_Generic` | нет | P2 / optional |
 | `_Alignof` | нет | P1 |
 
-Для bitwise/shift операций недостаточно parser: в VM opcode set сейчас нет
-соответствующих инструкций. Потребуется согласованное изменение lexer,
-parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
+Bitwise/shift операции поддержаны в lexer, parser, semantic, codegen и обоих
+production VM. Сдвиг с отрицательным count или count >= разрядности приводит к
+ошибке VM. Левый сдвиг вычисляется по битам с усечением результата, знаковый
+right shift арифметический. Экспериментальный VM64 новые операции отклоняет.
 
 ### 4.2. Литералы
 
 | Возможность | Состояние |
 |---|---|
 | Decimal integer | есть |
-| Hex `0x...`, octal с корректной базой, binary `0b...` | нет |
-| Integer suffixes `u`, `l`, `ll` | нет |
-| Float exponent `1e-3` | нет |
-| Float suffixes `f`, `l` | нет |
-| Полные C escapes (`\x..`, octal, `\a`, `\b`, `\f`, `\v`, `\?`) | нет |
-| Concatenation соседних string literals | нет |
+| Hex `0x...`, octal, binary `0b...` | есть |
+| Integer suffixes `u`, `l`, `ll` | есть, выбор типа LLP64 |
+| Float exponent `1e-3` и hex float `0x1.5p5` | есть |
+| Float suffixes `f`, `l` | есть; `long double` использует double |
+| Byte escapes (`\x..`, octal, `\a`, `\b`, `\f`, `\v`, `\?`) | есть; неизвестные и не помещающиеся в байт диагностируются |
+| Concatenation соседних string literals | есть |
 | Wide/unicode literals | нет / optional |
 
-Особенно опасно, что `010` сейчас воспринимается как decimal 10, а не octal 8.
-Это silent semantic mismatch с C.
+`010` теперь означает octal 8; `08` и некорректные/переполненные literals
+диагностируются. Hex escapes ограничены одним байтом, wide/unicode literals
+и backslash-newline splicing ещё не реализованы.
 
 ### 4.3. Объявления и область видимости
 

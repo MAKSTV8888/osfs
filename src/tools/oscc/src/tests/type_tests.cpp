@@ -258,6 +258,8 @@ int run_type_tests() {
             std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
             changed = h; changed.version = 3;
             std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
+            changed = h; changed.version = 4;
+            std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
             changed = h; changed.strings_offset = UINT64_MAX; changed.strings_size = 2;
             std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
             bad = image; runtime::FunctionHeader f{};
@@ -340,6 +342,46 @@ int run_type_tests() {
                 push_u64(code, a); push_u64(code, b); code.push_back(ins(c.op)); code.push_back(ins(Opcode::RET));
                 const auto result = run(std::move(code));
                 integer_ok = integer_ok && result.success && std::bit_cast<uint64_t>(result.return_value) == c.expected;
+            }
+        }
+        bool bitwise_ok = true;
+        for (const uint64_t a : operands) {
+            const uint64_t b = 0x84210001ULL;
+            const struct { Opcode op; uint64_t expected; } cases[] = {
+                {Opcode::BIT_AND_64, a & b}, {Opcode::BIT_OR_64, a | b}, {Opcode::BIT_XOR_64, a ^ b},
+                {Opcode::SHL_64, a << 17}, {Opcode::SHR_U64, a >> 17},
+                {Opcode::SHR_I64, std::bit_cast<uint64_t>(std::bit_cast<int64_t>(a) >> 17)}
+            };
+            for (const auto& c : cases) {
+                const bool shift = c.op == Opcode::SHL_64 || c.op == Opcode::SHR_U64 || c.op == Opcode::SHR_I64;
+                const auto result = run({ins(Opcode::PUSH_CONST, std::bit_cast<int64_t>(a)),
+                    ins(Opcode::PUSH_CONST, shift ? 17 : static_cast<int64_t>(b)), ins(c.op), ins(Opcode::RET)});
+                bitwise_ok = bitwise_ok && result.success && std::bit_cast<uint64_t>(result.return_value) == c.expected;
+            }
+        }
+        for (const uint64_t a : operands) {
+            const auto complement = run({ins(Opcode::PUSH_CONST, std::bit_cast<int64_t>(a)), ins(Opcode::BIT_NOT_64), ins(Opcode::RET)});
+            bitwise_ok = bitwise_ok && complement.success && std::bit_cast<uint64_t>(complement.return_value) == ~a;
+            const uint32_t x = static_cast<uint32_t>(a), y = 0x84210001u;
+            const struct { Opcode op; uint32_t expected; } cases32[] = {
+                {Opcode::BIT_AND_32, x & y}, {Opcode::BIT_OR_32, x | y}, {Opcode::BIT_XOR_32, x ^ y},
+                {Opcode::SHL_32, x << 17}, {Opcode::SHR_U32, x >> 17},
+                {Opcode::SHR_I32, std::bit_cast<uint32_t>(std::bit_cast<int32_t>(x) >> 17)}
+            };
+            for (const auto& c : cases32) {
+                const bool shift = c.op == Opcode::SHL_32 || c.op == Opcode::SHR_U32 || c.op == Opcode::SHR_I32;
+                const auto result = run({ins(Opcode::PUSH_CONST, x), ins(Opcode::PUSH_CONST, shift ? 17 : y), ins(c.op), ins(Opcode::RET)});
+                bitwise_ok = bitwise_ok && result.success && result.return_value == std::bit_cast<int32_t>(c.expected);
+            }
+            const auto complement32 = run({ins(Opcode::PUSH_CONST, x), ins(Opcode::BIT_NOT_32), ins(Opcode::RET)});
+            bitwise_ok = bitwise_ok && complement32.success && complement32.return_value == std::bit_cast<int32_t>(~x);
+        }
+        check("VM 64-bit bitwise boundary matrix", bitwise_ok);
+        for (Opcode op : {Opcode::SHL_32, Opcode::SHR_I32, Opcode::SHR_U32, Opcode::SHL_64, Opcode::SHR_I64, Opcode::SHR_U64}) {
+            const int64_t width = (op == Opcode::SHL_32 || op == Opcode::SHR_I32 || op == Opcode::SHR_U32) ? 32 : 64;
+            for (int64_t count : {int64_t{-1}, width}) {
+                const auto result = run({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, count), ins(op), ins(Opcode::RET)});
+                check("VM rejects invalid shift count", !result.success && result.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
             }
         }
         check("VM 64-bit integer boundary matrix", integer_ok);

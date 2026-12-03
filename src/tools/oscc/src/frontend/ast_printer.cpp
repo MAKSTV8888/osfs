@@ -50,6 +50,11 @@ namespace oscc::frontend {
 
         const char* binary_op_to_string(BinaryOp op) {
             switch (op) {
+            case BinaryOp::BIT_AND: return "&";
+            case BinaryOp::BIT_OR: return "|";
+            case BinaryOp::BIT_XOR: return "^";
+            case BinaryOp::SHIFT_LEFT: return "<<";
+            case BinaryOp::SHIFT_RIGHT: return ">>";
             case BinaryOp::ADD:
                 return "+";
 
@@ -96,6 +101,8 @@ namespace oscc::frontend {
 
         const char* unary_op_to_string(UnaryOp op) {
             switch (op) {
+            case UnaryOp::BIT_NOT: return "~";
+            case UnaryOp::POSITIVE: return "+";
             case UnaryOp::NEGATE:
                 return "-";
 
@@ -488,7 +495,9 @@ namespace oscc::frontend {
             const auto& node = static_cast<const AssignmentExpr&>(expression);
 
             write_indent(stream, indent);
-            stream << "Assignment\n";
+            stream << (node.is_compound ? "CompoundAssignment " : "Assignment");
+            if (node.is_compound) stream << binary_op_to_string(node.compound_op) << "=";
+            stream << "\n";
 
             if (node.target) {
                 write_indent(stream, indent + 1);

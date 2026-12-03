@@ -1,51 +1,14 @@
 #include <oscc/frontend/parser.h>
+#include <oscc/frontend/integer_literal.h>
+#include <oscc/frontend/literal_escape.h>
+#include <cerrno>
+#include <cmath>
 
 #include <cstdlib>
 #include <charconv>
 #include <system_error>
 
 namespace oscc::frontend {
-
-    namespace {
-
-        char decode_char_literal(const std::string& text) {
-            if (text.size() == 3) {
-                return text[1];
-            }
-
-            if (text.size() == 4 && text[1] == '\\') {
-                switch (text[2]) {
-                case 'n':
-                    return '\n';
-
-                case 't':
-                    return '\t';
-
-                case 'r':
-                    return '\r';
-
-                case '0':
-                    return '\0';
-
-                case '\\':
-                    return '\\';
-
-                case '\'':
-                    return '\'';
-
-                default:
-                    return text[2];
-                }
-            }
-
-            return '\0';
-        }
-
-        double parse_float_literal_value(const std::string& text) {
-            return std::strtod(text.c_str(), nullptr);
-        }
-
-    } // namespace
 
     ExprPtr Parser::parse_expression() {
         return parse_assignment();
@@ -63,7 +26,9 @@ namespace oscc::frontend {
             type != TokenType::MINUS_ASSIGN &&
             type != TokenType::STAR_ASSIGN &&
             type != TokenType::SLASH_ASSIGN &&
-            type != TokenType::PERCENT_ASSIGN) {
+            type != TokenType::PERCENT_ASSIGN && type != TokenType::AMP_ASSIGN &&
+            type != TokenType::PIPE_ASSIGN && type != TokenType::CARET_ASSIGN &&
+            type != TokenType::SHIFT_LEFT_ASSIGN && type != TokenType::SHIFT_RIGHT_ASSIGN) {
             return left;
         }
 
@@ -86,6 +51,20 @@ namespace oscc::frontend {
         ExprPtr right = parse_assignment();
         if (!right) {
             return nullptr;
+        }
+
+        if (type == TokenType::AMP_ASSIGN || type == TokenType::PIPE_ASSIGN ||
+            type == TokenType::CARET_ASSIGN || type == TokenType::SHIFT_LEFT_ASSIGN || type == TokenType::SHIFT_RIGHT_ASSIGN) {
+            if (left->kind == ExprKind::UNARY && static_cast<UnaryExpr&>(*left).op != UnaryOp::DEREFERENCE) {
+                add_error("invalid assignment target", line, column);
+                return nullptr;
+            }
+            auto result = std::make_unique<AssignmentExpr>(std::move(left), std::move(right), line, column);
+            result->is_compound = true;
+            result->compound_op = type == TokenType::AMP_ASSIGN ? BinaryOp::BIT_AND :
+                type == TokenType::PIPE_ASSIGN ? BinaryOp::BIT_OR : type == TokenType::CARET_ASSIGN ? BinaryOp::BIT_XOR :
+                type == TokenType::SHIFT_LEFT_ASSIGN ? BinaryOp::SHIFT_LEFT : BinaryOp::SHIFT_RIGHT;
+            return result;
         }
 
         // Desugar compound assignment: build a read-copy of left for the binary expression
@@ -170,7 +149,8 @@ namespace oscc::frontend {
                     index_copy = std::make_unique<IntLiteralExpr>(
                         lit->value,
                         lit->line,
-                        lit->column
+                        lit->column,
+                        lit->literal_type
                     );
                 }
                 else if (idx->index->kind == ExprKind::IDENTIFIER) {
@@ -312,7 +292,7 @@ namespace oscc::frontend {
     }
 
     ExprPtr Parser::parse_logical_and() {
-        ExprPtr expression = parse_equality();
+        ExprPtr expression = parse_bitwise_or();
         if (!expression) {
             return nullptr;
         }
@@ -322,7 +302,7 @@ namespace oscc::frontend {
             const uint32_t column = _current_token.column;
             advance();
 
-            ExprPtr right = parse_equality();
+            ExprPtr right = parse_bitwise_or();
             if (!right) {
                 return nullptr;
             }
@@ -336,6 +316,48 @@ namespace oscc::frontend {
             );
         }
 
+        return expression;
+    }
+
+    ExprPtr Parser::parse_bitwise_or() {
+        auto expression = parse_bitwise_xor();
+        while (expression && check(TokenType::PIPE)) {
+            const auto line = _current_token.line, column = _current_token.column; advance();
+            auto right = parse_bitwise_xor(); if (!right) return nullptr;
+            expression = std::make_unique<BinaryExpr>(BinaryOp::BIT_OR, std::move(expression), std::move(right), line, column);
+        }
+        return expression;
+    }
+
+    ExprPtr Parser::parse_bitwise_xor() {
+        auto expression = parse_bitwise_and();
+        while (expression && check(TokenType::CARET)) {
+            const auto line = _current_token.line, column = _current_token.column; advance();
+            auto right = parse_bitwise_and(); if (!right) return nullptr;
+            expression = std::make_unique<BinaryExpr>(BinaryOp::BIT_XOR, std::move(expression), std::move(right), line, column);
+        }
+        return expression;
+    }
+
+    ExprPtr Parser::parse_bitwise_and() {
+        auto expression = parse_equality();
+        while (expression && check(TokenType::AMPERSAND)) {
+            const auto line = _current_token.line, column = _current_token.column; advance();
+            auto right = parse_equality(); if (!right) return nullptr;
+            expression = std::make_unique<BinaryExpr>(BinaryOp::BIT_AND, std::move(expression), std::move(right), line, column);
+        }
+        return expression;
+    }
+
+    ExprPtr Parser::parse_shift() {
+        auto expression = parse_additive();
+        while (expression && (check(TokenType::SHIFT_LEFT) || check(TokenType::SHIFT_RIGHT))) {
+            const auto type = _current_token.type;
+            const auto line = _current_token.line, column = _current_token.column; advance();
+            auto right = parse_additive(); if (!right) return nullptr;
+            expression = std::make_unique<BinaryExpr>(type == TokenType::SHIFT_LEFT ? BinaryOp::SHIFT_LEFT : BinaryOp::SHIFT_RIGHT,
+                std::move(expression), std::move(right), line, column);
+        }
         return expression;
     }
 
@@ -377,7 +399,7 @@ namespace oscc::frontend {
     }
 
     ExprPtr Parser::parse_relational() {
-        ExprPtr expression = parse_additive();
+        ExprPtr expression = parse_shift();
         if (!expression) {
             return nullptr;
         }
@@ -405,7 +427,7 @@ namespace oscc::frontend {
 
             advance();
 
-            ExprPtr right = parse_additive();
+            ExprPtr right = parse_shift();
             if (!right) {
                 return nullptr;
             }
@@ -604,6 +626,20 @@ namespace oscc::frontend {
                 line,
                 column
             );
+        }
+
+        if (check(TokenType::PLUS)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            advance(); auto operand = parse_unary();
+            if (!operand) return nullptr;
+            return std::make_unique<UnaryExpr>(UnaryOp::POSITIVE, std::move(operand), line, column);
+        }
+
+        if (check(TokenType::TILDE)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            advance(); auto operand = parse_unary();
+            if (!operand) return nullptr;
+            return std::make_unique<UnaryExpr>(UnaryOp::BIT_NOT, std::move(operand), line, column);
         }
 
         if (check(TokenType::MINUS)) {
@@ -814,84 +850,56 @@ namespace oscc::frontend {
             const uint32_t line = _current_token.line;
             const uint32_t column = _current_token.column;
             int64_t value = 0;
-            const auto& text = _current_token.value;
-            const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
-            if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+            Type literal_type{};
+            if (!parse_integer_literal(_current_token.value, value, literal_type)) {
                 add_error("integer literal is out of range", line, column);
                 advance();
                 return nullptr;
             }
             advance();
-            return std::make_unique<IntLiteralExpr>(value, line, column);
+            return std::make_unique<IntLiteralExpr>(value, line, column, literal_type);
         }
 
         if (check(TokenType::FLOAT_LITERAL)) {
-            const uint32_t line = _current_token.line;
-            const uint32_t column = _current_token.column;
-            const auto& text = _current_token.value;
-            const bool single = !text.empty() && (text.back() == 'f' || text.back() == 'F');
-            const double value = single ? static_cast<double>(std::strtof(text.c_str(), nullptr)) : parse_float_literal_value(text);
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            const std::string text = _current_token.value;
+            char* end = nullptr;
+            errno = 0;
+            const double value = std::strtod(text.c_str(), &end);
+            const bool single = end && (*end == 'f' || *end == 'F') && end[1] == '\0';
+            const bool extended = end && (*end == 'l' || *end == 'L') && end[1] == '\0';
+            const bool valid_end = end && (*end == '\0' || single || extended);
+            const bool is_hex = text.size() > 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X');
+            if (!valid_end || end == text.c_str() || errno == ERANGE || !std::isfinite(value) ||
+                (is_hex && text.find_first_of("pP") == std::string::npos)) {
+                add_error("invalid or out-of-range floating literal", line, column); advance(); return nullptr;
+            }
+            const double result = single ? static_cast<double>(static_cast<float>(value)) : value;
+            if (single && !std::isfinite(result)) {
+                add_error("floating literal out of range", line, column); advance(); return nullptr;
+            }
             advance();
-
-            return std::make_unique<FloatLiteralExpr>(value, line, column, single);
+            return std::make_unique<FloatLiteralExpr>(result, line, column, single);
         }
 
         if (check(TokenType::CHAR_LITERAL)) {
-            const uint32_t line = _current_token.line;
-            const uint32_t column = _current_token.column;
-            const char value = decode_char_literal(_current_token.value);
-            advance();
-
-            return std::make_unique<CharLiteralExpr>(value, line, column);
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            std::string decoded;
+            if (!decode_literal(_current_token.value, decoded) || decoded.size() != 1) {
+                add_error("invalid character escape", line, column); advance(); return nullptr;
+            }
+            advance(); return std::make_unique<CharLiteralExpr>(decoded[0], line, column);
         }
 
         if (check(TokenType::STRING_LITERAL)) {
-            const uint32_t line = _current_token.line;
-            const uint32_t column = _current_token.column;
-            std::string raw = _current_token.value;
-            advance();
-
+            const uint32_t line = _current_token.line, column = _current_token.column;
             std::string decoded;
-
-            for (size_t i = 1; i + 1 < raw.size(); ++i) {
-                if (raw[i] == '\\' && i + 2 < raw.size()) {
-                    ++i;
-
-                    switch (raw[i]) {
-                    case 'n':
-                        decoded.push_back('\n');
-                        break;
-
-                    case 't':
-                        decoded.push_back('\t');
-                        break;
-
-                    case 'r':
-                        decoded.push_back('\r');
-                        break;
-
-                    case '0':
-                        decoded.push_back('\0');
-                        break;
-
-                    case '\\':
-                        decoded.push_back('\\');
-                        break;
-
-                    case '"':
-                        decoded.push_back('"');
-                        break;
-
-                    default:
-                        decoded.push_back(raw[i]);
-                        break;
-                    }
+            do {
+                if (!decode_literal(_current_token.value, decoded)) {
+                    add_error("invalid string escape", _current_token.line, _current_token.column); advance(); return nullptr;
                 }
-                else {
-                    decoded.push_back(raw[i]);
-                }
-            }
-
+                advance();
+            } while (check(TokenType::STRING_LITERAL));
             return std::make_unique<StringLiteralExpr>(std::move(decoded), line, column);
         }
 

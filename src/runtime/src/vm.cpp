@@ -67,6 +67,8 @@ static_assert(static_cast<int>(shared::vm::Opcode::F32_TO_I64) == 102);
 static_assert(static_cast<int>(shared::vm::Opcode::U64_TO_F32) == 103);
 static_assert(static_cast<int>(shared::vm::Opcode::F32_TO_U64) == 104);
 static_assert(static_cast<int>(shared::vm::Opcode::LOAD_GLOBAL_ADDR) == 105);
+static_assert(static_cast<int>(shared::vm::Opcode::BIT_AND_32) == 106);
+static_assert(static_cast<int>(shared::vm::Opcode::SHR_U64) == 119);
 static_assert(offsetof(runtime::ExecContext, stack) == 0);
 static_assert(offsetof(runtime::ExecContext, stack_top) == 8);
 static_assert(offsetof(runtime::ExecContext, frames) == 16);

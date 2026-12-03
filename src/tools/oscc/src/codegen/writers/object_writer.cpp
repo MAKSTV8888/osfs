@@ -62,7 +62,7 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // Current writer limits output to 4 GiB even though CPOB v9 fields are wider.
+        // Current writer limits output to 4 GiB even though CPOB v10 fields are wider.
         // Reject oversized modules rather than silently truncating references.
         if (!module.valid || program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
             module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||

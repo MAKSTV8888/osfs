@@ -159,6 +159,11 @@ namespace oscc::frontend {
         // Parses logical AND expressions
         ExprPtr parse_logical_and();
 
+        ExprPtr parse_bitwise_or();
+        ExprPtr parse_bitwise_xor();
+        ExprPtr parse_bitwise_and();
+        ExprPtr parse_shift();
+
         // Parses equality expressions
         ExprPtr parse_equality();
 

@@ -28,7 +28,7 @@ int main(int argc, char* argv[]) {
         }
     } cleanup{ input, header };
 
-    if (!write_file(input, "int main() { return ~1; }\n")) return 1;
+    if (!write_file(input, "int main() { return @1; }\n")) return 1;
     oscc::frontend::Preprocessor preprocessor("");
     if (preprocessor.process(input.string()) || !preprocessor.has_errors()) {
         std::cerr << "invalid token must fail process()\n";

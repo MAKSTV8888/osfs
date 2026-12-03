@@ -8,7 +8,7 @@ namespace oscc::codegen {
     constexpr uint32_t OBJECT_MAGIC = 0x424F5043;
 
     // C+ Object file format version
-    constexpr uint32_t OBJECT_VERSION = 9;
+    constexpr uint32_t OBJECT_VERSION = 10;
 
     // Object-only pseudo-instruction: PUSH_CONST whose operand identifies a
     // function symbol. The linker resolves it to index + 1 and emits PUSH_CONST;

@@ -24,8 +24,8 @@ C++20 / MSVC v143, x64.
   BytecodeGen → Image/App/Object writers.
 - Есть прямая сборка `.app`, раздельная сборка `.cpo` и линковка нескольких
   `.cpo` через `--link`.
-- Production путь v0.9.3 для поддерживаемых типов и выражений: `.app` / OSAP v3, runtime image OSVM v4,
-  object CPOB v9; 64-битный operand и смещения. Старые форматы нужно пересобрать.
+- Production путь v0.9.3 для поддерживаемых типов и выражений: `.app` / OSAP v3, runtime image OSVM v5,
+  object CPOB v10; 64-битный operand и смещения. Старые форматы нужно пересобрать.
   Раскладка ещё не утверждена; текущие writers/linker и kernel не обеспечивают
   сквозную работу с файлами более 4 ГиБ. Подробнее — [VERSIONS.md](VERSIONS.md).
 - Основная VM хранит 64-битные значения на стеке и в глобальных слотах.
@@ -45,13 +45,13 @@ C++20 / MSVC v143, x64.
   представимых struct/union реализованы копирование, передача и возврат по
   значению с внутренним VM ABI; он не является нативным MSVC ABI.
   Поддерживаются одномерные поля-массивы с положительным десятичным literal
-  bound; CPOB v9 учитывает bound в ABI-дескрипторе. Массивы переменной длины,
+  bound; CPOB v10 учитывает bound в ABI-дескрипторе. Массивы переменной длины,
   многомерные/гибкие поля и pointer-to-array не реализованы; qualified pointer
   elements и доступ к pointer array field через const aggregate диагностируются.
   Старый 32-битный syscall запрещён при памяти свыше 4 ГиБ;
   новый интерфейс host не определён. Цель — MSVC x64 / LLP64 (D-0012).
   Старые образы с четырёхбайтовыми параметрами несовместимы и требуют
-  пересборки; OSVM имеет отдельную версию 4.
+  пересборки; OSVM имеет отдельную версию 5.
 - `oslsp` реализует JSON-RPC/LSP transport, full document sync и диагностику
   через `oscc --check`. Hover/completion/definition/semantic tokens в
   `initialize` не объявлены.

@@ -9,7 +9,7 @@ namespace runtime {
     constexpr uint32_t IMAGE_MAGIC = 0x4D56534F;
 
     // Serialized VM image format version
-    constexpr uint32_t IMAGE_VERSION = 4;
+    constexpr uint32_t IMAGE_VERSION = 5;
 
 #pragma pack(push, 1)
 
