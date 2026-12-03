@@ -1,3 +1,4 @@
+#include <cstring>
 #include "test_helpers.h"
 
 #include <bit>
@@ -204,7 +205,7 @@ int run_type_tests() {
         // Exercise the full runtime result and call contract through the same
         // image path used by the Windows MASM backend.
         using shared::vm::Opcode;
-        const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
+        const auto ins = [](Opcode op, int64_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
         const auto run = [](std::vector<oscc::vm::Instruction> code,
                             std::vector<oscc::vm::Instruction> callee = {}, uint32_t params = 0,
                             uint32_t frame_size = 0, uint32_t stack_limit = 0, uint32_t frame_limit = 0,
@@ -223,6 +224,35 @@ int run_type_tests() {
             config.max_call_depth = frame_limit;
             return runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
         };
+        const auto immediate = run({ins(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)), ins(Opcode::RET)});
+        check("VM image preserves 64-bit immediate", immediate.success && immediate.return_value == INT64_C(0x123456789abcdef0));
+        const auto high_call = run({ins(Opcode::CALL, INT64_C(4294967296)), ins(Opcode::RET)});
+        check("VM rejects wide direct call index", !high_call.success && high_call.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidFunction));
+        const auto high_global = run({ins(Opcode::LOAD_GLOBAL, INT64_C(4294967296)), ins(Opcode::RET)});
+        check("VM rejects wide global index", !high_global.success && high_global.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidLocalIndex));
+        const auto high_jump = run({ins(Opcode::JMP, INT64_C(4294967296)), ins(Opcode::RET)});
+        check("VM rejects wide jump", !high_jump.success && high_jump.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
+        check("VM rejects old and overflowing image headers", [&]() {
+            oscc::vm::BytecodeModule module{};
+            module.functions.push_back({"main", {ins(Opcode::PUSH_CONST, 42), ins(Opcode::RET)}, 0, 0});
+            oscc::codegen::ImageWriter writer;
+            auto image = writer.write_runtime_image(module, {});
+            uint8_t memory[64]{}; auto config = runtime::create_default_config();
+            config.memory_base = memory; config.memory_size = sizeof(memory);
+            auto rejects = [&](const std::vector<uint8_t>& bytes) {
+                return !runtime::execute_image(bytes.data(), bytes.size(), config).success;
+            };
+            runtime::ImageHeader h{}; std::memcpy(&h, image.data(), sizeof(h));
+            auto bad = image; auto changed = h; changed.version = 2;
+            std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
+            changed = h; changed.strings_offset = UINT64_MAX; changed.strings_size = 2;
+            std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
+            bad = image; runtime::FunctionHeader f{};
+            std::memcpy(&f, bad.data() + h.functions_offset, sizeof(f));
+            f.instruction_offset = UINT64_MAX;
+            std::memcpy(bad.data() + h.functions_offset, &f, sizeof(f));
+            return rejects(bad);
+        }());
         for (const Opcode ending : {Opcode::RET, Opcode::HALT}) {
             const auto result = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
                 ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),

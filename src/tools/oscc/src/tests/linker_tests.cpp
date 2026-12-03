@@ -1,6 +1,8 @@
 #include "test_helpers.h"
 
 #include <oscc/codegen/object_writer.h>
+#include <oscc/codegen/app_writer.h>
+#include <shared/app_format.h>
 #include <oscc/codegen/object_format.h>
 #include <oscc/linker/linker.h>
 #include <runtime/image.h>
@@ -496,13 +498,13 @@ int run_linker_tests() {
                 std::memcpy(bad.data(), &changed, sizeof(changed));
                 return link_fails({ bad }, "invalid object file structure");
             };
-            auto bad = header; bad.symbols_offset = UINT32_MAX;
+            auto bad = header; bad.symbols_offset = UINT64_MAX;
             if (!header_case(bad)) return false;
             bad = header; bad.symbol_count = UINT32_MAX;
             if (!header_case(bad)) return false;
             bad = header; bad.instructions_offset = bad.functions_offset;
             if (!header_case(bad)) return false;
-            bad = header; bad.strings_size = UINT32_MAX;
+            bad = header; bad.strings_size = UINT64_MAX;
             if (!header_case(bad)) return false;
             bad = header; bad.string_count++;
             if (!header_case(bad)) return false;
@@ -519,16 +521,22 @@ int run_linker_tests() {
             auto bad_symbol = valid;
             oscc::codegen::SymbolEntry symbol{};
             std::memcpy(&symbol, bad_symbol.data() + header.symbols_offset, sizeof(symbol));
-            symbol.name_offset = UINT32_MAX;
+            symbol.name_offset = UINT64_MAX;
             std::memcpy(bad_symbol.data() + header.symbols_offset, &symbol, sizeof(symbol));
             if (!link_fails({ bad_symbol }, "invalid object file structure")) return false;
+            auto small_frame = valid;
+            oscc::codegen::ObjectFunctionEntry frame_function{};
+            std::memcpy(&frame_function, small_frame.data() + header.functions_offset, sizeof(frame_function));
+            frame_function.parameter_count = 1; frame_function.frame_size = 4;
+            std::memcpy(small_frame.data() + header.functions_offset, &frame_function, sizeof(frame_function));
+            if (!link_fails({small_frame}, "invalid object file structure")) return false;
             auto bad_function = valid;
             oscc::codegen::ObjectFunctionEntry function{};
             std::memcpy(&function, bad_function.data() + header.functions_offset, sizeof(function));
             function.instruction_count = UINT32_MAX;
             std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
             if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 3;
+            bad = header; bad.version = 4;
             auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
             return link_fails({ old }, "unsupported object file version");
         }());
@@ -542,10 +550,70 @@ int run_linker_tests() {
             std::memcpy(&header, object.data(), sizeof(header));
             runtime::Instruction instruction{};
             instruction.opcode = oscc::codegen::OBJECT_FUNCTION_ADDRESS;
-            instruction.operand = 65536;
+            instruction.operand = INT64_C(4294967296);
             std::memcpy(object.data() + header.instructions_offset, &instruction, sizeof(instruction));
             return link_fails({ object }, "invalid function index");
         }());
+
+    check("64-bit constants and opcode 61 survive direct and object image paths", [&]() {
+        auto compiled = compile_module("int main() { return 42; }");
+        if (!compiled.success || compiled.module.functions.empty()) return false;
+        using shared::vm::Opcode;
+        auto& code = compiled.module.functions[0].instructions;
+        code = { oscc::vm::make_instruction(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)),
+                 oscc::vm::make_instruction(Opcode::PUSH_CONST, 2),
+                 oscc::vm::make_instruction(Opcode::ADD_I64),
+                 oscc::vm::make_instruction(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef2)),
+                 oscc::vm::make_instruction(Opcode::CMP_EQ_I64),
+                 oscc::vm::make_instruction(Opcode::RET) };
+        oscc::codegen::ImageWriter writer;
+        return run_image(writer.write_runtime_image(compiled.module, compiled.string_table)) == 1 &&
+               link_and_run({write_object(compiled)}) == 1;
+    }());
+
+    check("wide local symbol index is relocated", [&]() {
+        auto compiled = compile_module("int f() { return 42; } int main() { return f(); }");
+        if (!compiled.success) return false;
+        auto object = write_object(compiled);
+        oscc::codegen::ObjectHeader h{}; std::memcpy(&h, object.data(), sizeof(h));
+        for (uint32_t i = 0; i < h.symbol_count; ++i) {
+            oscc::codegen::SymbolEntry symbol{};
+            auto* ptr = object.data() + h.symbols_offset + i * sizeof(symbol);
+            std::memcpy(&symbol, ptr, sizeof(symbol));
+            if (symbol.object_index == 0 && symbol.kind == static_cast<uint8_t>(oscc::codegen::SymbolKind::FUNCTION)) {
+                symbol.object_index = 65536;
+                std::memcpy(ptr, &symbol, sizeof(symbol));
+            }
+        }
+        for (uint64_t i = h.instructions_offset; i < h.strings_offset; i += sizeof(runtime::Instruction)) {
+            runtime::Instruction inst{}; std::memcpy(&inst, object.data() + i, sizeof(inst));
+            if (inst.opcode == static_cast<uint8_t>(shared::vm::Opcode::CALL) && inst.operand == 0) {
+                inst.operand = 65536; std::memcpy(object.data() + i, &inst, sizeof(inst));
+            }
+        }
+        return link_and_run({object}) == 42;
+    }());
+
+    check("linked OSAP carries the wide runtime image", [&]() {
+        auto compiled = compile_module("int main() { return 42; }");
+        if (!compiled.success) return false;
+        compiled.module.functions[0].instructions = {
+            oscc::vm::make_instruction(shared::vm::Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)),
+            oscc::vm::make_instruction(shared::vm::Opcode::RET) };
+        auto object = write_object(compiled);
+        auto path = test_file_path("wide_app.cpo");
+        { std::ofstream file(path, std::ios::binary); file.write(reinterpret_cast<const char*>(object.data()), object.size()); }
+        oscc::linker::Linker linker; const auto image = linker.link({path});
+        std::filesystem::remove(path);
+        if (image.empty() || linker.has_errors()) return false;
+        oscc::codegen::AppWriter writer; const auto app = writer.write_app(image);
+        shared::app::CodeRange range{};
+        if (!shared::app::find_code(app.data(), app.size(), range)) return false;
+        std::vector<uint8_t> memory(1024);
+        auto config = runtime::create_default_config(); config.memory_base = memory.data(); config.memory_size = memory.size();
+        const auto result = runtime::execute_image(app.data() + range.offset, range.size, config);
+        return result.success && result.return_value == INT64_C(0x123456789abcdef0);
+    }());
 
     cleanup_test_dir();
 

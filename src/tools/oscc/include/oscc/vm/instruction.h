@@ -13,7 +13,7 @@ namespace oscc::vm {
         shared::vm::Opcode opcode;
 
         // Primary operand
-        int32_t operand;
+        int64_t operand;
 
         // Optional debug/comment text
         std::string comment;
@@ -28,7 +28,7 @@ namespace oscc::vm {
     Instruction make_instruction(shared::vm::Opcode opcode);
 
     // Creates an instruction with one operand
-    Instruction make_instruction(shared::vm::Opcode opcode, int32_t operand);
+    Instruction make_instruction(shared::vm::Opcode opcode, int64_t operand);
 
     // Returns a readable opcode name
     const char* opcode_to_string(shared::vm::Opcode opcode);

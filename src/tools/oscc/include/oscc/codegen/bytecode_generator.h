@@ -80,7 +80,7 @@ namespace oscc::codegen {
         void emit(shared::vm::Opcode opcode);
 
         // Emits an instruction with operand
-        void emit(shared::vm::Opcode opcode, int32_t operand);
+        void emit(shared::vm::Opcode opcode, int64_t operand);
 
         // Emits a jump with a placeholder operand and returns its instruction index
         size_t emit_jump(shared::vm::Opcode opcode);

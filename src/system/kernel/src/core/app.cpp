@@ -78,7 +78,11 @@ namespace kernel {
             log::error("app", "invalid app header or section table");
             return INVALID_PID;
         }
-        // OSAP v2 stores 32-bit ranges; find_code has validated the bounds.
+        // The process loader still uses a 32-bit code size. Reject rather than truncate.
+        if (code.size > UINT32_MAX) {
+            log::error("app", "code section exceeds process loader limit");
+            return INVALID_PID;
+        }
         const uint8_t* code_data = buffer.data() + static_cast<size_t>(code.offset);
         const uint32_t code_size = static_cast<uint32_t>(code.size);
 

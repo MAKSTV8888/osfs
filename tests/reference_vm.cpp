@@ -9,7 +9,7 @@
 using shared::vm::Opcode;
 using runtime::Instruction;
 
-static Instruction ins(Opcode op, int32_t operand = 0) {
+static Instruction ins(Opcode op, int64_t operand = 0) {
     return Instruction{ static_cast<uint8_t>(op), operand };
 }
 
@@ -53,6 +53,11 @@ int main() {
         }
     };
 
+    auto wide = execute({ins(Opcode::PUSH_CONST, INT64_C(0x123456789abcdef0)), ins(Opcode::RET)});
+    if (!wide.success || wide.return_value != INT64_C(0x123456789abcdef0)) { std::cerr << "wide immediate failed\n"; ++failed; }
+    error("wide function index", execute({ins(Opcode::CALL, INT64_C(4294967296))}), runtime::ErrorCode::InvalidFunction);
+    error("wide global index", execute({ins(Opcode::LOAD_GLOBAL, INT64_C(4294967296))}), runtime::ErrorCode::InvalidLocalIndex);
+    error("wide jump", execute({ins(Opcode::JMP, INT64_C(4294967296))}), runtime::ErrorCode::InvalidBytecode);
     value("arithmetic and wrap", execute({ins(Opcode::PUSH_CONST, INT32_MAX),
         ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD), ins(Opcode::HALT)}), INT32_MIN);
     value("signed and unsigned comparison", execute({ins(Opcode::PUSH_CONST, -1),

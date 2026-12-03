@@ -304,7 +304,7 @@ int run_basic_tests() {
             if (!rejects(std::vector<uint8_t>(app.begin(), app.begin() + size))) { truncated_ok = false; break; }
         }
         check("app parser rejects every truncation", truncated_ok);
-        check("app parser rejects null and v2 oversized input", !shared::app::find_code(nullptr, 0, range) &&
+        check("app parser rejects null and inconsistent size", !shared::app::find_code(nullptr, 0, range) &&
             !shared::app::find_code(app.data(), uint64_t{UINT32_MAX} + 1, range));
         const auto bad_header = [&](auto change) {
             auto bytes = app;
@@ -314,7 +314,7 @@ int run_basic_tests() {
         };
         check("app parser rejects invalid header fields",
             bad_header([](auto& h) { h.magic = 0; }) &&
-            bad_header([](auto& h) { h.version = 3; }) &&
+            bad_header([](auto& h) { h.version = 2; }) &&
             bad_header([](auto& h) { h.total_size--; }) &&
             bad_header([](auto& h) { h.section_count = shared::app::MAX_SECTIONS + 1; }) &&
             bad_header([](auto& h) { h.entry_section = 1; }) &&

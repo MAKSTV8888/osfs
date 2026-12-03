@@ -13,7 +13,7 @@ namespace shared::app {
     constexpr uint32_t MAGIC = 0x5041534F;
 
     // Current application format version
-    constexpr uint32_t VERSION = 2;
+    constexpr uint32_t VERSION = 3;
 
     // Maximum number of sections in an application
     constexpr uint32_t MAX_SECTIONS = 16;
@@ -37,6 +37,8 @@ namespace shared::app {
 
     // ==================== FILE HEADER ====================
 
+    #pragma pack(push, 1)
+
     // Application file header (appears at the start of every .app file)
     struct Header {
         // Must be MAGIC (0x5041534F)
@@ -52,13 +54,13 @@ namespace shared::app {
         uint32_t entry_section;
 
         // Byte offset inside the entry section to the first instruction
-        uint32_t entry_offset;
+        uint64_t entry_offset;
 
         // Index of the entry function in the function table
         uint32_t entry_function;
 
         // Total file size in bytes (for validation)
-        uint32_t total_size;
+        uint64_t total_size;
 
         // Reserved for future use
         uint32_t reserved[4];
@@ -72,10 +74,10 @@ namespace shared::app {
         uint32_t type;
 
         // Absolute byte offset in the file where section data begins
-        uint32_t offset;
+        uint64_t offset;
 
         // Size of the section data in bytes
-        uint32_t size;
+        uint64_t size;
 
         // Section name (null-terminated, for debugging)
         char name[16];
@@ -89,10 +91,10 @@ namespace shared::app {
         char name[64];
 
         // Byte offset of the function within the code section
-        uint32_t code_offset;
+        uint64_t code_offset;
 
         // Number of bytecode instructions in this function
-        uint32_t instruction_count;
+        uint64_t instruction_count;
 
         // Number of parameters
         uint32_t parameter_count;
@@ -100,6 +102,10 @@ namespace shared::app {
         // Number of local variables (including parameters)
         uint32_t local_count;
     };
+
+    #pragma pack(pop)
+
+    static_assert(sizeof(Header) == 52 && sizeof(SectionHeader) == 36);
 
     // ==================== VALIDATION ====================
 
@@ -129,14 +135,13 @@ namespace shared::app {
     }
 
     // Validates a section header against the total file size
-    inline bool validate_section(const SectionHeader& section, uint32_t file_size) {
-        // Subtraction avoids wrapping a 32-bit offset + size.
+    inline bool validate_section(const SectionHeader& section, uint64_t file_size) {
+        // Subtraction avoids wrapping offset + size.
         return section.size != 0 && section.offset <= file_size &&
             section.size <= file_size - section.offset;
     }
 
-    // OSAP v2 only. Sizes are widened before calculations; its serialized
-    // fields remain 32-bit. Success does not verify the embedded VM image.
+    // OSAP v3 uses 64-bit offsets and sizes; this does not verify VM bytecode.
     struct CodeRange {
         uint64_t offset;
         uint64_t size;
@@ -145,13 +150,15 @@ namespace shared::app {
     // On failure, out is unchanged. Caller owns the byte buffer and must keep
     // it alive. This is structural validation, not a security sandbox.
     inline bool find_code(const uint8_t* data, uint64_t size, CodeRange& out) {
-        if (!data || size < sizeof(Header) || size > UINT32_MAX ||
+        if (!data || size < sizeof(Header) ||
             size > (std::numeric_limits<std::size_t>::max)()) return false;
         Header header{};
         std::memcpy(&header, data, sizeof(header));
         if (!validate_header(header) || header.total_size != size ||
             header.entry_offset != 0 || header.entry_function != 0) return false;
-        for (uint32_t value : header.reserved) if (value != 0) return false;
+        uint32_t reserved[4];
+        std::memcpy(reserved, reinterpret_cast<const uint8_t*>(&header) + offsetof(Header, reserved), sizeof(reserved));
+        for (uint32_t value : reserved) if (value != 0) return false;
         const uint64_t table_end = sizeof(Header) + uint64_t{header.section_count} * sizeof(SectionHeader);
         if (table_end > size) return false;
 
@@ -159,7 +166,7 @@ namespace shared::app {
         for (uint32_t i = 0; i < header.section_count; ++i) {
             const uint64_t at = sizeof(Header) + uint64_t{i} * sizeof(SectionHeader);
             std::memcpy(&sections[i], data + static_cast<std::size_t>(at), sizeof(SectionHeader));
-            if (!validate_section(sections[i], static_cast<uint32_t>(size)) || sections[i].offset < table_end)
+            if (!validate_section(sections[i], size) || sections[i].offset < table_end)
                 return false;
             const uint64_t start = sections[i].offset;
             const uint64_t end = start + sections[i].size;

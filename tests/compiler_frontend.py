@@ -60,12 +60,12 @@ class CompilerFrontendTests(unittest.TestCase):
         for source, obj in ((other, other_object), (self.source, main_object)):
             result = self.run_compiler("-c", source, "-o", obj, "--sysroot", SYSROOT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x04\x00\x00\x00")
+            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x05\x00\x00\x00")
         result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.output.read_bytes()[:4], b"OSAP")
         damaged = bytearray(main_object.read_bytes())
-        damaged[20:24] = b"\xff\xff\xff\xff"  # symbols_offset
+        damaged[20:28] = b"\xff" * 8  # symbols_offset
         main_object.write_bytes(damaged)
         self.output.write_bytes(b"keep")
         result = self.run_compiler("--link", other_object, main_object, "-o", self.output)

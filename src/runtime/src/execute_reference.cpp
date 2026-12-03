@@ -67,7 +67,7 @@ namespace runtime {
             }
             const Instruction& instruction = function.instructions[frame.instruction_pointer++];
             const Opcode op = static_cast<Opcode>(instruction.opcode);
-            const int32_t operand = instruction.operand;
+            const int64_t operand = instruction.operand;
 
             switch (op) {
             case Opcode::PUSH_CONST: push(operand); break;
@@ -76,7 +76,7 @@ namespace runtime {
             case Opcode::SWAP: if (need(2)) std::swap(stack[top - 1], stack[top - 2]); break;
             case Opcode::LOAD_GLOBAL:
             case Opcode::STORE_GLOBAL:
-                if (operand < 0 || static_cast<uint32_t>(operand) >= MAX_GLOBALS) {
+                if (operand < 0 || static_cast<uint64_t>(operand) >= MAX_GLOBALS) {
                     fail(ErrorCode::InvalidLocalIndex); break;
                 }
                 if (op == Opcode::LOAD_GLOBAL) push(ctx->globals[operand]);
@@ -264,15 +264,21 @@ namespace runtime {
                         ? std::numeric_limits<int32_t>::min() : static_cast<int32_t>(value);
                 }
                 break;
-            case Opcode::JMP: frame.instruction_pointer = static_cast<uint32_t>(operand); break;
+            case Opcode::JMP:
+                if (operand < 0 || static_cast<uint64_t>(operand) >= function.instruction_count) fail(ErrorCode::InvalidBytecode);
+                else frame.instruction_pointer = static_cast<uint32_t>(operand);
+                break;
             case Opcode::JMP_IF_FALSE: case Opcode::JMP_IF_TRUE:
                 if (need(1)) {
                     const bool value = stack[--top] != 0;
-                    if (value == (op == Opcode::JMP_IF_TRUE)) frame.instruction_pointer = static_cast<uint32_t>(operand);
+                    if (value == (op == Opcode::JMP_IF_TRUE)) {
+                        if (operand < 0 || static_cast<uint64_t>(operand) >= function.instruction_count) fail(ErrorCode::InvalidBytecode);
+                        else frame.instruction_pointer = static_cast<uint32_t>(operand);
+                    }
                 }
                 break;
             case Opcode::CALL: case Opcode::CALL_INDIRECT: {
-                int32_t target = operand;
+                int64_t target = operand;
                 if (op == Opcode::CALL_INDIRECT) {
                     if (!need(1)) break;
                     const int64_t index = stack[--top];
@@ -281,7 +287,7 @@ namespace runtime {
                     }
                     target = static_cast<int32_t>(index);
                 }
-                if (target < 0 || static_cast<uint32_t>(target) >= ctx->function_count) { fail(ErrorCode::InvalidFunction); break; }
+                if (target < 0 || static_cast<uint64_t>(target) >= ctx->function_count) { fail(ErrorCode::InvalidFunction); break; }
                 const Function& callee = ctx->functions[target];
                 if (static_cast<uint64_t>(callee.parameter_count) * 8 > callee.frame_size) { fail(ErrorCode::InvalidBytecode); break; }
                 if (callee.parameter_count > static_cast<uint32_t>(top - frame.stack_base)) { fail(ErrorCode::StackUnderflow); break; }
@@ -314,13 +320,13 @@ namespace runtime {
                 ctx->return_value = top > frame.stack_base ? stack[top - 1] : 0;
                 ctx->exit_code = low32(ctx->return_value);
                 return;
-            case Opcode::SYSCALL: syscall_bridge(ctx, operand); break;
+            case Opcode::SYSCALL: syscall_bridge(ctx, low32(operand)); break;
             case Opcode::LOAD_STRING:
-                if (operand < 0 || static_cast<uint32_t>(operand) >= ctx->string_count) fail(ErrorCode::InvalidLocalIndex);
+                if (operand < 0 || static_cast<uint64_t>(operand) >= ctx->string_count) fail(ErrorCode::InvalidLocalIndex);
                 else push(std::bit_cast<int64_t>(ctx->string_addresses[operand]));
                 break;
             case Opcode::LOAD_LOCAL_ADDR: {
-                const uint64_t offset = static_cast<uint32_t>(operand);
+                const uint64_t offset = static_cast<uint64_t>(operand);
                 if (offset > UINT64_MAX - frame.base_pointer) fail(ErrorCode::InvalidLocalIndex);
                 else push(std::bit_cast<int64_t>(frame.base_pointer + offset));
                 break;
@@ -397,7 +403,7 @@ namespace runtime {
             }
             case Opcode::LOAD_LOCAL_32: case Opcode::STORE_LOCAL_32: case Opcode::INC_LOCAL: {
                 if (op == Opcode::STORE_LOCAL_32 && !need(1)) break;
-                const uint64_t offset = static_cast<uint32_t>(operand);
+                const uint64_t offset = static_cast<uint64_t>(operand);
                 if (offset > UINT64_MAX - frame.base_pointer) { fail(ErrorCode::InvalidLocalIndex); break; }
                 const uint64_t address = frame.base_pointer + offset;
                 if (!memory(address, 4)) break;

@@ -13,7 +13,7 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // CPOB indices are 16-bit (0xffff is reserved); offsets are 32-bit.
+        // Current writer limits output to 4 GiB even though CPOB v5 fields are wider.
         // Reject oversized modules rather than silently truncating references.
         if (program.functions.size() > INVALID_SYMBOL_INDEX || program.globals.size() > INVALID_SYMBOL_INDEX ||
             module.functions.size() > INVALID_SYMBOL_INDEX || string_table.size() > INT32_MAX ||
@@ -73,8 +73,8 @@ namespace oscc::codegen {
         std::vector<SymbolEntry> symbols;
 
         // Map from function name to bytecode function table index
-        std::unordered_map<std::string, uint16_t> function_payload_indices;
-        uint16_t payload_index = 0;
+        std::unordered_map<std::string, uint32_t> function_payload_indices;
+        uint32_t payload_index = 0;
 
         for (const auto& function : program.functions) {
             if (!function) {
@@ -98,7 +98,7 @@ namespace oscc::codegen {
             symbol.name_offset = intern_name(function->name);
             symbol.name_length = static_cast<uint32_t>(function->name.size());
             symbol.kind = static_cast<uint8_t>(SymbolKind::FUNCTION);
-            symbol.object_index = static_cast<uint16_t>(i);
+            symbol.object_index = static_cast<uint32_t>(i);
             symbol.reserved = 0;
             symbol.parameter_count = static_cast<uint32_t>(function->parameters.size());
 
@@ -130,7 +130,7 @@ namespace oscc::codegen {
             symbol.name_offset = intern_name(global->name);
             symbol.name_length = static_cast<uint32_t>(global->name.size());
             symbol.kind = static_cast<uint8_t>(SymbolKind::GLOBAL);
-            symbol.object_index = static_cast<uint16_t>(i);
+            symbol.object_index = static_cast<uint32_t>(i);
             symbol.payload_index = INVALID_SYMBOL_INDEX;
             symbol.reserved = 0;
             symbol.parameter_count = 0;
@@ -154,7 +154,7 @@ namespace oscc::codegen {
             symbol.name_length = static_cast<uint32_t>(name.size());
             symbol.kind = static_cast<uint8_t>(SymbolKind::GLOBAL);
             symbol.binding = static_cast<uint8_t>(SymbolBinding::LOCAL);
-            symbol.object_index = static_cast<uint16_t>(i);
+            symbol.object_index = static_cast<uint32_t>(i);
             symbol.payload_index = INVALID_SYMBOL_INDEX;
             symbols.push_back(symbol);
         }
@@ -164,7 +164,7 @@ namespace oscc::codegen {
         std::vector<ObjectFunctionEntry> function_entries;
         std::vector<runtime::Instruction> all_instructions;
 
-        uint32_t instruction_offset = 0;
+        uint64_t instruction_offset = 0;
 
         for (const auto& bytecode_function : module.functions) {
             ObjectFunctionEntry entry{};
@@ -184,7 +184,7 @@ namespace oscc::codegen {
                 all_instructions.push_back(out);
             }
 
-            instruction_offset += static_cast<uint32_t>(
+            instruction_offset += static_cast<uint64_t>(
                 bytecode_function.instructions.size() * sizeof(runtime::Instruction)
                 );
         }
@@ -242,7 +242,7 @@ namespace oscc::codegen {
 
         header.init_function_payload_index =
             (module.init_function_index >= 0)
-            ? static_cast<uint16_t>(module.init_function_index)
+            ? static_cast<uint32_t>(module.init_function_index)
             : INVALID_SYMBOL_INDEX;
 
         header.reserved = 0;

@@ -3,6 +3,7 @@
 #include <runtime/image.h>
 
 #include <cstring>
+#include <limits>
 
 #include <shared/opcode.h>
 
@@ -14,7 +15,8 @@ namespace oscc::codegen {
     ) {
         std::vector<uint8_t> image;
 
-        if (module.functions.empty()) {
+        if (module.functions.empty() || module.functions.size() >= INT32_MAX || string_table.size() > INT32_MAX ||
+            (module.init_function_index >= 0 && static_cast<size_t>(module.init_function_index) >= module.functions.size())) {
             return image;
         }
 
@@ -23,7 +25,7 @@ namespace oscc::codegen {
 
         function_headers.reserve(module.functions.size());
 
-        uint32_t instruction_offset = 0;
+        uint64_t instruction_offset = 0;
         int32_t main_function_index = -1;
 
         for (uint32_t i = 0; i < module.functions.size(); ++i) {
@@ -33,6 +35,8 @@ namespace oscc::codegen {
                 main_function_index = static_cast<int32_t>(i);
             }
 
+            if (function.instructions.size() > UINT32_MAX ||
+                uint64_t{function.instructions.size()} * sizeof(runtime::Instruction) > UINT32_MAX - instruction_offset) return {};
             runtime::FunctionHeader fh{};
             fh.instruction_offset = instruction_offset;
             fh.instruction_count = static_cast<uint32_t>(function.instructions.size());
@@ -95,6 +99,8 @@ namespace oscc::codegen {
         std::vector<uint8_t> string_blob;
 
         for (const auto& str : string_table) {
+            if (str.size() > UINT32_MAX - sizeof(uint32_t) ||
+                string_blob.size() > UINT32_MAX - uint64_t{str.size()} - sizeof(uint32_t)) return {};
             const uint32_t len = static_cast<uint32_t>(str.size());
 
             string_blob.insert(
@@ -116,16 +122,14 @@ namespace oscc::codegen {
         header.function_count = static_cast<uint32_t>(function_headers.size());
         header.entry_function = entry_function;
         header.functions_offset = sizeof(runtime::ImageHeader);
-        header.instructions_offset =
-            header.functions_offset +
-            static_cast<uint32_t>(function_headers.size() * sizeof(runtime::FunctionHeader));
-        header.strings_offset =
-            header.instructions_offset +
-            static_cast<uint32_t>(instructions.size() * sizeof(runtime::Instruction));
+        header.instructions_offset = header.functions_offset +
+            uint64_t{function_headers.size()} * sizeof(runtime::FunctionHeader);
+        header.strings_offset = header.instructions_offset +
+            uint64_t{instructions.size()} * sizeof(runtime::Instruction);
         header.strings_size = static_cast<uint32_t>(string_blob.size());
 
-        const uint32_t total_size =
-            header.strings_offset + header.strings_size;
+        if (header.strings_offset > UINT32_MAX || header.strings_size > UINT32_MAX - header.strings_offset) return {};
+        const uint32_t total_size = static_cast<uint32_t>(header.strings_offset + header.strings_size);
 
         image.resize(total_size, 0);
 

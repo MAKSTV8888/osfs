@@ -51,7 +51,7 @@ FUNC_SIZE           equ 24
 ; Instruction layout (packed, 5 bytes)
 INSTR_OPCODE        equ 0
 INSTR_OPERAND       equ 1
-INSTR_SIZE          equ 5
+INSTR_SIZE          equ 9
 
 ; Limits
 MAX_STACK           equ 65536
@@ -365,7 +365,8 @@ dispatch:
     jae err_invalid_bc
 
     ; Get instruction* -> R9
-    imul ecx, eax, INSTR_SIZE
+    mov ecx, eax
+    imul rcx, INSTR_SIZE
     lea r9, [r8 + rcx]
 
     ; IP++
@@ -373,7 +374,7 @@ dispatch:
 
     ; Decode
     movzx eax, byte ptr [r9 + INSTR_OPCODE]
-    mov edx, dword ptr [r9 + INSTR_OPERAND]
+    mov rdx, qword ptr [r9 + INSTR_OPERAND]
 
     ; ==================== DISPATCH (jump table) ====================
 
@@ -388,8 +389,7 @@ op_push_const:
     cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
     movsxd rcx, r14d
-    movsxd rax, edx
-    mov qword ptr [r13 + rcx*8], rax
+    mov qword ptr [r13 + rcx*8], rdx
     inc r14d
     jmp dispatch
 
@@ -427,7 +427,7 @@ op_swap:
 op_load_global:
     cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
-    cmp edx, MAX_GLOBALS
+    cmp rdx, MAX_GLOBALS
     jae err_invalid_local
     movsxd rcx, edx
     mov rax, qword ptr [r15 + rcx*8]
@@ -442,7 +442,7 @@ op_store_global:
     dec r14d
     movsxd rcx, r14d
     mov rax, qword ptr [r13 + rcx*8]
-    cmp edx, MAX_GLOBALS
+    cmp rdx, MAX_GLOBALS
     jae err_invalid_local
     movsxd rcx, edx
     mov qword ptr [r15 + rcx*8], rax
@@ -1310,6 +1310,9 @@ op_not:
     ; ==================== JUMPS ====================
 
 op_jmp:
+    mov ecx, dword ptr [rdi + FUNC_INSTR_COUNT]
+    cmp rdx, rcx
+    jae err_invalid_bc
     mov dword ptr [rsi + FRAME_IP], edx
     jmp dispatch
 
@@ -1320,6 +1323,9 @@ op_jmp_if_false:
     movsxd rcx, r14d
     cmp qword ptr [r13 + rcx*8], 0
     jne dispatch
+    mov ecx, dword ptr [rdi + FUNC_INSTR_COUNT]
+    cmp rdx, rcx
+    jae err_invalid_bc
     mov dword ptr [rsi + FRAME_IP], edx
     jmp dispatch
 
@@ -1330,13 +1336,16 @@ op_jmp_if_true:
     movsxd rcx, r14d
     cmp qword ptr [r13 + rcx*8], 0
     je dispatch
+    mov ecx, dword ptr [rdi + FUNC_INSTR_COUNT]
+    cmp rdx, rcx
+    jae err_invalid_bc
     mov dword ptr [rsi + FRAME_IP], edx
     jmp dispatch
 
     ; ==================== CALL ====================
 
 op_call:
-    movsxd rax, edx
+    mov rax, rdx
     jmp do_call
 
 op_call_indirect:
@@ -1351,7 +1360,8 @@ op_call_indirect:
 
 do_call:
     ; RAX = target function index
-    cmp eax, dword ptr [r12 + CTX_FUNCTION_COUNT]
+    mov ecx, dword ptr [r12 + CTX_FUNCTION_COUNT]
+    cmp rax, rcx
     jae err_invalid_func
 
     ; target function* -> R8
@@ -1363,7 +1373,7 @@ do_call:
     mov ecx, dword ptr [r8 + FUNC_PARAM_COUNT]
     mov edx, ecx
     shl rdx, 3
-    mov r10d, dword ptr [r8 + FUNC_FRAME_SIZE]
+    mov r10, qword ptr [r8 + FUNC_FRAME_SIZE]
     cmp rdx, r10
     ja err_invalid_bc
 
@@ -1392,8 +1402,8 @@ do_call:
     mov qword ptr [r9 + FRAME_SAVED_SP], rdx
 
     ; Allocate frame memory
-    mov ecx, dword ptr [r8 + FUNC_FRAME_SIZE]
-    test ecx, ecx
+    mov rcx, qword ptr [r8 + FUNC_FRAME_SIZE]
+    test rcx, rcx
     jz call_no_frame_mem
 
     ; Validate and allocate the frame.
@@ -1413,7 +1423,7 @@ do_call:
     mov rdi, rdx                        ; dest = memory + base_ptr
     add rdi, rbx
     xor eax, eax
-    mov ecx, dword ptr [r8 + FUNC_FRAME_SIZE]
+    mov rcx, qword ptr [r8 + FUNC_FRAME_SIZE]
     rep stosb
     pop r8
     pop rax
@@ -1795,10 +1805,9 @@ op_alloca:
     jmp dispatch
 
 op_load_string:
-    cmp edx, 0
-    jl err_invalid_local
-    cmp edx, dword ptr [r12 + CTX_STRING_COUNT]
-    jge err_invalid_local
+    mov ecx, dword ptr [r12 + CTX_STRING_COUNT]
+    cmp rdx, rcx
+    jae err_invalid_local
     cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
     jge err_stack_over
 
@@ -1815,7 +1824,6 @@ op_load_local_addr:
     jge err_stack_over
     get_current_frame
     mov rax, qword ptr [rsi + FRAME_BASE_PTR]
-    mov edx, edx
     add rax, rdx
     jc err_invalid_local
     movsxd rcx, r14d
@@ -2024,7 +2032,6 @@ op_load_local_32:
     test rbx, rbx
     jz err_invalid_local
     mov rax, qword ptr [rsi + FRAME_BASE_PTR]
-    mov edx, edx
     add rax, rdx
     jc err_invalid_local
     mov r10, qword ptr [r12 + CTX_MEMORY_SIZE]
@@ -2050,7 +2057,6 @@ op_store_local_32:
     test rbx, rbx
     jz err_invalid_local
     mov rax, qword ptr [rsi + FRAME_BASE_PTR]
-    mov edx, edx
     add rax, rdx
     jc err_invalid_local
     mov r10, qword ptr [r12 + CTX_MEMORY_SIZE]
@@ -2069,7 +2075,6 @@ op_inc_local:
     test rbx, rbx
     jz err_invalid_local
     mov rax, qword ptr [rsi + FRAME_BASE_PTR]
-    mov edx, edx
     add rax, rdx
     jc err_invalid_local
     mov r10, qword ptr [r12 + CTX_MEMORY_SIZE]

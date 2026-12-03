@@ -8,6 +8,7 @@
 #include <fstream>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <shared/opcode.h>
 
@@ -31,7 +32,7 @@ namespace oscc::linker {
             int32_t final_index;
 
             // Original payload_index in the defining object
-            uint16_t payload_index;
+            uint32_t payload_index;
 
             // Symbol kind and serialized parameter count (not a full type signature).
             oscc::codegen::SymbolKind kind;
@@ -73,15 +74,18 @@ namespace oscc::linker {
             using namespace oscc::codegen;
             const ObjectHeader& h = *object.header;
             const uint64_t size = object.data.size();
-            if (h.reserved || h.function_count > INVALID_SYMBOL_INDEX ||
-                h.symbol_count > 2u * INVALID_SYMBOL_INDEX || h.string_count > INT32_MAX) return false;
-            const uint64_t symbols_end = uint64_t{h.symbols_offset} + uint64_t{h.symbol_count} * sizeof(SymbolEntry);
-            const uint64_t functions_end = uint64_t{h.functions_offset} + uint64_t{h.function_count} * sizeof(ObjectFunctionEntry);
-            const uint64_t strings_end = uint64_t{h.strings_offset} + h.strings_size;
-            const uint64_t names_end = uint64_t{h.names_offset} + h.names_size;
-            if (h.symbols_offset < sizeof(ObjectHeader) || symbols_end > h.functions_offset ||
-                functions_end > h.instructions_offset || h.instructions_offset > h.strings_offset ||
-                strings_end > h.names_offset || names_end > size) return false;
+            if (h.reserved || h.string_count > INT32_MAX) return false;
+            const auto fits = [size](uint64_t offset, uint64_t length) {
+                return offset <= size && length <= size - offset;
+            };
+            const uint64_t symbol_bytes = uint64_t{h.symbol_count} * sizeof(SymbolEntry);
+            const uint64_t function_bytes = uint64_t{h.function_count} * sizeof(ObjectFunctionEntry);
+            if (h.symbols_offset < sizeof(ObjectHeader) || !fits(h.symbols_offset, symbol_bytes) ||
+                !fits(h.functions_offset, function_bytes) || !fits(h.strings_offset, h.strings_size) ||
+                !fits(h.names_offset, h.names_size) || h.symbols_offset + symbol_bytes > h.functions_offset ||
+                h.functions_offset + function_bytes > h.instructions_offset || h.instructions_offset > h.strings_offset ||
+                h.strings_offset + h.strings_size > h.names_offset) return false;
+            const uint64_t strings_end = h.strings_offset + h.strings_size;
             const uint64_t instruction_bytes = uint64_t{h.strings_offset} - h.instructions_offset;
             if (instruction_bytes % sizeof(runtime::Instruction) != 0) return false;
 
@@ -99,14 +103,15 @@ namespace oscc::linker {
             const auto* functions = get_functions(object);
             for (uint32_t i = 0; i < h.function_count; ++i) {
                 const auto& f = functions[i];
-                const uint64_t end = uint64_t{f.instruction_offset} + uint64_t{f.instruction_count} * sizeof(runtime::Instruction);
-                if (f.instruction_offset % sizeof(runtime::Instruction) != 0 || end > instruction_bytes ||
-                    uint64_t{f.parameter_count} * 4 > f.frame_size) return false;
+                const uint64_t count_bytes = uint64_t{f.instruction_count} * sizeof(runtime::Instruction);
+                if (f.instruction_offset % sizeof(runtime::Instruction) != 0 || f.instruction_offset > instruction_bytes ||
+                    count_bytes > instruction_bytes - f.instruction_offset ||
+                    uint64_t{f.parameter_count} * 8 > f.frame_size) return false;
             }
 
             std::vector<bool> payloads(h.function_count, false);
-            std::vector<bool> function_indices(INVALID_SYMBOL_INDEX, false);
-            std::vector<bool> global_indices(INVALID_SYMBOL_INDEX, false);
+            std::unordered_set<uint32_t> function_indices;
+            std::unordered_set<uint32_t> global_indices;
             if (h.init_function_payload_index != INVALID_SYMBOL_INDEX) {
                 if (h.init_function_payload_index >= h.function_count ||
                     functions[h.init_function_payload_index].parameter_count != 0) return false;
@@ -115,14 +120,13 @@ namespace oscc::linker {
             const auto* symbols = get_symbols(object);
             for (uint32_t i = 0; i < h.symbol_count; ++i) {
                 const auto& s = symbols[i];
-                if (s.reserved || !s.name_length || uint64_t{s.name_offset} + s.name_length > h.names_size ||
+                if (s.reserved || !s.name_length || (s.name_offset > h.names_size || s.name_length > h.names_size - s.name_offset) ||
                     s.object_index == INVALID_SYMBOL_INDEX ||
                     (s.kind != static_cast<uint8_t>(SymbolKind::FUNCTION) && s.kind != static_cast<uint8_t>(SymbolKind::GLOBAL)) ||
                     (s.binding != static_cast<uint8_t>(SymbolBinding::EXPORT) && s.binding != static_cast<uint8_t>(SymbolBinding::IMPORT) &&
                         !(s.binding == static_cast<uint8_t>(SymbolBinding::LOCAL) && s.kind == static_cast<uint8_t>(SymbolKind::GLOBAL)))) return false;
                 auto& indices = s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) ? function_indices : global_indices;
-                if (indices[s.object_index]) return false;
-                indices[s.object_index] = true;
+                if (!indices.insert(static_cast<uint32_t>(s.object_index)).second) return false;
                 if (s.kind == static_cast<uint8_t>(SymbolKind::FUNCTION) && s.binding == static_cast<uint8_t>(SymbolBinding::EXPORT)) {
                     if (s.payload_index >= h.function_count || payloads[s.payload_index] ||
                         functions[s.payload_index].parameter_count != s.parameter_count) return false;
@@ -232,7 +236,7 @@ namespace oscc::linker {
                 instruction_count > UINT32_MAX || string_bytes > UINT32_MAX ||
                 sizeof(runtime::ImageHeader) + function_count * sizeof(runtime::FunctionHeader) +
                     instruction_count * sizeof(runtime::Instruction) + string_bytes > UINT32_MAX) {
-                add_error("linked image exceeds OSVM v2 limits");
+                add_error("linked image exceeds implementation limits");
                 return {};
             }
         }
@@ -308,8 +312,8 @@ namespace oscc::linker {
         // Per-object remap tables
         // For each object: old object_index -> new final_index
         struct RemapTable {
-            std::unordered_map<uint16_t, int32_t> function_remap;
-            std::unordered_map<uint16_t, int32_t> global_remap;
+            std::unordered_map<uint32_t, int32_t> function_remap;
+            std::unordered_map<uint32_t, int32_t> global_remap;
         };
 
         std::vector<RemapTable> remap_tables(objects.size());
@@ -324,7 +328,7 @@ namespace oscc::linker {
                 const auto binding = static_cast<oscc::codegen::SymbolBinding>(symbol.binding);
                 const auto kind = static_cast<oscc::codegen::SymbolKind>(symbol.kind);
                 if (binding == oscc::codegen::SymbolBinding::LOCAL) {
-                    remap.global_remap[symbol.object_index] = next_global_index++;
+                    remap.global_remap[static_cast<uint32_t>(symbol.object_index)] = next_global_index++;
                     continue;
                 }
                 const std::string name = read_symbol_name(object, symbol);
@@ -351,10 +355,10 @@ namespace oscc::linker {
                 }
 
                 if (kind == oscc::codegen::SymbolKind::FUNCTION) {
-                    remap.function_remap[symbol.object_index] = resolved.final_index;
+                    remap.function_remap[static_cast<uint32_t>(symbol.object_index)] = resolved.final_index;
                 }
                 else {
-                    remap.global_remap[symbol.object_index] = resolved.final_index;
+                    remap.global_remap[static_cast<uint32_t>(symbol.object_index)] = resolved.final_index;
                 }
             }
         }
@@ -406,7 +410,7 @@ namespace oscc::linker {
                 int32_t final_func_index = -1;
 
                 if (object.header->init_function_payload_index != oscc::codegen::INVALID_SYMBOL_INDEX &&
-                    object.header->init_function_payload_index == static_cast<uint16_t>(func_idx)) {
+                    object.header->init_function_payload_index == func_idx) {
                     final_func_index = object_init_final_indices[obj_idx];
                 }
                 else {
@@ -418,7 +422,7 @@ namespace oscc::linker {
                         if (kind == oscc::codegen::SymbolKind::FUNCTION &&
                             binding == oscc::codegen::SymbolBinding::EXPORT &&
                             symbol.payload_index == func_idx) {
-                            auto remap_it = remap.function_remap.find(symbol.object_index);
+                            auto remap_it = remap.function_remap.find(static_cast<uint32_t>(symbol.object_index));
                             if (remap_it != remap.function_remap.end()) {
                                 final_func_index = remap_it->second;
                             }
@@ -451,7 +455,7 @@ namespace oscc::linker {
                             add_error("invalid function index in " + object.path);
                             return {};
                         }
-                        const uint16_t old_index = static_cast<uint16_t>(inst.operand);
+                        const uint32_t old_index = static_cast<uint32_t>(inst.operand);
                         auto it = remap.function_remap.find(old_index);
                         if (it == remap.function_remap.end()) {
                             add_error("unresolved function reference in " + object.path);
@@ -462,7 +466,7 @@ namespace oscc::linker {
                             inst.opcode = static_cast<uint8_t>(shared::vm::Opcode::PUSH_CONST);
                     }
                     if (opcode == shared::vm::Opcode::LOAD_STRING) {
-                        if (inst.operand < 0 || static_cast<uint32_t>(inst.operand) >= object.header->string_count) {
+                        if (inst.operand < 0 || static_cast<uint64_t>(inst.operand) >= object.header->string_count) {
                             add_error("invalid string index in " + object.path);
                             return {};
                         }
@@ -476,7 +480,7 @@ namespace oscc::linker {
                             add_error("invalid global index in " + object.path);
                             return {};
                         }
-                        const uint16_t old_index = static_cast<uint16_t>(inst.operand);
+                        const uint32_t old_index = static_cast<uint32_t>(inst.operand);
                         auto it = remap.global_remap.find(old_index);
                         if (it == remap.global_remap.end()) {
                             add_error("unresolved global reference in " + object.path);

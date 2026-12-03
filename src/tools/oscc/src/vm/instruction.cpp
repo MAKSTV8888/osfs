@@ -6,7 +6,7 @@ namespace oscc::vm {
         return Instruction{ opcode, 0, "" };
     }
 
-    Instruction make_instruction(shared::vm::Opcode opcode, int32_t operand) {
+    Instruction make_instruction(shared::vm::Opcode opcode, int64_t operand) {
         return Instruction{ opcode, operand, "" };
     }
 

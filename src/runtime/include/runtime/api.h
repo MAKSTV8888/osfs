@@ -11,7 +11,7 @@ namespace runtime {
     // Executes a serialized VM image from raw bytes
     RUNTIME_API ExecResult execute_image(
         const void* data,
-        uint32_t size,
+        uint64_t size,
         const VMConfig& config
     );
 

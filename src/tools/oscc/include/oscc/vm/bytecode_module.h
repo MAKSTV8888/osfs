@@ -20,7 +20,7 @@ namespace oscc::vm {
         uint32_t parameter_count;
 
         // Stack frame size in bytes
-        uint32_t frame_size;
+        uint64_t frame_size;
     };
 
     // Represents a compiled bytecode module

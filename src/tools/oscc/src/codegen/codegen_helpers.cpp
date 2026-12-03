@@ -13,7 +13,7 @@ namespace oscc::codegen {
         _current_function->instructions.push_back(oscc::vm::make_instruction(opcode));
     }
 
-    void BytecodeGenerator::emit(shared::vm::Opcode opcode, int32_t operand) {
+    void BytecodeGenerator::emit(shared::vm::Opcode opcode, int64_t operand) {
         if (_current_function == nullptr) {
             return;
         }

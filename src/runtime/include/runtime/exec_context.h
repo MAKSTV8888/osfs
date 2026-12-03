@@ -25,7 +25,7 @@ namespace runtime {
         const Instruction* instructions;
         uint32_t instruction_count;
         uint32_t parameter_count;
-        uint32_t frame_size;
+        uint64_t frame_size;
     };
 
     // Bytecode module container

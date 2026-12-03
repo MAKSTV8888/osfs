@@ -20,7 +20,7 @@ static_assert(offsetof(runtime::Function, instructions) == 0);
 static_assert(offsetof(runtime::Function, instruction_count) == 8);
 static_assert(offsetof(runtime::Function, parameter_count) == 12);
 static_assert(offsetof(runtime::Function, frame_size) == 16);
-static_assert(sizeof(runtime::Instruction) == 5);
+static_assert(sizeof(runtime::Instruction) == 9);
 static_assert(offsetof(runtime::Instruction, operand) == 1);
 static_assert(static_cast<int>(shared::vm::Opcode::ADD_I64) == 61);
 static_assert(static_cast<int>(shared::vm::Opcode::SUB_I64) == 62);
@@ -279,9 +279,9 @@ namespace runtime {
         return config;
     }
 
-    ExecResult execute_image(const void* data, uint32_t size, const VMConfig& config) {
+    ExecResult execute_image(const void* data, uint64_t size, const VMConfig& config) {
         if (config.memory_size > (std::numeric_limits<size_t>::max)() ||
-            data == nullptr || size < sizeof(ImageHeader)) {
+            data == nullptr || size > (std::numeric_limits<size_t>::max)() || size < sizeof(ImageHeader)) {
             return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
         }
 
@@ -303,17 +303,14 @@ namespace runtime {
         for (uint32_t i = 0; i < header->function_count; ++i) {
             const FunctionHeader& fh = function_headers[i];
 
-            const uint64_t abs_offset =
-                static_cast<uint64_t>(header->instructions_offset) +
-                static_cast<uint64_t>(fh.instruction_offset);
-
-            const uint64_t abs_end =
-                abs_offset +
-                static_cast<uint64_t>(fh.instruction_count) * sizeof(Instruction);
-
-            if (abs_offset > size || abs_end > size) {
+            const uint64_t instruction_bytes = header->strings_offset - header->instructions_offset;
+            const uint64_t byte_count = uint64_t{fh.instruction_count} * sizeof(Instruction);
+            if (fh.instruction_offset % sizeof(Instruction) != 0 ||
+                fh.instruction_offset > instruction_bytes || byte_count > instruction_bytes - fh.instruction_offset ||
+                uint64_t{fh.parameter_count} * 8 > fh.frame_size) {
                 return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
             }
+            const uint64_t abs_offset = header->instructions_offset + fh.instruction_offset;
 
             functions[i].instructions =
                 reinterpret_cast<const Instruction*>(image_data + abs_offset);
@@ -358,6 +355,9 @@ namespace runtime {
                 std::memcpy(config.memory_base + string_cursor, str_ptr, len);
                 config.memory_base[string_cursor + len] = '\0';
 
+                if (string_addresses.size() >= INT32_MAX) {
+                    return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));
+                }
                 string_addresses.push_back(string_cursor);
                 string_cursor += static_cast<uint64_t>(len) + 1;
                 str_ptr += len;
