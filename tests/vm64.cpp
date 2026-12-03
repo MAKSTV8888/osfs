@@ -189,6 +189,21 @@ int main() {
     value("recursive 64-bit factorial", run({ ins(Opcode::PUSH_I32, 20), ins(Opcode::CALL, 1),
         ins(Opcode::RET) }, {}, factorial, 1, 8), 2432902008176640000ULL);
     error("callee cannot pop caller values", run({ ins(Opcode::PUSH_I32, 9), ins(Opcode::CALL, 1), ins(Opcode::RET) }, {}, { ins(Opcode::POP), ins(Opcode::RET) }), Error::StackUnderflow);
+    // A nested call must not consume values below the current frame's
+    // operand-stack boundary, even when the total stack has enough values.
+    const std::array<Instruction, 3> boundary_entry = { ins(Opcode::PUSH_I32, 42), ins(Opcode::CALL, 1), ins(Opcode::RET) };
+    const std::array<Instruction, 2> boundary_direct = { ins(Opcode::CALL, 2), ins(Opcode::RET) };
+    const std::array<Instruction, 3> boundary_indirect = { ins(Opcode::FUNCTION_ADDR, 2), ins(Opcode::CALL_INDIRECT), ins(Opcode::RET) };
+    const std::array<Instruction, 3> boundary_target = { ins(Opcode::LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::RET) };
+    const auto nested_boundary = [&](std::span<const Instruction> middle) {
+        const std::array<Function, 3> functions = {{
+            { boundary_entry, 0, 0 }, { middle, 0, 0 }, { boundary_target, 1, 8 }
+        }};
+        std::array<uint8_t, 256> guest_memory{};
+        return execute({ functions, {}, 0 }, guest_memory);
+    };
+    error("direct nested call cannot consume caller operand", nested_boundary(boundary_direct), Error::StackUnderflow);
+    error("indirect nested call cannot consume caller operand", nested_boundary(boundary_indirect), Error::StackUnderflow);
     error("null load", run({ ins(Opcode::PUSH_I32, 0), ins(Opcode::LOAD_64), ins(Opcode::RET) }), Error::InvalidMemory);
     error("out of bounds", run({ ins(Opcode::PUSH_I32, 252), ins(Opcode::LOAD_64), ins(Opcode::RET) }), Error::InvalidMemory);
     error("address overflow", run({ ins(Opcode::PUSH_I32, -1), ins(Opcode::LOAD_64), ins(Opcode::RET) }), Error::InvalidMemory);
