@@ -399,7 +399,9 @@ mangling-схемы нет. Для v1 нужен **один каноническ
 
 1. Собрать stdlib как отдельную библиотеку, а не только header-only набор.
 2. Довести freestanding headers и C-compatible names.
-3. Добавить compiler intrinsics/builtins и документированный syscall ABI.
+3. Спроектировать и реализовать объявляемые в C+ compiler intrinsics и
+   типизированные host calls вместо неявного `__syscall` (направление D-0013;
+   точные синтаксис, набор операций и host ABI ещё открыты).
 4. Утвердить единый C+ symbol mangling до фиксации object/app format vNext.
 5. Добавить archive/library linking для больших проектов.
 6. Написать на C+ нетривиальную stdlib/OS userland часть и использовать её
