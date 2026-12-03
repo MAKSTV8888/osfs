@@ -6,6 +6,13 @@
 #include <utility>
 #include <vector>
 
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__linux__)
+#include <sys/mman.h>
+#endif
+
 using namespace runtime::vm64;
 
 static Instruction ins(Opcode op, int32_t arg = 0) { return { op, arg }; }
@@ -249,6 +256,58 @@ int main() {
         (void)parsed.execute(memory, bounded);
     }
     check("5000 mutated images", mutations_ok);
+    // An encoded program reserves storage above 4 GiB and also has a frame
+    // above that boundary. Only the high 128 KiB are physically committed.
+    constexpr uint64_t high = 0x100000000ULL;
+    constexpr size_t committed = 131072;
+    const size_t high_length = static_cast<size_t>(high + committed);
+    uint8_t* region = nullptr;
+#if defined(_WIN32)
+    region = static_cast<uint8_t*>(VirtualAlloc(nullptr, high_length, MEM_RESERVE, PAGE_NOACCESS));
+    if (region && !VirtualAlloc(region + high, committed, MEM_COMMIT, PAGE_READWRITE)) {
+        VirtualFree(region, 0, MEM_RELEASE);
+        region = nullptr;
+    }
+#elif defined(__linux__)
+    void* mapping = mmap(nullptr, high_length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mapping != MAP_FAILED) {
+        region = static_cast<uint8_t*>(mapping);
+        if (mprotect(region + high, committed, PROT_READ | PROT_WRITE) != 0) {
+            munmap(region, high_length);
+            region = nullptr;
+        }
+    }
+#endif
+    if (region) {
+        const std::array<Instruction, 11> high_code = {
+            ins(Opcode::LOCAL_ADDR, 0), ins(Opcode::PUSH_I32, 7), ins(Opcode::STORE_64),
+            ins(Opcode::PUSH_POOL64, 0), ins(Opcode::PUSH_I32, 35), ins(Opcode::STORE_64),
+            ins(Opcode::PUSH_POOL64, 0), ins(Opcode::LOAD_64), ins(Opcode::LOCAL_ADDR, 0),
+            ins(Opcode::LOAD_64), ins(Opcode::ADD_I64)
+        };
+        std::vector<Instruction> code(high_code.begin(), high_code.end());
+        code.push_back(ins(Opcode::RET));
+        const std::array<Function, 1> high_functions = {{ { code, 0, 8 } }};
+        const std::array<Value, 1> high_constants = { high + 8 };
+        std::vector<uint8_t> serialized;
+        OwnedProgram high_decoded;
+        const bool ready = encode_test_image({ high_functions, high_constants, 0, high + 65536 }, serialized) == ImageError::None &&
+            decode_test_image(serialized, high_decoded) == ImageError::None;
+        Limits high_limits{};
+        high_limits.heap_end = high_decoded.required_heap_end;
+        const Result high_result = ready ? high_decoded.execute({ region, high_length }, high_limits) : Result{ Error::InvalidProgram, 0 };
+        const bool high_ok = ready && high_decoded.required_heap_end == high + 65536 &&
+            high_result.success() && high_result.value == 42;
+        if (high_ok) std::cout << "TV64 sparse memory above 4 GiB: executed\n";
+        check("serialized high global and frame", high_ok);
+#if defined(_WIN32)
+        VirtualFree(region, 0, MEM_RELEASE);
+#elif defined(__linux__)
+        munmap(region, high_length);
+#endif
+    }
+    else std::cout << "SKIP: TV64 could not reserve sparse address space above 4 GiB\n";
+
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed ? 1 : 0;
 }

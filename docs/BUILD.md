@@ -92,7 +92,7 @@ OSVM v2. Это временный инструмент миграции и те
 `oscc --test --no-bench` — **405 passed, 0 failed**, 19 CLI regressions,
 18 проверок старой reference VM, контракт препроцессора, проверки LLP64/memory
 helpers, VM64 core (**135 проверок**, включая 8192 арифметических и 6656 побитовых
-property checks, а также 16384 conversion round trips), 49 проверок TV64,
+property checks, а также 16384 conversion round trips), 50 проверок TV64 при доступном sparse mapping,
 включая 5000 мутаций, и 115 проверок тестового AST → VM64 моста. Девять групп также
 прошли ASan/UBSan. На Linux реально выделен sparse mapping и проверен доступ
 выше 4 ГиБ; тест явно печатает SKIP, если mapping недоступен. Подробности и

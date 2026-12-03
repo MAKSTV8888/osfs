@@ -56,4 +56,4 @@ jobs:
       - name: Run portable tests under MSVC
         run: ctest --test-dir build -C Debug --output-on-failure
       - name: Report VM64 sparse-memory test coverage
-        run: ctest --test-dir build -C Debug -R "^vm64_(core|compiler_subset)$" --verbose
+        run: ctest --test-dir build -C Debug -R "^vm64_(core|test_image|compiler_subset)$" --verbose
