@@ -13,6 +13,7 @@ namespace runtime::vm64 {
         uint32_t max_functions = 16384;
         uint32_t max_constants = 1048576;
         uint64_t max_instructions = 1048576;
+        uint64_t max_required_heap_end = UINT64_MAX;
     };
 
     enum class ImageError {
@@ -32,6 +33,7 @@ namespace runtime::vm64 {
         std::vector<OwnedFunction> functions;
         std::vector<Value> constants;
         uint32_t entry_function = 0;
+        uint64_t required_heap_end = 8;
 
         // Views are built for the duration of the call, so moving an owning
         // program cannot leave it with dangling spans.

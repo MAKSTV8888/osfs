@@ -9,7 +9,6 @@ namespace oscc::experiment {
 
     struct Vm64Subset {
         runtime::vm64::OwnedProgram program;
-        uint64_t required_heap_end = 8;
     };
 
     // Test-only bridge. The AST must have passed SemanticAnalyzer first.

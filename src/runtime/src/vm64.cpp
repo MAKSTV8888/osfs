@@ -51,7 +51,8 @@ namespace runtime::vm64 {
 
     Result execute(const Program& program, std::span<uint8_t> memory, const Limits& limits) {
         if (program.functions.empty() || program.entry_function >= program.functions.size() ||
-            limits.max_frames == 0 || limits.heap_end < 1 || limits.heap_end > memory.size()) {
+            program.required_heap_end < 8 || program.required_heap_end % 8 != 0 ||
+            limits.max_frames == 0 || limits.heap_end < program.required_heap_end || limits.heap_end > memory.size()) {
             return { Error::InvalidProgram, 0 };
         }
 

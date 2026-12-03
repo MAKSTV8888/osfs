@@ -58,6 +58,9 @@ namespace runtime::vm64 {
         std::span<const Function> functions;
         std::span<const Value> constants;
         uint32_t entry_function;
+        // Minimum reserved guest address range [0, required_heap_end).
+        // Test-only metadata; not a final image or memory ABI.
+        uint64_t required_heap_end = 8;
     };
 
     enum class Error {

@@ -8,9 +8,10 @@
 namespace runtime::vm64 {
     namespace {
         constexpr uint32_t magic = 0x34365654; // "TV64" in little-endian bytes
-        constexpr uint32_t version = 2;
+        constexpr uint32_t version = 3;
         constexpr size_t version1_opcode_count = 82;
-        constexpr uint64_t header_size = 32;
+        constexpr uint64_t legacy_header_size = 32;
+        constexpr uint64_t header_size = 40;
         constexpr uint64_t function_header_size = 16;
         constexpr uint64_t instruction_size = 8;
 
@@ -58,12 +59,15 @@ namespace runtime::vm64 {
             return true;
         }
 
-        ImageError validate(const Program& program, const ImageLimits& limits, uint64_t& size, uint64_t& total) {
+        ImageError validate(const Program& program, const ImageLimits& limits, uint64_t serialized_header_size,
+                            uint64_t& size, uint64_t& total) {
+            if (program.required_heap_end < 8 || program.required_heap_end % 8 != 0) return ImageError::InvalidProgram;
+            if (program.required_heap_end > limits.max_required_heap_end) return ImageError::LimitExceeded;
             if (program.functions.empty() || program.entry_function >= program.functions.size() ||
                 program.functions[program.entry_function].parameter_count != 0) return ImageError::InvalidProgram;
             if (program.functions.size() > limits.max_functions || program.constants.size() > limits.max_constants ||
                 program.functions.size() > UINT32_MAX || program.constants.size() > UINT32_MAX) return ImageError::LimitExceeded;
-            size = header_size;
+            size = serialized_header_size;
             total = 0;
             if (!add_size(size, program.constants.size(), 8, limits.max_bytes)) return ImageError::LimitExceeded;
             for (const Function& function : program.functions) {
@@ -126,12 +130,12 @@ namespace runtime::vm64 {
 
     Result OwnedProgram::execute(std::span<uint8_t> memory, const Limits& limits) const {
         const std::vector<Function> functions_view = views(*this);
-        return vm64::execute({ functions_view, constants, entry_function }, memory, limits);
+        return vm64::execute({ functions_view, constants, entry_function, required_heap_end }, memory, limits);
     }
 
     ImageError encode_test_image(const Program& program, std::vector<uint8_t>& output, const ImageLimits& limits) {
         uint64_t size = 0, total = 0;
-        const ImageError error = validate(program, limits, size, total);
+        const ImageError error = validate(program, limits, header_size, size, total);
         if (error != ImageError::None) return error;
         if (size > std::numeric_limits<size_t>::max()) return ImageError::LimitExceeded;
         std::vector<uint8_t> bytes;
@@ -139,6 +143,7 @@ namespace runtime::vm64 {
         append(bytes, magic, 4); append(bytes, version, 4);
         append(bytes, program.functions.size(), 4); append(bytes, program.constants.size(), 4);
         append(bytes, program.entry_function, 4); append(bytes, 0, 4); append(bytes, total, 8);
+        append(bytes, program.required_heap_end, 8);
         for (Value constant : program.constants) append(bytes, constant, 8);
         for (const Function& function : program.functions) {
             append(bytes, function.frame_size, 8); append(bytes, function.parameter_count, 4);
@@ -161,17 +166,23 @@ namespace runtime::vm64 {
         if (!reader.read(4, image_magic) || !reader.read(4, image_version) ||
             !reader.read(4, function_count) || !reader.read(4, constant_count) ||
             !reader.read(4, entry) || !reader.read(4, reserved) || !reader.read(8, declared_total) ||
-            image_magic != magic || (image_version != 1 && image_version != version) || reserved != 0) return ImageError::InvalidFormat;
+            image_magic != magic || (image_version != 1 && image_version != 2 && image_version != version) || reserved != 0) return ImageError::InvalidFormat;
+        uint64_t required_heap_end = 8;
+        if (image_version == version && !reader.read(8, required_heap_end)) return ImageError::InvalidFormat;
+        if (required_heap_end < 8 || required_heap_end % 8 != 0) return ImageError::InvalidProgram;
+        if (required_heap_end > limits.max_required_heap_end) return ImageError::LimitExceeded;
         if (function_count > limits.max_functions || constant_count > limits.max_constants ||
             declared_total > limits.max_instructions) return ImageError::LimitExceeded;
         // Validate the minimum size before allocating vectors from untrusted counts.
-        uint64_t minimum = header_size;
+        const uint64_t input_header_size = image_version == version ? header_size : legacy_header_size;
+        uint64_t minimum = input_header_size;
         if (!add_size(minimum, constant_count, 8, bytes.size()) ||
             !add_size(minimum, function_count, function_header_size, bytes.size()) ||
             !add_size(minimum, declared_total, instruction_size, bytes.size()) || minimum != bytes.size())
             return ImageError::InvalidFormat;
         OwnedProgram result;
         result.entry_function = static_cast<uint32_t>(entry);
+        result.required_heap_end = required_heap_end;
         result.constants.reserve(static_cast<size_t>(constant_count));
         for (uint64_t i = 0; i < constant_count; ++i) {
             uint64_t value;
@@ -202,7 +213,8 @@ namespace runtime::vm64 {
         if (total != declared_total || reader.position != bytes.size()) return ImageError::InvalidFormat;
         const std::vector<Function> function_views = views(result);
         uint64_t validated_size = 0, validated_total = 0;
-        const ImageError error = validate({ function_views, result.constants, result.entry_function }, limits, validated_size, validated_total);
+        const ImageError error = validate({ function_views, result.constants, result.entry_function, result.required_heap_end },
+                                          limits, input_header_size, validated_size, validated_total);
         if (error != ImageError::None) return error;
         output = std::move(result);
         return ImageError::None;

@@ -110,7 +110,7 @@ namespace oscc::experiment {
                         return fail(error, "duplicate global");
                     }
                 }
-                lowered.required_heap_end = 8 + static_cast<uint64_t>(_source.globals.size()) * 8;
+                result.required_heap_end = 8 + static_cast<uint64_t>(_source.globals.size()) * 8;
                 bool found_main = false;
                 for (size_t i = 0; i < _source.functions.size(); ++i) {
                     const auto& function = _source.functions[i];

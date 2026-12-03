@@ -60,13 +60,15 @@ namespace {
             views.push_back({ function.instructions, function.parameter_count, function.frame_size });
         }
         std::vector<uint8_t> bytes;
-        if (encode_test_image({ views, lowered.program.constants, lowered.program.entry_function }, bytes) != ImageError::None) {
+        if (encode_test_image({ views, lowered.program.constants, lowered.program.entry_function, lowered.program.required_heap_end }, bytes) != ImageError::None) {
             return { Stage::Encode, 0, "invalid lowered program" };
         }
         OwnedProgram decoded;
         if (decode_test_image(bytes, decoded) != ImageError::None) return { Stage::Decode, 0, "invalid test image" };
+        if (decoded.required_heap_end != lowered.program.required_heap_end) return { Stage::Decode, 0, "heap metadata mismatch" };
         Limits limits{};
-        limits.heap_end = lowered.required_heap_end;
+        // After serialization, the decoded image supplies the requirement.
+        limits.heap_end = decoded.required_heap_end;
         limits.max_steps = 10000;
         const Result result = decoded.execute(memory, limits);
         if (!result.success()) return { Stage::VM, 0, std::to_string(static_cast<int>(result.error)) };
@@ -315,17 +317,17 @@ int main() {
     auto unsupported_ast = analyzed_program("int main() { unsigned int x = 1; return x; }");
     auto supported_ast = analyzed_program("int main() { return 42; }");
     oscc::experiment::Vm64Subset transaction;
-    transaction.required_heap_end = 77;
+    transaction.program.required_heap_end = 77;
     transaction.program.constants = { 123 };
     transaction.program.entry_function = 17;
     std::string transaction_error;
     const bool failed_untouched = unsupported_ast &&
         !oscc::experiment::lower_vm64_subset(*unsupported_ast, transaction, transaction_error) &&
-        !transaction_error.empty() && transaction.required_heap_end == 77 &&
+        !transaction_error.empty() && transaction.program.required_heap_end == 77 &&
         transaction.program.constants == std::vector<Value>{ 123 } && transaction.program.entry_function == 17;
     const bool success_replaces = supported_ast &&
         oscc::experiment::lower_vm64_subset(*supported_ast, transaction, transaction_error) &&
-        transaction_error.empty() && transaction.required_heap_end == 8 &&
+        transaction_error.empty() && transaction.program.required_heap_end == 8 &&
         transaction.program.constants.empty() && transaction.program.entry_function == 0 &&
         transaction.program.functions.size() == 1;
     if (failed_untouched && success_replaces) ++passed;
