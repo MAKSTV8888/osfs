@@ -340,7 +340,8 @@ int run_type_tests() {
             using shared::vm::Opcode;
             const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
             const auto run = [&](std::vector<oscc::vm::Instruction> code,
-                                 std::vector<oscc::vm::Instruction> callee = {}) {
+                                 std::vector<oscc::vm::Instruction> callee = {},
+                                 uint64_t heap_start = 0x100000008ULL) {
                 oscc::vm::BytecodeModule module{};
                 module.functions.push_back({ "main", std::move(code), 0, 16 });
                 if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), 1, 8 });
@@ -349,13 +350,18 @@ int run_type_tests() {
                 auto config = runtime::create_default_config();
                 config.memory_base = region;
                 config.memory_size = length;
-                config.heap_start = high + 8;
+                config.heap_start = heap_start;
                 config.syscall_handler = test_syscall_handler;
                 return runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
             };
             const auto memory = run({ ins(Opcode::PUSH_CONST, 8), ins(Opcode::ALLOCA), ins(Opcode::DUP),
                 ins(Opcode::PUSH_CONST, 42), ins(Opcode::STORE_64), ins(Opcode::LOAD_64), ins(Opcode::RET) });
             check("production VM allocates and accesses memory above 4 GiB", memory.success && memory.exit_code == 42);
+            const auto large_allocation = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+                ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64), ins(Opcode::ALLOCA_64),
+                ins(Opcode::POP), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ALLOCA_64), ins(Opcode::RET)}, {}, 8);
+            check("production VM allocates a 4 GiB region without size truncation",
+                large_allocation.success && large_allocation.return_value == 0x100000008LL);
             const auto narrow = run({ ins(Opcode::PUSH_CONST, 4), ins(Opcode::ALLOCA), ins(Opcode::DUP),
                 ins(Opcode::PUSH_CONST, 255), ins(Opcode::STORE_8), ins(Opcode::LOAD_U8), ins(Opcode::RET) });
             check("production VM byte access above 4 GiB", narrow.success && narrow.exit_code == 255);
