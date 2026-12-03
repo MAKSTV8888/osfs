@@ -59,7 +59,12 @@ int main() { int x = 8; return calculate(&x, 5) + saved; }
         if sys.platform == "win32":
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(), "VM64 result: 42")
-            built = self.compile("int main() { int x = 42; return x; }")
+            built = self.compile("int main() { int x = 42; int *p = &x; return *p; }")
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            result = self.command("--experimental-vm64-run-masm", self.image)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.strip(), "VM64 result: 42")
+            built = self.compile("int main() { return 42 / 2; }")
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             result = self.command("--experimental-vm64-run-masm", self.image)
             self.assertNotEqual(result.returncode, 0)

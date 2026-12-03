@@ -3,7 +3,7 @@ option casemap:none
 ; Transitional VM64 single-frame stack interpreter. Context layout is checked
 ; by static_assert in vm64_masm_context.h. Windows x64 ABI, rcx=context.
 ; Supported opcodes are preflighted by C++; this does not implement calls,
-; memory, host calls or a production backend. The old execute.asm is unchanged.
+; host calls or a production backend. The old execute.asm is unchanged.
 
 CTX_CODE       equ 0
 CTX_CODE_SIZE  equ 8
@@ -14,12 +14,16 @@ CTX_STACK_MAX  equ 40
 CTX_MAX_STEPS  equ 48
 CTX_RESULT     equ 56
 CTX_ERROR      equ 64
+CTX_MEMORY     equ 72
+CTX_MEMORY_SIZE equ 80
+CTX_FRAME_BASE equ 88
 
 ERR_INSTRUCTION equ 2
 ERR_JUMP        equ 4
 ERR_CONSTANT    equ 5
 ERR_UNDERFLOW   equ 6
 ERR_OVERFLOW    equ 7
+ERR_MEMORY      equ 8
 ERR_STEP        equ 13
 
 .code
@@ -99,7 +103,128 @@ check_not:
     je finish
     cmp r9d, 37
     je finish
+    cmp r9d, 38
+    je local_addr
+    cmp r9d, 39
+    jb fail_instruction
+    cmp r9d, 45
+    jbe load_value
+    cmp r9d, 49
+    jbe store_value
     jmp fail_instruction
+
+; Decoding has already validated LOCAL_ADDR's nonnegative in-frame offset.
+local_addr:
+    mov eax, edx
+    add rax, qword ptr [r12 + CTX_FRAME_BASE]
+    jmp push_value
+
+; All guest accesses reject null and use subtraction-based range checks.
+; rax=address, rcx=width. r10 receives the host pointer.
+load_value:
+    test r14, r14
+    jz fail_underflow
+    mov rax, qword ptr [r13 + r14*8 - 8]
+    mov ecx, 1
+    cmp r9d, 41
+    jb load_validate
+    mov ecx, 2
+    cmp r9d, 43
+    jb load_validate
+    mov ecx, 4
+    cmp r9d, 45
+    jb load_validate
+    mov ecx, 8
+load_validate:
+    test rax, rax
+    jz fail_memory
+    mov r10, qword ptr [r12 + CTX_MEMORY_SIZE]
+    cmp rax, r10
+    ja fail_memory
+    sub r10, rax
+    cmp rcx, r10
+    ja fail_memory
+    mov r10, qword ptr [r12 + CTX_MEMORY]
+    add r10, rax
+    cmp r9d, 39
+    je load_i8
+    cmp r9d, 40
+    je load_u8
+    cmp r9d, 41
+    je load_i16
+    cmp r9d, 42
+    je load_u16
+    cmp r9d, 43
+    je load_i32
+    cmp r9d, 44
+    je load_u32
+    mov rax, qword ptr [r10]
+    jmp load_done
+load_i8:
+    movsx rax, byte ptr [r10]
+    jmp load_done
+load_u8:
+    movzx eax, byte ptr [r10]
+    jmp load_done
+load_i16:
+    movsx rax, word ptr [r10]
+    jmp load_done
+load_u16:
+    movzx eax, word ptr [r10]
+    jmp load_done
+load_i32:
+    movsxd rax, dword ptr [r10]
+    jmp load_done
+load_u32:
+    mov eax, dword ptr [r10]
+load_done:
+    mov qword ptr [r13 + r14*8 - 8], rax
+    jmp fetch
+
+store_value:
+    cmp r14, 2
+    jb fail_underflow
+    mov rax, qword ptr [r13 + r14*8 - 16]
+    mov r8, qword ptr [r13 + r14*8 - 8]
+    sub r14, 2
+    mov ecx, 1
+    cmp r9d, 46
+    je store_validate
+    mov ecx, 2
+    cmp r9d, 47
+    je store_validate
+    mov ecx, 4
+    cmp r9d, 48
+    je store_validate
+    mov ecx, 8
+store_validate:
+    test rax, rax
+    jz fail_memory
+    mov r10, qword ptr [r12 + CTX_MEMORY_SIZE]
+    cmp rax, r10
+    ja fail_memory
+    sub r10, rax
+    cmp rcx, r10
+    ja fail_memory
+    mov r10, qword ptr [r12 + CTX_MEMORY]
+    add r10, rax
+    cmp r9d, 46
+    je store_8
+    cmp r9d, 47
+    je store_16
+    cmp r9d, 48
+    je store_32
+    mov qword ptr [r10], r8
+    jmp fetch
+store_8:
+    mov byte ptr [r10], r8b
+    jmp fetch
+store_16:
+    mov word ptr [r10], r8w
+    jmp fetch
+store_32:
+    mov dword ptr [r10], r8d
+    jmp fetch
 
 push_i32:
     movsxd rax, edx
@@ -267,6 +392,9 @@ fail_underflow:
     jmp fail
 fail_overflow:
     mov eax, ERR_OVERFLOW
+    jmp fail
+fail_memory:
+    mov eax, ERR_MEMORY
     jmp fail
 fail_step:
     mov eax, ERR_STEP

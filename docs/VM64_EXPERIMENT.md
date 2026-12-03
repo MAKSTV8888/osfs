@@ -116,9 +116,9 @@ oscc --experimental-vm64-run-masm example.tv64
 ```
 
 Последняя команда доступна на Windows x64 только для раннего MASM subset: одна
-функция без локального кадра, stack ops, `int32`/`int64` add/sub/mul,
-сравнения, переходы и return. Память, вызовы, деление, float и host calls не
-реализованы. Неподдерживаемая программа отклоняется до исполнения без fallback
+функция, локальный кадр и доступ к гостевой памяти, stack ops, `int32`/`int64`
+add/sub/mul, сравнения, переходы и return. Вызовы функций, деление, float и host
+calls не реализованы. Неподдерживаемая программа отклоняется до исполнения без fallback
 на reference. Это не полная VM и не финальная ABI.
 
 Например, файл `example.cp` с содержимым `int main() { return sizeof(int*); }`

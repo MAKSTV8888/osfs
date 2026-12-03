@@ -45,8 +45,8 @@ namespace runtime {
     RUNTIME_API VM64Result execute_experimental_vm64_image(
         const void* data, uint64_t size, const VM64Config& config) noexcept;
 
-    // Windows x64 MASM prototype. Only one zero-frame function and a limited
-    // set of stack/arithmetic/branch opcodes are accepted. Unsupported input
+    // Windows x64 MASM prototype. Only one function and a limited set of
+    // stack/arithmetic/branch/memory opcodes are accepted. Unsupported input
     // is rejected before execution; no fallback to C++ reference is performed.
     // Other platforms return BackendUnavailable. Not the production VM.
     RUNTIME_API VM64Result execute_experimental_vm64_masm(
