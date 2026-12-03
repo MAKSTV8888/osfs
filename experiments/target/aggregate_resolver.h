@@ -1,0 +1,19 @@
+#pragma once
+
+#include <oscc/frontend/ast.h>
+#include <oscc/target/aggregate_layout.h>
+
+#include <string>
+
+namespace oscc::experiment {
+
+    // Test-only bridge from frontend aggregate definitions to the LLP64
+    // layout model. The AST must have passed semantic analysis. Only member
+    // types representable in the current AST are supported; no bit-fields,
+    // arrays, enum members, explicit alignment or non-default packing. Incomplete or
+    // recursive-by-value definitions fail. Output is unchanged on failure.
+    bool resolve_aggregate_layout(const frontend::Program& program,
+                                  frontend::TypeKind kind, const std::string& name,
+                                  target::AggregateLayout& output, std::string& error);
+
+} // namespace oscc::experiment

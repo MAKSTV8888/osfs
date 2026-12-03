@@ -1,4 +1,5 @@
 #include "lower.h"
+#include "aggregate_resolver.h"
 
 #include <oscc/codegen/bytecode_generator.h>
 #include <oscc/codegen/image_writer.h>
@@ -297,7 +298,7 @@ int main() {
 
     // Rejection must not leak a partial program to callers; a subsequent
     // successful lowering replaces it and clears the previous diagnostic.
-    const auto analyzed_program = [](const std::string& source) -> std::unique_ptr<oscc::frontend::Program> {
+    const auto analyzed_program = [](const std::string& source, bool analyze = true) -> std::unique_ptr<oscc::frontend::Program> {
         Lexer lexer(source, "<vm64-transaction-test>");
         std::vector<Token> tokens;
         for (;;) {
@@ -311,7 +312,7 @@ int main() {
         auto ast = parser.parse_program();
         if (!ast || parser.has_errors()) return nullptr;
         oscc::semantic::SemanticAnalyzer analyzer;
-        if (!analyzer.analyze(*ast, "<vm64-transaction-test>")) return nullptr;
+        if (analyze && !analyzer.analyze(*ast, "<vm64-transaction-test>")) return nullptr;
         return ast;
     };
     auto unsupported_ast = analyzed_program("int main() { unsigned int x = 1; return x; }");
@@ -332,6 +333,63 @@ int main() {
         transaction.program.functions.size() == 1;
     if (failed_untouched && success_replaces) ++passed;
     else { std::cerr << "FAIL transactional VM64 lowering\n"; ++failed; }
+
+    // Resolve layouts from actual parsed/analyzed frontend declarations, not
+    // by feeding host sizeof values to the experimental target model.
+    const auto aggregate_ast = analyzed_program(
+        "struct Pair { char c; int i; short s; }; "
+        "union Choice { char c; int i; }; "
+        "struct Box { char tag; union Choice choice; int* p; }; "
+        "struct Node { struct Node* next; int value; }; "
+        "struct Two { struct Pair first; struct Pair second; }; "
+        "int main() { return 0; }");
+    oscc::target::AggregateLayout aggregate;
+    std::string aggregate_error;
+    const auto check_aggregate = [&](const char* name, TypeKind kind, uint64_t size, uint64_t alignment,
+                                     const std::vector<uint64_t>& offsets) {
+        const bool ok = aggregate_ast && oscc::experiment::resolve_aggregate_layout(*aggregate_ast, kind, name, aggregate, aggregate_error) &&
+            aggregate_error.empty() && aggregate.size == size && aggregate.alignment == alignment && aggregate.offsets == offsets;
+        if (ok) ++passed;
+        else { std::cerr << "FAIL AST aggregate layout " << name << ": " << aggregate_error << '\n'; ++failed; }
+    };
+    check_aggregate("Pair", TypeKind::STRUCT, 12, 4, { 0, 4, 8 });
+    check_aggregate("Choice", TypeKind::UNION, 4, 4, { 0, 0 });
+    check_aggregate("Box", TypeKind::STRUCT, 16, 8, { 0, 4, 8 });
+    check_aggregate("Node", TypeKind::STRUCT, 16, 8, { 0, 8 });
+    check_aggregate("Two", TypeKind::STRUCT, 24, 4, { 0, 12 });
+
+    const auto cycle_ast = analyzed_program("struct Cycle { struct Cycle next; }; int main() { return 0; }", false);
+    const auto missing_ast = analyzed_program("struct Holder { struct Missing value; }; int main() { return 0; }", false);
+    const auto duplicate_ast = analyzed_program("struct Dup { int a; }; struct Dup { int b; }; int main() { return 0; }", false);
+    const auto enum_ast = analyzed_program("enum Flag { First = 1 }; struct EnumBox { enum Flag e; }; int main() { return 0; }", false);
+    const auto empty_ast = analyzed_program("struct Empty { }; int main() { return 0; }", false);
+    auto rejected_aggregate = [&](const char* label, const oscc::frontend::Program* ast, TypeKind kind, const char* name,
+                                  const char* expected_diagnostic) {
+        oscc::target::AggregateLayout preserved{ 77, 2, { 13 } };
+        std::string diagnostic;
+        const bool ok = ast && !oscc::experiment::resolve_aggregate_layout(*ast, kind, name, preserved, diagnostic) &&
+            diagnostic.find(expected_diagnostic) != std::string::npos && preserved.size == 77 && preserved.alignment == 2 && preserved.offsets == std::vector<uint64_t>{ 13 };
+        if (ok) ++passed;
+        else { std::cerr << "FAIL AST aggregate rejection " << label << '\n'; ++failed; }
+    };
+    rejected_aggregate("recursive by value", cycle_ast.get(), TypeKind::STRUCT, "Cycle", "recursive aggregate");
+    rejected_aggregate("unknown member", missing_ast.get(), TypeKind::STRUCT, "Holder", "unknown aggregate");
+    rejected_aggregate("duplicate type", duplicate_ast.get(), TypeKind::STRUCT, "Dup", "duplicate");
+    rejected_aggregate("enum base type not modeled", enum_ast.get(), TypeKind::STRUCT, "EnumBox", "unsupported enum");
+    rejected_aggregate("empty aggregate", empty_ast.get(), TypeKind::STRUCT, "Empty", "invalid or overflowing");
+    rejected_aggregate("unknown root", aggregate_ast.get(), TypeKind::STRUCT, "Absent", "unknown aggregate");
+    rejected_aggregate("non aggregate root", aggregate_ast.get(), TypeKind::INT, "Pair", "not an aggregate");
+
+    oscc::frontend::Program deep_program;
+    for (int i = 0; i < 129; ++i) {
+        auto definition = std::make_unique<oscc::frontend::StructDef>();
+        definition->name = "Deep" + std::to_string(i);
+        Type field_type{ i == 128 ? TypeKind::INT : TypeKind::STRUCT, 0 };
+        if (i != 128) field_type.struct_name = "Deep" + std::to_string(i + 1);
+        definition->fields.push_back({ field_type, "value" });
+        deep_program.structs.push_back(std::move(definition));
+    }
+    rejected_aggregate("nesting limit", &deep_program, TypeKind::STRUCT, "Deep0", "nesting limit");
 
     FixtureDirectory fixture;
     const auto header = fixture.path() / "answer.hp";
