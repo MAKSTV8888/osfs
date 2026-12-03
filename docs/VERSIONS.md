@@ -55,10 +55,10 @@ variadic functions, native Windows ABI или будущего host API.
 
 **Проверка:** Linux Debug CMake/CTest — 10/10, `oscc --test --no-bench` на
 рабочем дереве — 517 passed / 0 failed; ASan/UBSan CTest — 10/10 до добавления
-последнего sparse-теста. [CI на `4255eef`](https://github.com/MAKSTV8888/osfs/actions/runs/47119820926)
-прошёл на Windows/MASM и Linux. Последний тест размера аллокации 4 ГиБ прошёл
-на Linux; в Windows он пока не проверен. Sparse-тесты на Windows могут
-пропускаться при невозможности резервации.
+последнего sparse-теста. [CI на `a3b0a04`](https://github.com/MAKSTV8888/osfs/actions/runs/47120797213)
+прошёл на Windows/MASM и Linux. Тест аллокации 4 ГиБ выполнен на Linux;
+в Windows sparse-тесты могут пропускаться при невозможности резервации,
+поэтому факт их выполнения там не подтверждён.
 
 **Границы этапа:** текущий compiler не генерирует большую часть новых
 операций; формат OSVM по-прежнему v2, и его семантика параметров изменилась
