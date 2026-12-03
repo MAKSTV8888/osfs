@@ -186,6 +186,9 @@ int main() {
     value("local variables", "int main() { int a = 19; int b = 23; return a + b; }", 42);
     target_value("sizeof pointer is 8", "int main() { return sizeof(int*); }", 8);
     target_value("sizeof pointer direct initializer", "int main() { int size = sizeof(int*); return size; }", 8);
+    value("sizeof float is 4", "int main() { return sizeof(float); }", 4);
+    value("sizeof float direct initializer", "int main() { int n = sizeof(float); return n; }", 4);
+    target_value("sizeof void pointer is 8", "int main() { return sizeof(void*); }", 8);
     value("sizeof long is 4", "int main() { return sizeof(long); }", 4);
     value("sizeof short is 2", "int main() { return sizeof(short); }", 2);
     rejected("sizeof in arithmetic is not yet supported", "int main() { return sizeof(int*) + 1; }", Stage::Unsupported);

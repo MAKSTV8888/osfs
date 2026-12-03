@@ -279,7 +279,7 @@ namespace oscc::experiment {
                 // is admitted until the frontend models size_t correctly.
                 if (size.target_expr) return fail(error, "sizeof expression is not supported");
                 const Type& type = size.target_type;
-                if (type.pointer_depth == 0 && !signed_scalar(type)) return fail(error, "unsupported sizeof type");
+                if (type.pointer_depth == 0 && !numeric_scalar(type)) return fail(error, "unsupported sizeof type");
                 oscc::target::ScalarKind kind{};
                 if (!oscc::target::scalar_kind(type, kind)) return fail(error, "unsupported sizeof type");
                 const auto layout = oscc::target::msvc_x64_scalar_layout(kind);
