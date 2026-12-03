@@ -247,4 +247,6 @@ backslash-newline splicing, constant expressions как array bounds и полн
 
 Локальное рабочее дерево: Linux Debug CTest 10/10, compiler/sysroot 765/0,
 ASan/UBSan CTest 10/10. Рабочее дерево содержит также пользовательские
-незакоммиченные изменения. Windows CI ожидается.
+незакоммиченные изменения. [CI 47185813669](https://github.com/MAKSTV8888/osfs/actions/runs/47185813669)
+прошёл Linux/reference и Windows/MSVC/MASM на `887640b`, включая compiled
+операции, VM boundary matrix, ошибки shift count и межмодульный путь.
