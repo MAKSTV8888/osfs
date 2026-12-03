@@ -3,8 +3,8 @@
 Status: ACTIVE
 Last verified: 2026-12-02
 Baseline: `26b93de`; актуальную ревизию и изменения см. в `git log`.
-Verification: Linux CMake/reference VM; сборка и MASM tests на Windows
-сообщены пользователем, независимого лога сборки нет. См. `BUILD.md`.
+Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
+в GitHub Actions. См. `BUILD.md` и `VM64_EXPERIMENT.md`.
 
 ## 1. Что это за снимок
 
@@ -70,7 +70,7 @@ C++20 / MSVC v143, x64.
   `trace.cpp`. Причина найдена: шаблонный `.gitignore` игнорировал любой
   каталог `debug/`, включая source directory. В `67a34a0` файлы восстановлены,
   а для `src/system/kernel/src/debug/` добавлено исключение. Пользователь
-  сообщил о сборке solution на Windows; полный лог не предоставлен.
+  сообщил о сборке solution на Windows; clean build также проверен в CI.
 - `oscc --check` создаёт `Preprocessor` с жёстко заданным путём `sysroot`;
   отдельный разбор `--sysroot` для этого режима в `main.cpp` отсутствует.
 - Исправлен возврат ошибок lexer/preprocessor через `process()` и зависание
@@ -80,30 +80,35 @@ C++20 / MSVC v143, x64.
   пересекающие физическую строку string literals отклоняются; backslash-newline
   splicing пока не реализован. Embedded NUL в исходнике отклоняется вместо
   молчаливого обрезания текста. Другие ошибки lexer/recovery остаются возможны.
-- Исправлено размещение узких параметров (`char`, `short`) в текущем ABI.
+- Исправлены размещение узких параметров (`char`, `short`), нормализация
+  узких присваиваний/обновлений, области видимости `for` и присваивание
+  локальным переменным, скрывающим глобальные, в текущем компиляторе.
 - В общем loader текущей VM проверяются переполнение и усечение string section,
   границы гостевой памяти и отсутствие памяти для строк; `execute.asm` не менялся.
   Это не полноценный verifier текущего bytecode.
-- `oscc --test --no-bench` на Linux с reference VM: 387 passed, 0 failed.
+- `oscc --test --no-bench` на Linux с reference VM: 405 passed, 0 failed.
   Windows/MASM: пользователь сообщил 369 passed, 0 failed на `8e6a9df`;
-  GitHub Actions сообщил success обновлённого MASM suite на `48c01ac`.
+  GitHub Actions подтвердил сборку, MASM suite и MSVC/CTest на `8394c7b`.
   Детальное сравнение поведения и ошибок двух backend ещё не выполнено.
 - Подробный разбор C feature gaps — в `COMPILER_V1.md`.
 
 ### Linux compiler + reference VM, 2026-12-02
 
-CMake/CTest: 8 групп passed, включая существующий compile → VM → result
-harness (387 проверок), изоляцию временных файлов, frontend, старую reference
-VM, отдельный VM64 core и тестовый сериализованный формат TV64.
-Повторно прошли под ASan/UBSan. Команды и ограничения — в `BUILD.md`.
-Старая reference VM предназначена только для миграционных tests на текущем
-bytecode. Есть экспериментальный отдельный 64-битный core с прямыми тестами,
-но compiler/image/MASM ещё не переведены; это не поддержка 64-битных C+
-программ. Подробности и незавершённые решения — в `VM64_EXPERIMENT.md`.
+CMake/CTest: 9 групп passed в Debug, Release и ASan/UBSan, включая
+существующий compile → VM → result harness, frontend, старую reference VM,
+отдельный VM64 core, тестовый формат TV64 и тестовый AST → VM64 мост.
+На Linux последний содержит 100 проверок, включая sparse mapping выше 4 ГиБ;
+при невозможности резервирования соответствующие проверки пропускаются.
+Команды и ограничения — в `BUILD.md`. Старая reference VM предназначена
+только для миграционных tests на текущем bytecode. Экспериментальный мост
+работает только с ограниченным подмножеством и не подключён к production CLI;
+production compiler/image/MASM ещё не переведены. Это не поддержка полных
+64-битных C+ программ. См. `VM64_EXPERIMENT.md`.
 
 ## 5. Что считать неизвестным
 
-- Подробности Windows-сборки (конфигурация, лог) и результат clean build.
+- Подробный лог всех Windows-проверок и факт успешного sparse mapping на
+  Windows: CI допускает явный пропуск при невозможности резервирования.
 - Совпадает ли поведение backend за пределами прошедших проверок.
 - Работает ли загрузка ОС end-to-end на актуальном наборе бинарников.
 - Какой процент старой OS переживёт переход на новую архитектуру.
