@@ -200,7 +200,6 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
 - Нет array fields.
 - Нет flexible array members.
 - Нет forward declarations и incomplete aggregate types.
-- `return struct` запрещён semantic analyzer.
 - Production поддерживает копирование и передачу/возврат представимых агрегатов
   по значению через собственный VM ABI и caller/callee copies. Это не нативный
   MSVC x64 calling convention и не полный C ABI.

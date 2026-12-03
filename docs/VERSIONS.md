@@ -158,10 +158,10 @@ ASan/UBSan CTest 10/10. [CI 47145847597](https://github.com/MAKSTV8888/osfs/acti
 Локально Linux Debug CTest 10/10, compiler 615/0; ASan/UBSan CTest 10/10
 (с текущими локальными изменениями рабочего дерева).
 
-Копирование агрегатов и параметры/возврат
-по значению (включая indirect calls) в production диагностируются вместо
+На предыдущем шаге копирование агрегатов и параметры/возврат
+по значению (включая indirect calls) в production диагностировались вместо
 неверной генерации кода. Linux Debug CTest 10/10, compiler 620/0 и
-ASan/UBSan CTest 10/10 в текущем рабочем дереве. [CI 47151022391](https://github.com/MAKSTV8888/osfs/actions/runs/47151022391) прошёл Linux и Windows/MSVC/MASM на `2d3ffd0`; фактическое выполнение Windows sparse-теста по-прежнему не подтверждено. Aggregate ABI, поля-массивы, qualifiers,
+ASan/UBSan CTest 10/10 в тогдашнем рабочем дереве. [CI 47151022391](https://github.com/MAKSTV8888/osfs/actions/runs/47151022391) прошёл Linux и Windows/MSVC/MASM на `2d3ffd0`; фактическое выполнение Windows sparse-теста по-прежнему не подтверждено. Aggregate ABI, поля-массивы, qualifiers,
 проверка типов импортов, крупные объекты и отдельные формы `sizeof` требуют
 работы. 32-битный syscall bridge не принимает память больше 4 ГиБ. Краевые
 преобразования float/unsigned и полная эквивалентность reference/MASM не
@@ -201,3 +201,9 @@ Linux Debug: CTest 10/10, compiler 667/0 и ASan/UBSan CTest 10/10 на теку
 выше 4 ГиБ. Нативный MSVC x64 ABI, поля-массивы, bitfields, packing,
 variadic и остальные ограничения предыдущих этапов этим не реализованы;
 сравнение размера/результата с native oracle не является host interop.
+
+[CI 47175478634](https://github.com/MAKSTV8888/osfs/actions/runs/47175478634)
+прошёл Linux и Windows/MSVC/MASM на `f5f8564`. В Windows suite обязателен
+sparse direct/linked тест с aggregate вызовом выше 4 ГиБ; также выполняется
+сравнение результата by-value вызова с native MSVC oracle. Полного native ABI
+interop эти тесты не утверждают.
