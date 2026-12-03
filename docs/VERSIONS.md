@@ -161,7 +161,8 @@ ASan/UBSan CTest 10/10. [CI 47145847597](https://github.com/MAKSTV8888/osfs/acti
 **Не считать этап законченным:** global/static агрегаты и массивы по-прежнему
 диагностируются как неподдержанные. Копирование агрегатов и параметры/возврат
 по значению (включая indirect calls) в production диагностируются вместо
-неверной генерации кода. Aggregate ABI, поля-массивы, qualifiers,
+неверной генерации кода. Linux Debug CTest 10/10, compiler 620/0 и
+ASan/UBSan CTest 10/10 в текущем рабочем дереве. [CI 47151022391](https://github.com/MAKSTV8888/osfs/actions/runs/47151022391) прошёл Linux и Windows/MSVC/MASM на `2d3ffd0`; фактическое выполнение Windows sparse-теста по-прежнему не подтверждено. Aggregate ABI, поля-массивы, qualifiers,
 проверка типов импортов, крупные объекты и отдельные формы `sizeof` требуют
 работы. 32-битный syscall bridge не принимает память больше 4 ГиБ. Краевые
 преобразования float/unsigned и полная эквивалентность reference/MASM не
