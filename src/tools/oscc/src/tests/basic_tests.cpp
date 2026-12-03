@@ -1,7 +1,17 @@
 #include "test_helpers.h"
 
 #include <shared/opcode.h>
+#include <runtime/vm64_api.h>
+#include <runtime/vm64_image.h>
+#include <array>
 #include <cstring>
+
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__linux__)
+#include <sys/mman.h>
+#endif
 
 using namespace test;
 
@@ -10,6 +20,97 @@ int run_basic_tests() {
 
     cleanup_test_dir();
     write_test_file("dummy", "");
+
+    // Exercise the exported runtime entry point, including the Windows DLL,
+    // with a serialized image. VM64 is still a reference experiment.
+    {
+        using namespace runtime::vm64;
+        const std::array<Instruction, 2> code{{ { Opcode::PUSH_POOL64, 0 }, { Opcode::RET, 0 } }};
+        const std::array<Function, 1> functions{{ { code, 0, 0 } }};
+        const std::array<Value, 1> constants{{ 0x10000002aULL }};
+        std::vector<uint8_t> image;
+        const bool encoded = encode_test_image({ functions, constants, 0 }, image) == ImageError::None;
+        std::array<uint8_t, 256> memory{};
+        runtime::VM64Config config{};
+        config.memory_base = memory.data();
+        config.memory_size = memory.size();
+        const auto result = encoded ? runtime::execute_experimental_vm64_image(image.data(), image.size(), config)
+                                    : runtime::VM64Result{ runtime::VM64Status::InvalidImage, 0, 0 };
+        check("runtime VM64 API preserves 64-bit result", result.status == runtime::VM64Status::Success && result.value == 0x10000002aULL);
+        check("runtime VM64 API rejects null image", runtime::execute_experimental_vm64_image(nullptr, image.size(), config).status == runtime::VM64Status::InvalidArgument);
+        auto bad = image;
+        if (!bad.empty()) bad[0] = 0;
+        check("runtime VM64 API rejects corrupt image", encoded && runtime::execute_experimental_vm64_image(bad.data(), bad.size(), config).status == runtime::VM64Status::InvalidImage);
+        auto limited = config; limited.max_image_bytes = 1;
+        check("runtime VM64 API enforces image limit", encoded && runtime::execute_experimental_vm64_image(image.data(), image.size(), limited).status == runtime::VM64Status::ImageLimitExceeded);
+        limited = config; limited.max_steps = 1;
+        const auto stopped = encoded ? runtime::execute_experimental_vm64_image(image.data(), image.size(), limited)
+                                     : runtime::VM64Result{ runtime::VM64Status::InvalidImage, 0, 0 };
+        check("runtime VM64 API reports instruction limit", stopped.status == runtime::VM64Status::ExecutionFailed && stopped.detail == static_cast<int32_t>(Error::StepLimit));
+        limited = config; limited.memory_base = nullptr;
+        check("runtime VM64 API rejects null memory", encoded && runtime::execute_experimental_vm64_image(image.data(), image.size(), limited).status == runtime::VM64Status::InvalidArgument);
+        limited = config; limited.max_frames = 0;
+        const auto invalid_limits = encoded ? runtime::execute_experimental_vm64_image(image.data(), image.size(), limited)
+                                            : runtime::VM64Result{ runtime::VM64Status::InvalidImage, 0, 0 };
+        check("runtime VM64 API rejects invalid execution limits", invalid_limits.status == runtime::VM64Status::ExecutionFailed && invalid_limits.detail == static_cast<int32_t>(Error::InvalidProgram));
+        std::array<uint8_t, 256> overlap{};
+        if (encoded && image.size() <= overlap.size()) std::copy(image.begin(), image.end(), overlap.begin());
+        auto overlap_config = config; overlap_config.memory_base = overlap.data();
+        const auto overlap_result = encoded && image.size() <= overlap.size()
+            ? runtime::execute_experimental_vm64_image(overlap.data(), image.size(), overlap_config)
+            : runtime::VM64Result{ runtime::VM64Status::InvalidImage, 0, 0 };
+        check("runtime VM64 API permits overlapping image and memory", overlap_result.status == runtime::VM64Status::Success && overlap_result.value == 0x10000002aULL);
+        std::vector<uint8_t> high_image;
+        const bool high_encoded = encode_test_image({ functions, constants, 0, 512 }, high_image) == ImageError::None;
+        const auto before = memory;
+        check("runtime VM64 API rejects oversized heap before writes", high_encoded &&
+            runtime::execute_experimental_vm64_image(high_image.data(), high_image.size(), config).status == runtime::VM64Status::ImageLimitExceeded && memory == before);
+    }
+
+    {
+        // The same exported API must not narrow guest addresses at 4 GiB.
+        constexpr uint64_t high = 0x100000000ULL;
+        constexpr size_t committed = 131072;
+        const size_t length = static_cast<size_t>(high + committed);
+        uint8_t* region = nullptr;
+#if defined(_WIN32)
+        region = static_cast<uint8_t*>(VirtualAlloc(nullptr, length, MEM_RESERVE, PAGE_NOACCESS));
+        if (region && !VirtualAlloc(region + high, committed, MEM_COMMIT, PAGE_READWRITE)) {
+            VirtualFree(region, 0, MEM_RELEASE); region = nullptr;
+        }
+#elif defined(__linux__)
+        void* mapping = mmap(nullptr, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (mapping != MAP_FAILED) {
+            region = static_cast<uint8_t*>(mapping);
+            if (mprotect(region + high, committed, PROT_READ | PROT_WRITE) != 0) {
+                munmap(region, length); region = nullptr;
+            }
+        }
+#endif
+        if (region) {
+            using namespace runtime::vm64;
+            const std::array<Instruction, 6> code{{
+                { Opcode::PUSH_POOL64, 0 }, { Opcode::PUSH_I32, 42 }, { Opcode::STORE_64, 0 },
+                { Opcode::PUSH_POOL64, 0 }, { Opcode::LOAD_64, 0 }, { Opcode::RET, 0 }
+            }};
+            const std::array<Function, 1> functions{{ { code, 0, 8 } }};
+            const std::array<Value, 1> constants{{ high + 8 }};
+            std::vector<uint8_t> image;
+            const bool encoded = encode_test_image({ functions, constants, 0, high + 65536 }, image) == ImageError::None;
+            runtime::VM64Config config{};
+            config.memory_base = region;
+            config.memory_size = length;
+            const auto result = encoded ? runtime::execute_experimental_vm64_image(image.data(), image.size(), config)
+                                        : runtime::VM64Result{ runtime::VM64Status::InvalidImage, 0, 0 };
+            check("runtime VM64 API guest address above 4 GiB", result.status == runtime::VM64Status::Success && result.value == 42);
+#if defined(_WIN32)
+            VirtualFree(region, 0, MEM_RELEASE);
+#elif defined(__linux__)
+            munmap(region, length);
+#endif
+        }
+        else std::cout << "  [SKIP] runtime VM64 API sparse memory above 4 GiB unavailable\n";
+    }
 
     // ---- Return ----
     std::cout << "-- Return --\n";

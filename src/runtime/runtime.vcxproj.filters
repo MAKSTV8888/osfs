@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Исходные файлы">
@@ -21,6 +21,9 @@
     <ClCompile Include="src\vm.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
+    <ClCompile Include="src\vm64.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="src\vm64_image.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="src\vm64_api.cpp"><Filter>Исходные файлы</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\runtime\types.h">
@@ -32,6 +35,9 @@
     <ClInclude Include="include\runtime\api.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
+    <ClInclude Include="include\runtime\vm64.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="include\runtime\vm64_image.h"><Filter>Файлы заголовков</Filter></ClInclude>
+    <ClInclude Include="include\runtime\vm64_api.h"><Filter>Файлы заголовков</Filter></ClInclude>
     <ClInclude Include="include\runtime\linear_memory.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>

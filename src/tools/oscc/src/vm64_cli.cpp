@@ -5,6 +5,7 @@
 #include <oscc/frontend/preprocessor.h>
 #include <oscc/semantic/semantic_analyzer.h>
 #include <runtime/vm64_image.h>
+#include <runtime/vm64_api.h>
 
 #include <bit>
 #include <cstdint>
@@ -135,19 +136,17 @@ namespace {
             std::cerr << "error: cannot read '" << path << "'\n";
             return 1;
         }
-        OwnedProgram program;
-        const ImageError error = decode_test_image(bytes, program, image_limits);
-        if (error != ImageError::None) {
-            std::cerr << "error: cannot decode VM64 image: " << image_error(error) << '\n';
-            return 1;
-        }
         std::vector<uint8_t> memory(guest_memory_size);
-        Limits limits;
-        limits.heap_end = program.required_heap_end;
-        limits.max_steps = max_steps;
-        const Result result = program.execute(memory, limits);
-        if (!result.success()) {
-            std::cerr << "error: VM64 execution failed: " << runtime_error(result.error) << '\n';
+        runtime::VM64Config config;
+        config.memory_base = memory.data();
+        config.memory_size = memory.size();
+        config.max_steps = max_steps;
+        const auto result = runtime::execute_experimental_vm64_image(bytes.data(), bytes.size(), config);
+        if (result.status != runtime::VM64Status::Success) {
+            if (result.status == runtime::VM64Status::ExecutionFailed)
+                std::cerr << "error: VM64 execution failed: " << runtime_error(static_cast<Error>(result.detail)) << '\n';
+            else
+                std::cerr << "error: invalid image or VM64 resource limit (status " << static_cast<int>(result.status) << ")\n";
             return 1;
         }
         std::cout << "VM64 result: " << std::bit_cast<int64_t>(result.value) << '\n';

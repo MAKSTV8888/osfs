@@ -13,6 +13,9 @@
   <ItemGroup>
     <ClCompile Include="src\dllmain.cpp" />
     <ClCompile Include="src\vm.cpp" />
+    <ClCompile Include="src\vm64.cpp" />
+    <ClCompile Include="src\vm64_image.cpp" />
+    <ClCompile Include="src\vm64_api.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\runtime\exec_context.h" />
@@ -21,6 +24,9 @@
     <ClInclude Include="include\runtime\types.h" />
     <ClInclude Include="include\runtime\vm.h" />
     <ClInclude Include="include\runtime\api.h" />
+    <ClInclude Include="include\runtime\vm64.h" />
+    <ClInclude Include="include\runtime\vm64_image.h" />
+    <ClInclude Include="include\runtime\vm64_api.h" />
   </ItemGroup>
   <ItemGroup>
     <MASM Include="src\execute.asm" />
