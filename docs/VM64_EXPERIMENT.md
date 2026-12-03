@@ -111,8 +111,17 @@ oscc --experimental-vm64-run example.tv64
 
 Например, файл `example.cp` с содержимым `int main() { return sizeof(int*); }`
 после этих двух команд выводит `VM64 result: 8`. Более полный готовый пример
-`examples/vm64_demo.cp` использует функцию, цикл, глобал и указатель и должен
-вернуть `VM64 result: 42`. Код возврата `oscc` равен 0
+`examples/vm64_demo.cp` использует функцию, цикл, глобал и указатель.
+`examples/vm64_strings_and_callbacks.cp` показывает глобальную строку, обход
+`char*` и передачу указателя на функцию. Оба должны вернуть `VM64 result: 42`.
+Например, из корня репозитория после сборки:
+
+```text
+oscc --experimental-vm64-compile examples/vm64_strings_and_callbacks.cp -o example.tv64
+oscc --experimental-vm64-run example.tv64
+```
+
+Код возврата `oscc` равен 0
 при успешном выполнении, а результат `main` выводится текстом; ошибка сборки,
 чтения или выполнения даёт ненулевой код. Передача `--sysroot` необязательна,
 по умолчанию используется `sysroot` относительно текущего рабочего каталога.

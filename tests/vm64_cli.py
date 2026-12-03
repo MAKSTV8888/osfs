@@ -48,6 +48,10 @@ int main() { int x = 8; return calculate(&x, 5) + saved; }
         example = pathlib.Path(__file__).resolve().parents[1] / "examples" / "vm64_demo.cp"
         self.assert_result(example.read_text(encoding="utf-8"), 42)
 
+    def test_checked_in_string_callback_example(self):
+        example = pathlib.Path(__file__).resolve().parents[1] / "examples" / "vm64_strings_and_callbacks.cp"
+        self.assert_result(example.read_text(encoding="utf-8"), 42)
+
     def test_target_pointer_size(self):
         self.assert_result("int main() { return sizeof(int*); }", 8)
 
