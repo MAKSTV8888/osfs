@@ -1,4 +1,4 @@
-// Reference interpreter for the current OSVM v2 bytecode. This is a test
+// Reference interpreter for the current OSVM bytecode. This is a test
 // baseline for migration, not a 32-bit compatibility mode for the future OS.
 #include <runtime/exec_context.h>
 #include <runtime/image.h>
@@ -79,8 +79,20 @@ namespace runtime {
                 if (operand < 0 || static_cast<uint64_t>(operand) >= MAX_GLOBALS) {
                     fail(ErrorCode::InvalidLocalIndex); break;
                 }
-                if (op == Opcode::LOAD_GLOBAL) push(ctx->globals[operand]);
-                else if (need(1)) ctx->globals[operand] = stack[--top];
+                if (op == Opcode::LOAD_GLOBAL) {
+                    int64_t value = 0;
+                    std::memcpy(&value, reinterpret_cast<const uint8_t*>(ctx->globals) + operand * 8, sizeof(value));
+                    push(value);
+                } else if (need(1)) {
+                    const int64_t value = stack[--top];
+                    std::memcpy(reinterpret_cast<uint8_t*>(ctx->globals) + operand * 8, &value, sizeof(value));
+                }
+                break;
+            case Opcode::LOAD_GLOBAL_ADDR:
+                if (operand < 0 || static_cast<uint64_t>(operand) >= MAX_GLOBALS || ctx->global_base == UINT64_MAX) {
+                    fail(ErrorCode::InvalidLocalIndex); break;
+                }
+                push(std::bit_cast<int64_t>(ctx->global_base + static_cast<uint64_t>(operand) * 8));
                 break;
 
             case Opcode::ADD_I64: case Opcode::SUB_I64: case Opcode::MUL_I64:
@@ -282,10 +294,10 @@ namespace runtime {
                 if (op == Opcode::CALL_INDIRECT) {
                     if (!need(1)) break;
                     const int64_t index = stack[--top];
-                    if (index < 0 || static_cast<uint64_t>(index) >= ctx->function_count) {
+                    if (index <= 0 || static_cast<uint64_t>(index) > ctx->function_count) {
                         fail(ErrorCode::InvalidFunction); break;
                     }
-                    target = static_cast<int32_t>(index);
+                    target = index - 1;
                 }
                 if (target < 0 || static_cast<uint64_t>(target) >= ctx->function_count) { fail(ErrorCode::InvalidFunction); break; }
                 const Function& callee = ctx->functions[target];

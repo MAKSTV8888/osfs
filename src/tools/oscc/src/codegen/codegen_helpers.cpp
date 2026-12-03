@@ -57,6 +57,18 @@ namespace oscc::codegen {
         emit(shared::vm::Opcode::PUSH_CONST, bits);
     }
 
+    void BytecodeGenerator::emit_load_global_value(int32_t index, oscc::frontend::Type type) {
+        using namespace oscc::frontend;
+        emit(shared::vm::Opcode::LOAD_GLOBAL, index);
+        if (type.pointer_depth || type.kind == TypeKind::FUNCTION_POINTER ||
+            type.kind == TypeKind::LONG_LONG || type.kind == TypeKind::DOUBLE || type.kind == TypeKind::FLOAT) return;
+        // A pointer may have written only the low bytes of a slot. Normalize
+        // rather than trusting the remaining bytes left by an earlier store.
+        emit(shared::vm::Opcode::I32_TO_I64);
+        if (type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT || type.kind == TypeKind::BOOL)
+            emit_implicit_conversion(Type{TypeKind::INT, 0}, type);
+    }
+
     // Scalar float/int conversions are emitted explicitly so the VM can keep
     // using raw 32-bit stack slots for both integer values and float bit patterns.
     void BytecodeGenerator::emit_implicit_conversion(

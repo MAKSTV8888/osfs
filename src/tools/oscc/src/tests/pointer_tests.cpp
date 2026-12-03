@@ -76,8 +76,15 @@ int run_pointer_tests() {
     check("pointer-to-pointer array indexing uses pointer width", compile_and_run(R"(
         int main() { int x = 40; int y = 2; int* a[2]; a[0] = &x; a[1] = &y; return *a[0] + *a[1]; }
     )") == 42);
-    check("address of global is diagnosed", compile_and_run("int x; int main() { int* p = &x; return 0; }").status == RunStatus::SemanticError);
-    check("address of static local is diagnosed", compile_and_run("int main() { static int x = 1; int* p = &x; return 0; }").status == RunStatus::SemanticError);
+    check("address of global reads and writes", compile_and_run("int x = 1; int main() { int* p = &x; *p = 42; return x; }") == 42);
+    check("address of static persists across calls", compile_and_run("int* f() { static int x = 1; return &x; } int main() { int* p = f(); *p = 42; return *f(); }") == 42);
+    check("global pointer write narrows signed char", compile_and_run("char x = -1; int main() { char* p = &x; *p = 42; return x; }") == 42);
+    check("global pointer write sign extends int", compile_and_run("int x = 0; int main() { int* p = &x; *p = -1; long long y = x; return y == -1; }") == 1);
+    check("global wide value aliases pointer and update", compile_and_run("long long x = 0; int main() { long long* p = &x; *p = 4294967296; x++; return *p == 4294967297; }") == 1);
+    check("global double aliases pointer", compile_and_run("double x = 0.0; int main() { double* p = &x; *p = 40.0; x++; return (int)*p + 1; }") == 42);
+    check("global pointer write then postfix update", compile_and_run("char x = -1; int main() { char* p = &x; *p = 40; int old = x++; return old + x; }") == 81);
+    check("global pointer initialized before main", compile_and_run("int x = 42; int* p = &x; int main() { return *p; }") == 42);
+    check("global address never equals nullptr", compile_and_run("int x; int main() { return &x != nullptr; }") == 1);
     check("global aggregate member is diagnosed", compile_and_run("struct S { int x; }; S s; int main() { return s.x; }").status == RunStatus::SemanticError);
     check("static array is diagnosed", compile_and_run("int main() { static int x[2]; return 0; }").status == RunStatus::SemanticError);
     check("local shadows global for address", compile_and_run("int x; int main() { int x = 42; int* p = &x; return *p; }") == 42);

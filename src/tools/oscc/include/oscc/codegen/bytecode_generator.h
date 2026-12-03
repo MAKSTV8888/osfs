@@ -96,6 +96,9 @@ namespace oscc::codegen {
         // Emits a float constant as its raw 32-bit bit pattern
         void emit_float_const(float value);
 
+        // Read a scalar slot with the same width/sign semantics as an indirect load.
+        void emit_load_global_value(int32_t index, oscc::frontend::Type type);
+
         // Emits an implicit scalar conversion between compatible types
         void emit_implicit_conversion(
             oscc::frontend::Type source_type,

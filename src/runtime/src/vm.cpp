@@ -66,6 +66,7 @@ static_assert(static_cast<int>(shared::vm::Opcode::I64_TO_F32) == 101);
 static_assert(static_cast<int>(shared::vm::Opcode::F32_TO_I64) == 102);
 static_assert(static_cast<int>(shared::vm::Opcode::U64_TO_F32) == 103);
 static_assert(static_cast<int>(shared::vm::Opcode::F32_TO_U64) == 104);
+static_assert(static_cast<int>(shared::vm::Opcode::LOAD_GLOBAL_ADDR) == 105);
 static_assert(offsetof(runtime::ExecContext, stack) == 0);
 static_assert(offsetof(runtime::ExecContext, stack_top) == 8);
 static_assert(offsetof(runtime::ExecContext, frames) == 16);
@@ -86,6 +87,7 @@ static_assert(offsetof(runtime::ExecContext, error_code) == 124);
 static_assert(offsetof(runtime::ExecContext, return_value) == 128);
 static_assert(offsetof(runtime::ExecContext, max_stack_size) == 136);
 static_assert(offsetof(runtime::ExecContext, max_call_depth) == 140);
+static_assert(offsetof(runtime::ExecContext, global_base) == 144);
 
 namespace runtime {
 
@@ -225,6 +227,35 @@ namespace runtime {
         ctx.error_code = static_cast<int32_t>(ErrorCode::None);
         ctx.max_stack_size = _config.max_stack_size ? _config.max_stack_size : MAX_STACK;
         ctx.max_call_depth = _config.max_call_depth ? _config.max_call_depth : MAX_FRAMES;
+        ctx.global_base = UINT64_MAX;
+
+        // Existing global opcodes continue to use the same slots. If any
+        // function can take an address, back all slots with guest memory so
+        // loads/stores and pointer dereferences observe the same bytes.
+        bool addressable_globals = false;
+        for (uint32_t i = 0; i < module.function_count && !addressable_globals; ++i) {
+            const Function& f = module.functions[i];
+            if (!f.instructions) continue;
+            for (uint32_t j = 0; j < f.instruction_count; ++j) {
+                if (f.instructions[j].opcode == static_cast<uint8_t>(shared::vm::Opcode::LOAD_GLOBAL_ADDR)) {
+                    addressable_globals = true;
+                    break;
+                }
+            }
+        }
+        if (addressable_globals) {
+            constexpr uint64_t bytes = uint64_t{MAX_GLOBALS} * 8;
+            const uint64_t start = ctx.heap_top < 8 ? 8 : ctx.heap_top;
+            if (!ctx.memory || start > UINT64_MAX - 7) return fail(ErrorCode::StackOverflow);
+            const uint64_t base = (start + 7) & ~uint64_t{7};
+            if (base > ctx.memory_size || bytes > ctx.memory_size - base ||
+                base > ctx.sp || bytes > ctx.sp - base)
+                return fail(ErrorCode::StackOverflow);
+            ctx.global_base = base;
+            ctx.globals = reinterpret_cast<int64_t*>(ctx.memory + base);
+            std::memset(ctx.memory + base, 0, static_cast<size_t>(bytes));
+            ctx.heap_top = base + bytes;
+        }
 
         const Function& entry = module.functions[module.entry_function];
         if (entry.parameter_count != 0) {
@@ -325,7 +356,8 @@ namespace runtime {
         module.entry_function = header->entry_function;
 
         std::vector<uint64_t> string_addresses;
-        uint64_t string_cursor = 0;
+        // Guest zero represents nullptr. Strings must not start at zero.
+        uint64_t string_cursor = header->strings_size ? 8 : 0;
 
         if (header->strings_size > 0) {
             if (config.memory_base == nullptr) {

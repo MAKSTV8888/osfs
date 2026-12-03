@@ -239,6 +239,16 @@ namespace oscc::semantic {
                 }
             }
 
+            if (node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ) {
+                const bool left_fn = left_type.kind == TypeKind::FUNCTION_POINTER && left_type.pointer_depth == 0;
+                const bool right_fn = right_type.kind == TypeKind::FUNCTION_POINTER && right_type.pointer_depth == 0;
+                const bool left_null = node.left && node.left->kind == ExprKind::NULLPTR_LITERAL;
+                const bool right_null = node.right && node.right->kind == ExprKind::NULLPTR_LITERAL;
+                if ((left_fn && right_null) || (right_fn && left_null) ||
+                    (left_fn && right_fn && is_same_type(left_type, right_type)))
+                    return Type{TypeKind::INT, 0};
+            }
+
             // Pointer comparisons use the full guest address.
             if ((node.op == BinaryOp::EQ || node.op == BinaryOp::NEQ || node.op == BinaryOp::LT ||
                  node.op == BinaryOp::GT || node.op == BinaryOp::LTE || node.op == BinaryOp::GTE) &&
@@ -361,12 +371,6 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
-                if (!_addressable_static_storage && node.operand->kind == ExprKind::IDENTIFIER) {
-                    const auto& id = static_cast<const IdentifierExpr&>(*node.operand);
-                    VariableSymbol symbol{};
-                    if (lookup_variable_symbol(id.name, symbol) && symbol.static_storage)
-                        report_error("address of global or static storage is not supported by this backend", node.line, node.column);
-                }
                 ++operand_type.pointer_depth;
                 return operand_type;
 
@@ -428,7 +432,7 @@ namespace oscc::semantic {
             }
 
             Type object_type = analyze_expression(*node.object);
-            if (!_addressable_static_storage && node.object->kind == ExprKind::IDENTIFIER) {
+            if (!_allow_static_aggregates && node.object->kind == ExprKind::IDENTIFIER) {
                 const auto& id = static_cast<const IdentifierExpr&>(*node.object);
                 VariableSymbol symbol{};
                 if (lookup_variable_symbol(id.name, symbol) && symbol.static_storage && is_aggregate_type(symbol.type))

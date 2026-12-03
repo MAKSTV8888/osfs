@@ -92,7 +92,7 @@ namespace oscc::semantic {
                 }
             }
 
-            if (!_addressable_static_storage && node.is_static && (node.array_size > 0 || is_aggregate_type(node.type)))
+            if (!_allow_static_aggregates && node.is_static && (node.array_size > 0 || is_aggregate_type(node.type)))
                 report_error("static arrays and aggregates are not supported by this backend", node.line, node.column);
 
             if (node.array_size > 0) {

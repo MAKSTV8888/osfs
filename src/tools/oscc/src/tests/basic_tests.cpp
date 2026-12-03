@@ -384,7 +384,7 @@ int run_basic_tests() {
         }());
     check("image loader reserves room for string terminator", [&]() {
         const auto image = image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' });
-        uint8_t memory[3]{};
+        uint8_t memory[11]{};
         auto config = runtime::create_default_config();
         config.memory_base = memory; config.memory_size = sizeof(memory);
         const auto result = runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
@@ -392,11 +392,11 @@ int run_basic_tests() {
         }());
     check("image loader accepts exact string buffer", [&]() {
         const auto image = image_with_strings({ 3, 0, 0, 0, 'a', 'b', 'c' });
-        uint8_t memory[4]{};
+        uint8_t memory[12]{};
         auto config = runtime::create_default_config();
         config.memory_base = memory; config.memory_size = sizeof(memory);
         const auto result = runtime::execute_image(image.data(), static_cast<uint32_t>(image.size()), config);
-        return result.success && result.exit_code == 42 && std::memcmp(memory, "abc", 4) == 0;
+        return result.success && result.exit_code == 42 && std::memcmp(memory + 8, "abc", 4) == 0;
         }());
     check("image loader rejects wrapping string section size", [&]() {
         auto image = image_with_strings({});

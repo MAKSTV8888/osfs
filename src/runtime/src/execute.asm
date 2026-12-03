@@ -32,6 +32,7 @@ CTX_ERROR_CODE      equ 124
 CTX_RETURN_VALUE    equ 128
 CTX_MAX_STACK       equ 136
 CTX_MAX_FRAMES      equ 140
+CTX_GLOBAL_BASE     equ 144
 
 ; Frame layout (32 bytes)
 FRAME_FUNC_INDEX    equ 0
@@ -176,6 +177,7 @@ OP_I64_TO_F32        equ 101
 OP_F32_TO_I64        equ 102
 OP_U64_TO_F32        equ 103
 OP_F32_TO_U64        equ 104
+OP_LOAD_GLOBAL_ADDR equ 105
 
 ; External C++ bridge for syscall
 extern syscall_bridge: proc
@@ -323,6 +325,7 @@ jump_table:
     dq op_f32_to_i64
     dq op_u64_to_f32
     dq op_f32_to_u64
+    dq op_load_global_addr
 
 execute_start:
     ; R12 = ctx*
@@ -379,7 +382,7 @@ dispatch:
 
     ; ==================== DISPATCH (jump table) ====================
 
-    cmp eax, 104
+    cmp eax, 105
     ja err_invalid_op
     lea r10, [jump_table]
     jmp qword ptr [r10 + rax*8]
@@ -432,6 +435,20 @@ op_load_global:
     jae err_invalid_local
     movsxd rcx, edx
     mov rax, qword ptr [r15 + rcx*8]
+    movsxd rcx, r14d
+    mov qword ptr [r13 + rcx*8], rax
+    inc r14d
+    jmp dispatch
+
+op_load_global_addr:
+    cmp r14d, dword ptr [r12 + CTX_MAX_STACK]
+    jge err_stack_over
+    cmp rdx, MAX_GLOBALS
+    jae err_invalid_local
+    mov rax, qword ptr [r12 + CTX_GLOBAL_BASE]
+    cmp rax, -1
+    je err_invalid_local
+    lea rax, [rax + rdx*8]
     movsxd rcx, r14d
     mov qword ptr [r13 + rcx*8], rax
     inc r14d
@@ -1355,6 +1372,9 @@ op_call_indirect:
     dec r14d
     movsxd rcx, r14d
     mov rax, qword ptr [r13 + rcx*8]
+    test rax, rax
+    jz err_invalid_func
+    dec rax
     mov ecx, dword ptr [r12 + CTX_FUNCTION_COUNT]
     cmp rax, rcx
     jae err_invalid_func

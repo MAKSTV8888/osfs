@@ -326,6 +326,8 @@ namespace oscc::vm {
 
         case shared::vm::Opcode::F32_TO_U64:
             return "F32_TO_U64";
+        case shared::vm::Opcode::LOAD_GLOBAL_ADDR:
+            return "LOAD_GLOBAL_ADDR";
 
         default:
             return "UNKNOWN";

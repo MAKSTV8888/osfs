@@ -12,10 +12,10 @@ namespace oscc::semantic {
     // Performs semantic validation for the parsed program
     class SemanticAnalyzer {
     public:
-        // Generic analysis permits global addresses; the production backend
-        // currently has separate, non-addressable global slots.
-        explicit SemanticAnalyzer(bool addressable_static_storage = true)
-            : _addressable_static_storage(addressable_static_storage) {}
+        // Some backends support addressable aggregates in static storage;
+        // production currently supports only scalar global/static slots.
+        explicit SemanticAnalyzer(bool allow_static_aggregates = true)
+            : _allow_static_aggregates(allow_static_aggregates) {}
 
         // Analyzes the program and collects semantic errors
         bool analyze(const oscc::frontend::Program& program, const std::string& file);
@@ -167,7 +167,7 @@ namespace oscc::semantic {
         // ==================== STATE ====================
 
     private:
-        bool _addressable_static_storage;
+        bool _allow_static_aggregates;
         std::string _current_file;
 
         std::vector<oscc::frontend::CompileError> _errors;

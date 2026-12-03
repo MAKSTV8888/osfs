@@ -462,8 +462,10 @@ namespace oscc::linker {
                             return {};
                         }
                         inst.operand = it->second;
-                        if (inst.opcode == oscc::codegen::OBJECT_FUNCTION_ADDRESS)
+                        if (inst.opcode == oscc::codegen::OBJECT_FUNCTION_ADDRESS) {
+                            inst.operand += 1; // zero is the null function pointer
                             inst.opcode = static_cast<uint8_t>(shared::vm::Opcode::PUSH_CONST);
+                        }
                     }
                     if (opcode == shared::vm::Opcode::LOAD_STRING) {
                         if (inst.operand < 0 || static_cast<uint64_t>(inst.operand) >= object.header->string_count) {
@@ -475,7 +477,8 @@ namespace oscc::linker {
 
                     // Patch LOAD_GLOBAL / STORE_GLOBAL operands
                     if (opcode == shared::vm::Opcode::LOAD_GLOBAL ||
-                        opcode == shared::vm::Opcode::STORE_GLOBAL) {
+                        opcode == shared::vm::Opcode::STORE_GLOBAL ||
+                        opcode == shared::vm::Opcode::LOAD_GLOBAL_ADDR) {
                         if (inst.operand < 0 || inst.operand >= oscc::codegen::INVALID_SYMBOL_INDEX) {
                             add_error("invalid global index in " + object.path);
                             return {};

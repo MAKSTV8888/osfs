@@ -30,7 +30,7 @@ int run_type_tests() {
     // runtime image through both the reference and Windows MASM paths.
     {
         using shared::vm::Opcode;
-        const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
+        const auto ins = [](Opcode op, int64_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
         const auto run = [](std::vector<oscc::vm::Instruction> code,
                             std::vector<oscc::vm::Instruction> callee = {}, uint32_t params = 0) {
             oscc::vm::BytecodeModule module{};
@@ -194,6 +194,9 @@ int run_type_tests() {
             ins(Opcode::PUSH_CONST, -1), ins(Opcode::DIV_I64), ins(Opcode::RET)});
         check("VM signed 64-bit division overflow is reported", div_overflow.status == RunStatus::VmError &&
             div_overflow.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
+        const auto invalid_global_address = run({ins(Opcode::LOAD_GLOBAL_ADDR, INT64_C(4294967296)), ins(Opcode::RET)});
+        check("VM global address rejects wide index", invalid_global_address.status == RunStatus::VmError &&
+            invalid_global_address.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidLocalIndex));
         const auto indirect = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
             ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
             ins(Opcode::CALL_INDIRECT), ins(Opcode::RET)});
@@ -253,6 +256,8 @@ int run_type_tests() {
             runtime::ImageHeader h{}; std::memcpy(&h, image.data(), sizeof(h));
             auto bad = image; auto changed = h; changed.version = 2;
             std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
+            changed = h; changed.version = 3;
+            std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
             changed = h; changed.strings_offset = UINT64_MAX; changed.strings_size = 2;
             std::memcpy(bad.data(), &changed, sizeof(changed)); if (!rejects(bad)) return false;
             bad = image; runtime::FunctionHeader f{};
@@ -279,7 +284,7 @@ int run_type_tests() {
         check("VM recursive 64-bit arguments and returns", recursion.success && recursion.return_value == 0x100000003LL);
         const auto indirect = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
             ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
-            ins(Opcode::PUSH_CONST, 1), ins(Opcode::CALL_INDIRECT), ins(Opcode::RET)},
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::CALL_INDIRECT), ins(Opcode::RET)},
             {ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::RET)}, 1, 8);
         check("VM indirect call preserves 64-bit argument and return", indirect.success && indirect.return_value == 0x100000000LL);
         const auto stack_over = run({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, 2),
@@ -418,7 +423,10 @@ int run_type_tests() {
             // then execute both the direct image and the linked .app payload.
             const std::string source = R"(
                 int* saved;
+                int global_value = 40;
+                int* global_ptr = &global_value;
                 int read(int* p) { return p[0]; }
+                int* static_address() { static int value = 2; return &value; }
                 int* identity(int* p) { return p; }
                 struct Box { int* p; int tag; };
                 int main() {
@@ -427,8 +435,12 @@ int run_type_tests() {
                     struct Box box; box.p = identity(*pp);
                     saved = box.p; p++;
                     int (*fn)(int*) = read;
-                    if (saved == nullptr || saved == (int*)(int)saved || p - saved != 1 || !(p > saved)) { return 0; }
-                    return fn(saved) + *p;
+                    if (saved == nullptr || saved == (int*)(int)saved || p - saved != 1 || !(p > saved) ||
+                        global_ptr == (int*)(int)global_ptr || global_ptr != &global_value ||
+                        static_address() == (int*)(int)static_address()) { return 0; }
+                    *global_ptr = fn(saved);
+                    *static_address() = *p;
+                    return global_value + *static_address();
                 }
             )";
             oscc::frontend::Lexer lexer(source, "<pointer-sparse>");

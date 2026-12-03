@@ -48,7 +48,11 @@ namespace oscc::codegen {
             for (const auto& instruction : function.instructions) {
                 runtime::Instruction out{};
                 out.opcode = static_cast<uint8_t>(instruction.opcode);
-                out.operand = instruction.operand;
+                if (instruction.function_relocation) {
+                    if (instruction.opcode != shared::vm::Opcode::PUSH_CONST || instruction.operand < 0 ||
+                        static_cast<uint64_t>(instruction.operand) >= module.functions.size()) return {};
+                    out.operand = instruction.operand + 1;
+                } else out.operand = instruction.operand;
                 instructions.push_back(out);
                 instruction_offset += sizeof(runtime::Instruction);
             }

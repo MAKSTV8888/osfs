@@ -228,6 +228,7 @@ int main(int argc, char* argv[]) {
                     case shared::vm::Opcode::PUSH_CONST:
                     case shared::vm::Opcode::LOAD_GLOBAL:
                     case shared::vm::Opcode::STORE_GLOBAL:
+                case shared::vm::Opcode::LOAD_GLOBAL_ADDR:
                     case shared::vm::Opcode::JMP:
                     case shared::vm::Opcode::JMP_IF_FALSE:
                     case shared::vm::Opcode::JMP_IF_TRUE:
@@ -458,6 +459,7 @@ int main(int argc, char* argv[]) {
                 case shared::vm::Opcode::PUSH_CONST:
                 case shared::vm::Opcode::LOAD_GLOBAL:
                 case shared::vm::Opcode::STORE_GLOBAL:
+                case shared::vm::Opcode::LOAD_GLOBAL_ADDR:
                 case shared::vm::Opcode::JMP:
                 case shared::vm::Opcode::JMP_IF_FALSE:
                 case shared::vm::Opcode::JMP_IF_TRUE:

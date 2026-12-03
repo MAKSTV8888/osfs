@@ -536,7 +536,7 @@ int run_linker_tests() {
             function.instruction_count = UINT32_MAX;
             std::memcpy(bad_function.data() + header.functions_offset, &function, sizeof(function));
             if (!link_fails({ bad_function }, "invalid object file structure")) return false;
-            bad = header; bad.version = 4;
+            bad = header; bad.version = 5;
             auto old = valid; std::memcpy(old.data(), &bad, sizeof(bad));
             return link_fails({ old }, "unsupported object file version");
         }());
@@ -615,6 +615,21 @@ int run_linker_tests() {
         return result.success && result.return_value == INT64_C(0x123456789abcdef0);
     }());
 
+    check("linked global address and partial writes", [&]() {
+        auto a = compile_module("char x = -1; int read() { return x; }");
+        auto b = compile_module("extern char x; extern int read(); int main() { char* p = &x; *p = 42; return read(); }");
+        return a.success && b.success && link_and_run({write_object(b), write_object(a)}) == 42;
+    }());
+    check("linked global 64-bit address and static address", [&]() {
+        auto a = compile_module("long long x = 4294967296; long long* get() { static long long y = 2; return &y; }");
+        auto b = compile_module("extern long long x; extern long long* get(); int main() { long long* p = &x; *get() = 42; return *p == 4294967296 && *get() == 42; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 1;
+    }());
+    check("linked function pointer relocation is nonnull", [&]() {
+        auto a = compile_module("int first(int x) { return x + 1; }");
+        auto b = compile_module("extern int first(int x); int main() { int (*f)(int) = first; if (!f || f == nullptr) return 0; return f(41); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
     check("linked long long argument and return", [&]() {
         auto a = compile_module("long long f(long long x) { return x + 42; }");
         auto b = compile_module("extern long long f(long long x); int main() { return f(4294967296) == 4294967338; }");

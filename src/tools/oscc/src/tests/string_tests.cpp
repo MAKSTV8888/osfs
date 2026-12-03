@@ -70,6 +70,10 @@ int run_string_tests() {
             return code == 0 && get_output() == "aaabbbccc";
         }());
 
+    check("first string literal is not nullptr", compile_and_run("int main() { char* p = \"abc\"; return p != nullptr && p[0] == 'a'; }") == 1);
+    check("empty string literal is not nullptr", compile_and_run("int main() { char* p = \"\"; return p != nullptr && p[0] == 0; }") == 1);
+    check("strings and addressable globals do not overlap", compile_and_run("int x = 42; int main() { char* s = \"abc\"; int* p = &x; return s[1] == 'b' && *p == 42; }") == 1);
+
     // ---- Strings as char* ----
     std::cout << "\n-- Strings as char* --\n";
 

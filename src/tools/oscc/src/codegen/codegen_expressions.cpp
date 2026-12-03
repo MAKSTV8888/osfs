@@ -121,7 +121,7 @@ namespace oscc::codegen {
             LocalVar local_var{};
             if (lookup_local(node.name, local_var)) {
                 if (local_var.static_index >= 0) {
-                    emit(shared::vm::Opcode::LOAD_GLOBAL, local_var.static_index);
+                    emit_load_global_value(local_var.static_index, local_var.type);
                     break;
                 }
                 if (local_var.is_array || is_aggregate_type(local_var.type)) {
@@ -142,7 +142,7 @@ namespace oscc::codegen {
 
             auto global_found = _global_vars.find(node.name);
             if (global_found != _global_vars.end()) {
-                emit(shared::vm::Opcode::LOAD_GLOBAL, global_found->second.index);
+                emit_load_global_value(global_found->second.index, global_found->second.type);
                 break;
             }
 
@@ -560,7 +560,7 @@ namespace oscc::codegen {
                     : (use_double ? shared::vm::Opcode::F64_SUB : use_float ? shared::vm::Opcode::FSUB : (pointer || wide) ? shared::vm::Opcode::SUB_I64 : shared::vm::Opcode::SUB);
 
                 if (is_prefix) {
-                    emit(shared::vm::Opcode::LOAD_GLOBAL, global.index);
+                    emit_load_global_value(global.index, global.type);
 
                     if (use_double) {
                         emit(shared::vm::Opcode::PUSH_CONST, INT64_C(0x3ff0000000000000));
@@ -581,7 +581,7 @@ namespace oscc::codegen {
                     break;
                 }
 
-                emit(shared::vm::Opcode::LOAD_GLOBAL, global.index);
+                emit_load_global_value(global.index, global.type);
                 emit(shared::vm::Opcode::DUP);
 
                 if (use_double) {
@@ -808,14 +808,17 @@ namespace oscc::codegen {
 
             LocalVar local_var{};
             if (lookup_local(node.name, local_var)) {
-                if (local_var.static_index >= 0) return false;
+                if (local_var.static_index >= 0) {
+                    emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, local_var.static_index);
+                    return true;
+                }
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, static_cast<int32_t>(local_var.bp_offset));
                 return true;
             }
 
             auto global_found = _global_vars.find(node.name);
             if (global_found != _global_vars.end()) {
-                emit(shared::vm::Opcode::LOAD_GLOBAL, global_found->second.index);
+                emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, global_found->second.index);
                 return true;
             }
 

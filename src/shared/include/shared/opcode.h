@@ -127,6 +127,7 @@ namespace shared::vm {
         F32_TO_I64 = 102,
         U64_TO_F32 = 103,
         F32_TO_U64 = 104,
+        LOAD_GLOBAL_ADDR = 105,
     };
 
 } // namespace shared::vm

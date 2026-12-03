@@ -77,6 +77,9 @@ namespace runtime {
         // Effective limits, bounded by MAX_STACK and MAX_FRAMES.
         uint32_t max_stack_size;
         uint32_t max_call_depth;
+
+        // Guest address of the optional addressable global slot region.
+        uint64_t global_base;
     };
 
 } // namespace runtime

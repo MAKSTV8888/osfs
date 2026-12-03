@@ -51,10 +51,13 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
-    def test_global_address_diagnosed_in_all_production_modes(self):
-        self.assert_rejected_in_all_modes(
-            "int x; int main() { int* p = &x; return 0; }\n",
-            "address of global or static storage is not supported")
+    def test_global_address_compiles_in_all_production_modes(self):
+        self.source.write_text("int x; int main() { int* p = &x; return 0; }\n", encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_invalid_aggregate_layout_diagnosed_in_all_modes(self):
         self.assert_rejected_in_all_modes(
@@ -77,7 +80,7 @@ class CompilerFrontendTests(unittest.TestCase):
         for source, obj in ((other, other_object), (self.source, main_object)):
             result = self.run_compiler("-c", source, "-o", obj, "--sysroot", SYSROOT)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x05\x00\x00\x00")
+            self.assertEqual(obj.read_bytes()[:8], b"CPOB\x06\x00\x00\x00")
         result = self.run_compiler("--link", other_object, main_object, "-o", self.output)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.output.read_bytes()[:4], b"OSAP")

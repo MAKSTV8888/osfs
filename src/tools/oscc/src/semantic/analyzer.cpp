@@ -47,7 +47,7 @@ namespace oscc::semantic {
                 continue;
             }
 
-            if (!_addressable_static_storage && is_aggregate_type(global->type))
+            if (!_allow_static_aggregates && is_aggregate_type(global->type))
                 report_error("global aggregate storage is not supported by this backend", global->line, global->column);
             _globals.emplace(global->name, VariableSymbol{ global->type, false, 0, true });
 

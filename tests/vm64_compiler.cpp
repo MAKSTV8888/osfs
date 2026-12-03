@@ -265,7 +265,7 @@ int main() {
     target_value("zero argument function pointer", "int f() { return 42; } int main() { int (*fn)() = f; return fn(); }", 42);
     target_value("global function pointer assigned at runtime", "int f(int x) { return x + 1; } int (*fn)(int); int main() { fn = f; return fn(41); }", 42);
     target_value("function pointer parameter", "typedef int (*Fn)(int); int apply(Fn f, int x) { return f(x); } int add(int x) { return x + 1; } int main() { return apply(add, 41); }", 42);
-    rejected("function pointer null comparison frontend limitation", "int main() { int (*fn)(int) = nullptr; return fn == nullptr; }", Stage::Semantic);
+    target_value("function pointer null comparison", "int main() { int (*fn)(int) = nullptr; return fn == nullptr; }", 1);
     target_value("function pointer size", "int f(int x) { return x; } int main() { int (*fn)(int) = f; return sizeof(fn); }", 8);
     rejected("null function pointer call", "int main() { int (*fn)(int) = nullptr; return fn(42); }", Stage::VM);
     rejected("incompatible function pointer signature", "int add(int x, int y) { return x + y; } int main() { int (*fn)(int) = add; return 0; }", Stage::Semantic);

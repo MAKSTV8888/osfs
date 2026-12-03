@@ -111,6 +111,12 @@ int run_function_pointer_tests() {
             }
         )") == 42);
 
+    check("first function address is distinct from null", compile_and_run(R"(
+        int first(int x) { return x + 1; }
+        int main() { int (*fn)(int) = first; if (!fn || fn == nullptr) return 0; return fn(41); }
+    )") == 42);
+    check("null function pointer tests false", compile_and_run("int main() { int (*fn)(int) = nullptr; return !fn && fn == nullptr; }") == 1);
+    check("calling null function pointer fails", compile_and_run("int main() { int (*fn)(int) = nullptr; return fn(1); }").status == RunStatus::VmError);
     check("function pointer initialized with nullptr then reassigned",
         compile_and_run(R"(
             int add_one(int x) {
