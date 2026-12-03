@@ -12,9 +12,8 @@ namespace oscc::semantic {
     // Performs semantic validation for the parsed program
     class SemanticAnalyzer {
     public:
-        // Some backends support addressable aggregates in static storage;
-        // production currently supports only scalar global/static slots and
-        // does not implement aggregate copies or aggregate call ABI.
+        // Some backends have different static-storage restrictions. Production
+        // uses bounded addressable slots for global/static objects.
         explicit SemanticAnalyzer(bool allow_extended_aggregates = true)
             : _allow_extended_aggregates(allow_extended_aggregates) {}
 
