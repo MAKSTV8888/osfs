@@ -554,6 +554,14 @@ namespace oscc::experiment {
                         emit(Opcode::NOT);
                         return true;
                     }
+                    if (unary.op == UnaryOp::NEGATE && float_scalar(unary.operand->resolved_type)) {
+                        if (!lower_expression(*unary.operand, error)) return false;
+                        // Flip the IEEE sign bit: subtracting from positive zero
+                        // would produce the wrong sign for +0 and can alter NaNs.
+                        emit(Opcode::PUSH_U32, std::bit_cast<int32_t>(uint32_t{0x80000000u}));
+                        emit(Opcode::BIT_XOR_U32);
+                        return true;
+                    }
                     if (unary.op == UnaryOp::NEGATE && signed_scalar(unary.operand->resolved_type)) {
                         emit(Opcode::PUSH_I32, 0);
                         if (!lower_expression(*unary.operand, error)) return false;

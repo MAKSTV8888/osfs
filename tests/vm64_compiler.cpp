@@ -247,7 +247,11 @@ int main() {
     target_value("NaN inequality is true", "int main() { float z = 0.0; float x = z / z; return x != x; }", 1);
     rejected("infinite float to int rejected", "int main() { float z = 0.0; return 1.0 / z; }", Stage::VM);
     value("float logical not", "int main() { float x = 0.0; return !x; }", 1);
-    rejected("float unary minus not implemented", "int main() { float x = -1.5; return x; }", Stage::Unsupported);
+    value("float unary minus", "int main() { float x = -1.5; return x; }", UINT64_MAX);
+    value("float double negation", "int main() { float x = 42.5; return -(-x); }", 42);
+    value("float negation preserves negative zero", "int main() { float z = 0.0; return 1.0 / -z < 0.0; }", 1);
+    value("float negation reverses negative zero", "int main() { float z = 0.0; return 1.0 / -(-z) > 0.0; }", 1);
+    target_value("negated NaN remains unordered", "int main() { float z = 0.0; float x = -(z / z); return x != x; }", 1);
     value("assignment expression", "int main() { int x = 1; return (x = 42); }", 42);
     value("store through pointer", "int main() { int x = 1; int* p = &x; *p = 42; return x; }", 42);
     value("if else", "int main() { int x = 1; if (x < 2) x = 42; else x = 3; return x; }", 42);
