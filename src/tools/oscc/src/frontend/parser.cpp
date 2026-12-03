@@ -136,6 +136,7 @@ namespace oscc::frontend {
         Type type{ TypeKind::INT, 0, "", false };
 
         bool has_const = false;
+        bool is_alias = false;
 
         if (match(TokenType::CONST)) {
             has_const = true;
@@ -267,6 +268,7 @@ namespace oscc::frontend {
             auto alias_it = _type_aliases.find(_current_token.value);
             if (alias_it != _type_aliases.end()) {
                 type = alias_it->second;
+                is_alias = true;
                 advance();
             }
             else if (_enum_names.count(_current_token.value) > 0) {
@@ -286,20 +288,17 @@ namespace oscc::frontend {
             }
         }
 
-        type.is_unsigned = has_unsigned;
-        type.is_const = false;
-        type.is_pointee_const = false;
-
-        if (has_const && type.pointer_depth == 0) {
-            type.is_const = true;
-        }
+        // A typedef carries signedness and qualifiers. A leading const
+        // qualifies the named type, before any additional pointer declarator.
+        if (!is_alias) type.is_unsigned = has_unsigned;
+        if (has_const) type.is_const = true;
 
         while (match(TokenType::STAR)) {
+            if (type.is_const) {
+                type.is_pointee_const = true;
+                type.is_const = false;
+            }
             ++type.pointer_depth;
-        }
-
-        if (has_const && type.pointer_depth > 0) {
-            type.is_pointee_const = true;
         }
 
         if (type.pointer_depth > 0 && match(TokenType::CONST)) {

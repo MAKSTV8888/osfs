@@ -46,7 +46,8 @@ if(BUILD_TESTING)
             "$<TARGET_FILE:oscc>")
     set_tests_properties(vm64_cli_regressions PROPERTIES TIMEOUT 60)
     add_test(NAME compiler_vm_suite COMMAND oscc --test --no-bench)
-    set_tests_properties(compiler_vm_suite PROPERTIES TIMEOUT 120)
+    set_tests_properties(compiler_vm_suite PROPERTIES TIMEOUT 120
+        ENVIRONMENT "OSCC_TEST_SYSROOT=${CMAKE_CURRENT_SOURCE_DIR}/src/sysroot")
     add_test(NAME harness_fixture_contract
         COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/harness_contract.py"

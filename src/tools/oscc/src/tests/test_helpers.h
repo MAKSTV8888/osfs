@@ -265,10 +265,10 @@ namespace test {
         return (fs::path(test_dir()) / fs::path(relative_path)).string();
     }
 
-    inline RunResult compile_file_and_run(const std::string& main_file) {
+    inline RunResult compile_file_and_run(const std::string& main_file, const std::string& sysroot_override = {}) {
         test_output().clear();
 
-        const std::string sysroot = test_file_path("sysroot");
+        const std::string sysroot = sysroot_override.empty() ? test_file_path("sysroot") : sysroot_override;
         const std::string input_path = test_file_path(main_file);
 
         oscc::frontend::Preprocessor preprocessor(sysroot);

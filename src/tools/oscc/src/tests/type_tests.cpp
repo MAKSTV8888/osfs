@@ -504,6 +504,8 @@ int run_type_tests() {
     check("double arithmetic", compile_and_run("int main() { double a = (double)80; double b = (double)2; return (int)(a / b + (double)2); }") == 42);
     check("double signed and unsigned integer conversions", compile_and_run("int main() { unsigned long long n = -1; double x = (double)n; return x > (double)4294967296; }") == 1);
     check("double to long long conversion", compile_and_run("int main() { double x = (double)4294967296; long long y = (long long)x; return y == 4294967296; }") == 1);
+    check("float to unsigned int above signed range", compile_and_run("int main() { float f = 4294967040.0f; unsigned int x = f; return (long long)x == 4294967040; }") == 1);
+    check("float to unsigned long above signed range", compile_and_run("int main() { float f = 2147483648.0f; unsigned long x = f; return (long long)x == 2147483648; }") == 1);
     check("double float conversions", compile_and_run("int main() { float f = 1.5; double d = f; float g = d; return (int)(g * 2); }") == 3);
     check("double call and return", compile_and_run("double f(double x) { return x + (double)2; } int main() { return (int)f((double)40); }") == 42);
     check("double function pointer call", compile_and_run("double f(double x) { return x + (double)2; } int main() { double (*p)(double) = f; return (int)p((double)40); }") == 42);
@@ -1375,6 +1377,20 @@ int run_type_tests() {
         )");
             return code.status == RunStatus::SemanticError;
         }());
+
+    check("unsigned typedef retains signedness",
+        compile_and_run("typedef unsigned int U; int main() { U x = -1; return x > 0; }") == 1);
+    check("const pointer typedef is not reassignable",
+        compile_and_run("typedef int* P; int main() { int x = 1; const P p = &x; p = &x; return 0; }").status == RunStatus::SemanticError);
+    check("pointer to const typedef remains reassignable",
+        compile_and_run("typedef const int C; int main() { int x = 7; C* p = &x; p = &x; return *p; }") == 7);
+    check("pointer to const typedef rejects write",
+        compile_and_run("typedef const int C; int main() { int x = 7; C* p = &x; *p = 2; return 0; }").status == RunStatus::SemanticError);
+
+    check("pointer to const may be reassigned and incremented",
+        compile_and_run("int main() { int a[2]; a[1] = 42; const int* p = &a[0]; p = &a[0]; p++; return *p; }") == 42);
+    check("const pointer to const cannot be reassigned",
+        compile_and_run("int main() { int x = 1; const int* const p = &x; p = &x; return 0; }").status == RunStatus::SemanticError);
 
     check("int const pointer",
         compile_and_run(R"(

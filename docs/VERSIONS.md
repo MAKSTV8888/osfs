@@ -149,6 +149,15 @@ Linux. Теперь первый строковый литерал не имее
 достаточно гостевой памяти. Linux Debug: CTest 10/10, compiler 606/0;
 ASan/UBSan CTest 10/10. [CI 47145847597](https://github.com/MAKSTV8888/osfs/actions/runs/47145847597) прошёл Linux и Windows/MSVC/MASM на `292a9b4`; Windows sparse-тест может пропускаться при невозможности резервирования, а детальные логи недоступны, поэтому его фактический запуск на Windows не подтверждён.
 
+Следующая проверка настоящего sysroot (`stdint.hp`, `string.hp`) выявила и
+исправила потерю unsigned/const у typedef и ошибочное const самого указателя
+при `const T*`. Добавлены тесты реального выполнения строковых функций и
+типов sysroot, а также `float → unsigned int/long` выше `INT32_MAX`. Этот
+тест sysroot запускается в CTest и Windows MASM CI; для ручного `--test`
+нужно установить `OSCC_TEST_SYSROOT` в абсолютный путь к `src/sysroot`.
+Локально Linux Debug CTest 10/10, compiler 615/0; ASan/UBSan CTest 10/10
+(с текущими локальными изменениями рабочего дерева).
+
 **Не считать этап законченным:** global/static агрегаты и массивы по-прежнему
 диагностируются как неподдержанные. Aggregate ABI, поля-массивы, qualifiers,
 проверка типов импортов, крупные объекты и отдельные формы `sizeof` требуют

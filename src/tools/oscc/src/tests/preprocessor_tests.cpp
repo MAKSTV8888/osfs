@@ -1,4 +1,5 @@
 #include "test_helpers.h"
+#include <cstdlib>
 
 using namespace test;
 
@@ -202,6 +203,27 @@ int run_preprocessor_tests() {
 
     check("preprocessor collects directive and token errors",
         preprocess_error_count("multi_mixed.cp", 2));
+
+    if (const char* sysroot = std::getenv("OSCC_TEST_SYSROOT")) {
+        write_test_file("real_sysroot.cp", R"(
+            #include <std/stdint.hp>
+            #include <std/string.hp>
+            int main() {
+                char a[6]; char b[6];
+                strcpy(a, "abcd"); memcpy(b, a, 5);
+                memmove(b + 1, b, 4);
+                size_t n = strlen(a); uintptr_t ptr = (uintptr_t)&a[0];
+                int64_t wide = 4294967296; uint64_t result = wide + n;
+                uint64_t max = -1; uint32_t umax = -1;
+                return max > 0 && umax > 0 && sizeof(size_t) == 8 && sizeof(intptr_t) == 8 &&
+                       (char*)ptr == &a[0] && result == 4294967300 &&
+                       b[0] == 'a' && b[1] == 'a' && b[4] == 'd';
+            }
+        )");
+        check("actual sysroot typedefs and string functions execute", compile_file_and_run("real_sysroot.cp", sysroot) == 1);
+    } else {
+        std::cout << "  [SKIP] real sysroot execution (set OSCC_TEST_SYSROOT)\n";
+    }
 
     cleanup_test_dir();
 

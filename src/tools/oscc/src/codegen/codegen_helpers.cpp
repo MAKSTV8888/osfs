@@ -164,7 +164,10 @@ namespace oscc::codegen {
         }
 
         if (source_type.kind == oscc::frontend::TypeKind::FLOAT) {
-            emit(shared::vm::Opcode::F2I);
+            if (target_type.is_unsigned) {
+                emit(shared::vm::Opcode::F32_TO_U64);
+                emit(shared::vm::Opcode::I32_TO_I64);
+            } else emit(shared::vm::Opcode::F2I);
         }
 
         // A narrow assignment expression has the converted value, not the

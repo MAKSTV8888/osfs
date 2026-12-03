@@ -39,6 +39,8 @@ jobs:
           & $msbuild osfs.sln /m:2 /p:Configuration=Debug /p:Platform=x64 /v:minimal
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run compiler suite on MASM runtime
+        env:
+          OSCC_TEST_SYSROOT: ${{ github.workspace }}/src/sysroot
         shell: pwsh
         working-directory: bin/Debug
         run: |
