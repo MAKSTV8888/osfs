@@ -63,7 +63,7 @@ int main() {
         ins(Opcode::PUSH_CONST, 10), ins(Opcode::RET), ins(Opcode::PUSH_CONST, 42), ins(Opcode::RET)}), 42);
     value("direct call and parameters", execute({ins(Opcode::PUSH_CONST, 19), ins(Opcode::PUSH_CONST, 23),
         ins(Opcode::CALL, 1), ins(Opcode::RET)}, {ins(Opcode::LOAD_LOCAL_32, 0),
-        ins(Opcode::LOAD_LOCAL_32, 4), ins(Opcode::ADD), ins(Opcode::RET)}, 2, 8), 42);
+        ins(Opcode::LOAD_LOCAL_32, 8), ins(Opcode::ADD), ins(Opcode::RET)}, 2, 16), 42);
     value("indirect call", execute({ins(Opcode::PUSH_CONST, 1), ins(Opcode::CALL_INDIRECT), ins(Opcode::RET)},
         {ins(Opcode::PUSH_CONST, 42), ins(Opcode::RET)}), 42);
     value("local fast path", execute({ins(Opcode::PUSH_CONST, 41), ins(Opcode::STORE_LOCAL_32, 0),

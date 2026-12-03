@@ -30,12 +30,13 @@ CTX_USER_DATA       equ 112
 CTX_EXIT_CODE       equ 120
 CTX_ERROR_CODE      equ 124
 
-; Frame layout (24 bytes)
+; Frame layout (32 bytes)
 FRAME_FUNC_INDEX    equ 0
 FRAME_IP            equ 4
 FRAME_BASE_PTR      equ 8
 FRAME_SAVED_SP      equ 16
-FRAME_SIZE          equ 24
+FRAME_STACK_BASE    equ 24
+FRAME_SIZE          equ 32
 
 ; Function layout (24 bytes with padding)
 FUNC_INSTRUCTIONS   equ 0
@@ -134,6 +135,42 @@ OP_MUL_I64          equ 63
 OP_CMP_LT_I64       equ 64
 OP_LOAD_64          equ 65
 OP_STORE_64         equ 66
+OP_DIV_I64           equ 67
+OP_MOD_I64           equ 68
+OP_UDIV_I64          equ 69
+OP_UMOD_I64          equ 70
+OP_NEG_I64           equ 71
+OP_CMP_EQ_I64        equ 72
+OP_CMP_NE_I64        equ 73
+OP_CMP_GT_I64        equ 74
+OP_CMP_LE_I64        equ 75
+OP_CMP_GE_I64        equ 76
+OP_UCMP_LT_I64       equ 77
+OP_UCMP_GT_I64       equ 78
+OP_UCMP_LE_I64       equ 79
+OP_UCMP_GE_I64       equ 80
+OP_I32_TO_I64        equ 81
+OP_U32_TO_I64        equ 82
+OP_F64_ADD           equ 83
+OP_F64_SUB           equ 84
+OP_F64_MUL           equ 85
+OP_F64_DIV           equ 86
+OP_F64_NEG           equ 87
+OP_F64_CMP_EQ        equ 88
+OP_F64_CMP_NE        equ 89
+OP_F64_CMP_LT        equ 90
+OP_F64_CMP_GT        equ 91
+OP_F64_CMP_LE        equ 92
+OP_F64_CMP_GE        equ 93
+OP_I64_TO_F64        equ 94
+OP_F64_TO_I64        equ 95
+OP_F32_TO_F64        equ 96
+OP_F64_TO_F32        equ 97
+OP_ALLOCA_64         equ 98
+OP_U64_TO_F64        equ 99
+OP_F64_TO_U64        equ 100
+OP_I64_TO_F32        equ 101
+OP_F32_TO_I64        equ 102
 
 ; External C++ bridge for syscall
 extern syscall_bridge: proc
@@ -141,6 +178,8 @@ extern syscall_bridge: proc
 .data
     align 16
     float_sign_mask dq 8000000080000000h, 8000000080000000h
+    f64_two63 dq 43E0000000000000h
+    f64_two64 dq 43F0000000000000h
 
 .code
 
@@ -241,6 +280,42 @@ jump_table:
     dq op_cmp_lt_i64
     dq op_load_64
     dq op_store_64
+    dq op_div_i64
+    dq op_mod_i64
+    dq op_udiv_i64
+    dq op_umod_i64
+    dq op_neg_i64
+    dq op_cmp_eq_i64
+    dq op_cmp_ne_i64
+    dq op_cmp_gt_i64
+    dq op_cmp_le_i64
+    dq op_cmp_ge_i64
+    dq op_ucmp_lt_i64
+    dq op_ucmp_gt_i64
+    dq op_ucmp_le_i64
+    dq op_ucmp_ge_i64
+    dq op_i32_to_i64
+    dq op_u32_to_i64
+    dq op_f64_add
+    dq op_f64_sub
+    dq op_f64_mul
+    dq op_f64_div
+    dq op_f64_neg
+    dq op_f64_cmp_eq
+    dq op_f64_cmp_ne
+    dq op_f64_cmp_lt
+    dq op_f64_cmp_gt
+    dq op_f64_cmp_le
+    dq op_f64_cmp_ge
+    dq op_i64_to_f64
+    dq op_f64_to_i64
+    dq op_f32_to_f64
+    dq op_f64_to_f32
+    dq op_alloca_64
+    dq op_u64_to_f64
+    dq op_f64_to_u64
+    dq op_i64_to_f32
+    dq op_f32_to_i64
 
 execute_start:
     ; R12 = ctx*
@@ -295,7 +370,7 @@ dispatch:
 
     ; ==================== DISPATCH (jump table) ====================
 
-    cmp eax, 66
+    cmp eax, 102
     ja err_invalid_op
     lea r10, [jump_table]
     jmp qword ptr [r10 + rax*8]
@@ -312,13 +387,13 @@ op_push_const:
     jmp dispatch
 
 op_pop:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     jmp dispatch
 
 op_dup:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     cmp r14d, MAX_STACK
     jge err_stack_over
@@ -329,7 +404,9 @@ op_dup:
     jmp dispatch
 
 op_swap:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     movsxd rcx, r14d
     mov rax, qword ptr [r13 + rcx*8 - 8]
@@ -343,6 +420,8 @@ op_swap:
 op_load_global:
     cmp r14d, MAX_STACK
     jge err_stack_over
+    cmp edx, MAX_GLOBALS
+    jae err_invalid_local
     movsxd rcx, edx
     mov rax, qword ptr [r15 + rcx*8]
     movsxd rcx, r14d
@@ -351,11 +430,13 @@ op_load_global:
     jmp dispatch
 
 op_store_global:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d
     mov rax, qword ptr [r13 + rcx*8]
+    cmp edx, MAX_GLOBALS
+    jae err_invalid_local
     movsxd rcx, edx
     mov qword ptr [r15 + rcx*8], rax
     jmp dispatch
@@ -364,7 +445,9 @@ op_store_global:
 
 ; These operate on complete 64-bit values rather than the legacy low word.
 op_add_i64:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -374,7 +457,9 @@ op_add_i64:
     jmp dispatch
 
 op_sub_i64:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -384,7 +469,9 @@ op_sub_i64:
     jmp dispatch
 
 op_mul_i64:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -394,7 +481,9 @@ op_mul_i64:
     jmp dispatch
 
 op_cmp_lt_i64:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -405,8 +494,488 @@ op_cmp_lt_i64:
     mov qword ptr [r13 + rcx*8 - 8], rax
     jmp dispatch
 
+
+; Additional full-width scalar operations.
+op_div_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov r8, qword ptr [r13 + rcx*8]
+    test r8, r8
+    jz err_div_zero
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp r8, -1
+    jne @F
+    mov rdx, 8000000000000000h
+    cmp rax, rdx
+    je err_invalid_bc
+@@:
+    cqo
+    idiv r8
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_mod_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov r8, qword ptr [r13 + rcx*8]
+    test r8, r8
+    jz err_div_zero
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp r8, -1
+    jne @F
+    mov rdx, 8000000000000000h
+    cmp rax, rdx
+    je err_invalid_bc
+@@:
+    cqo
+    idiv r8
+    mov qword ptr [r13 + rcx*8 - 8], rdx
+    jmp dispatch
+
+op_udiv_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov r8, qword ptr [r13 + rcx*8]
+    test r8, r8
+    jz err_div_zero
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    xor edx, edx
+    div r8
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_umod_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov r8, qword ptr [r13 + rcx*8]
+    test r8, r8
+    jz err_div_zero
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    xor edx, edx
+    div r8
+    mov qword ptr [r13 + rcx*8 - 8], rdx
+    jmp dispatch
+
+op_neg_i64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    neg rax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_i32_to_i64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_u32_to_i64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    mov eax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_cmp_eq_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    sete al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_cmp_ne_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setne al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_cmp_gt_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setg al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_cmp_le_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setle al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_cmp_ge_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setge al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_ucmp_lt_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setb al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_ucmp_gt_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    seta al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_ucmp_le_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setbe al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_ucmp_ge_i64:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    cmp rax, qword ptr [r13 + rcx*8]
+    setae al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_add:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    addsd xmm0, qword ptr [r13 + rcx*8]
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+op_f64_sub:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    subsd xmm0, qword ptr [r13 + rcx*8]
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+op_f64_mul:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    mulsd xmm0, qword ptr [r13 + rcx*8]
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+op_f64_div:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    divsd xmm0, qword ptr [r13 + rcx*8]
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+op_f64_cmp_eq:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    ucomisd xmm0, qword ptr [r13 + rcx*8]
+    sete al
+    setnp dl
+    and al, dl
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_cmp_ne:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    ucomisd xmm0, qword ptr [r13 + rcx*8]
+    setne al
+    setp dl
+    or al, dl
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_cmp_lt:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    ucomisd xmm0, qword ptr [r13 + rcx*8]
+    setb al
+    setnp dl
+    and al, dl
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_cmp_gt:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    ucomisd xmm0, qword ptr [r13 + rcx*8]
+    seta al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_cmp_le:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    ucomisd xmm0, qword ptr [r13 + rcx*8]
+    setbe al
+    setnp dl
+    and al, dl
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_cmp_ge:
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
+    jl err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    ucomisd xmm0, qword ptr [r13 + rcx*8]
+    setae al
+    movzx eax, al
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f64_neg:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, 8000000000000000h
+    xor qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_i64_to_f64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvtsi2sd xmm0, qword ptr [r13 + rcx*8 - 8]
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+op_f64_to_i64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvttsd2si rax, qword ptr [r13 + rcx*8 - 8]
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f32_to_f64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvtss2sd xmm0, dword ptr [r13 + rcx*8 - 8]
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+op_f64_to_f32:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvtsd2ss xmm0, qword ptr [r13 + rcx*8 - 8]
+    movd eax, xmm0
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_u64_to_f64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    test rax, rax
+    js u64_to_f64_large
+    cvtsi2sd xmm0, rax
+    jmp u64_to_f64_done
+u64_to_f64_large:
+    mov rdx, rax
+    and eax, 1
+    shr rdx, 1
+    or rdx, rax
+    cvtsi2sd xmm0, rdx
+    addsd xmm0, xmm0
+u64_to_f64_done:
+    movsd qword ptr [r13 + rcx*8 - 8], xmm0
+    jmp dispatch
+
+; Out of range, negative and NaN conversion inputs produce zero.
+op_f64_to_u64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    movsd xmm0, qword ptr [r13 + rcx*8 - 8]
+    xorpd xmm1, xmm1
+    ucomisd xmm0, xmm1
+    jp f64_to_u64_invalid
+    jb f64_to_u64_invalid
+    ucomisd xmm0, qword ptr [f64_two64]
+    jae f64_to_u64_invalid
+    ucomisd xmm0, qword ptr [f64_two63]
+    jb f64_to_u64_small
+    subsd xmm0, qword ptr [f64_two63]
+    cvttsd2si rax, xmm0
+    bts rax, 63
+    jmp f64_to_u64_done
+f64_to_u64_small:
+    cvttsd2si rax, xmm0
+    jmp f64_to_u64_done
+f64_to_u64_invalid:
+    xor eax, eax
+f64_to_u64_done:
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_i64_to_f32:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvtsi2ss xmm0, qword ptr [r13 + rcx*8 - 8]
+    movd eax, xmm0
+    movsxd rax, eax
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
+op_f32_to_i64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    movsxd rcx, r14d
+    cvttss2si rax, dword ptr [r13 + rcx*8 - 8]
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
 op_add:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -417,7 +986,9 @@ op_add:
     jmp dispatch
 
 op_sub:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -428,7 +999,9 @@ op_sub:
     jmp dispatch
 
 op_mul:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -439,7 +1012,9 @@ op_mul:
     jmp dispatch
 
 op_div:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     movsxd rcx, r14d
     mov ecx, dword ptr [r13 + rcx*8 - 8]   ; divisor (top)
@@ -448,6 +1023,11 @@ op_div:
     dec r14d
     movsxd rcx, r14d
     mov eax, dword ptr [r13 + rcx*8 - 8]   ; dividend
+    cmp eax, 80000000h
+    jne @F
+    cmp dword ptr [r13 + rcx*8], -1
+    je err_invalid_bc
+@@:
     cdq
     idiv dword ptr [r13 + rcx*8]
     movsxd rax, eax
@@ -455,7 +1035,9 @@ op_div:
     jmp dispatch
 
 op_mod:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     movsxd rcx, r14d
     mov ecx, dword ptr [r13 + rcx*8 - 8]
@@ -464,6 +1046,11 @@ op_mod:
     dec r14d
     movsxd rcx, r14d
     mov eax, dword ptr [r13 + rcx*8 - 8]
+    cmp eax, 80000000h
+    jne @F
+    cmp dword ptr [r13 + rcx*8], -1
+    je err_invalid_bc
+@@:
     cdq
     idiv dword ptr [r13 + rcx*8]
     movsxd rax, edx
@@ -471,7 +1058,7 @@ op_mod:
     jmp dispatch
 
 op_neg:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     mov eax, dword ptr [r13 + rcx*8 - 8]
@@ -483,7 +1070,9 @@ op_neg:
     ; ==================== UNSIGNED ====================
 
 op_udiv:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     movsxd rcx, r14d
     mov ecx, dword ptr [r13 + rcx*8 - 8]
@@ -499,7 +1088,9 @@ op_udiv:
     jmp dispatch
 
 op_umod:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     movsxd rcx, r14d
     mov ecx, dword ptr [r13 + rcx*8 - 8]
@@ -517,7 +1108,9 @@ op_umod:
     ; ==================== SIGNED COMPARISON ====================
 
 op_cmp_eq:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -530,7 +1123,9 @@ op_cmp_eq:
     jmp dispatch
 
 op_cmp_ne:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -543,7 +1138,9 @@ op_cmp_ne:
     jmp dispatch
 
 op_cmp_lt:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -556,7 +1153,9 @@ op_cmp_lt:
     jmp dispatch
 
 op_cmp_gt:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -569,7 +1168,9 @@ op_cmp_gt:
     jmp dispatch
 
 op_cmp_le:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -582,7 +1183,9 @@ op_cmp_le:
     jmp dispatch
 
 op_cmp_ge:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -597,7 +1200,9 @@ op_cmp_ge:
     ; ==================== UNSIGNED COMPARISON ====================
 
 op_ucmp_lt:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -610,7 +1215,9 @@ op_ucmp_lt:
     jmp dispatch
 
 op_ucmp_gt:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -623,7 +1230,9 @@ op_ucmp_gt:
     jmp dispatch
 
 op_ucmp_le:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -636,7 +1245,9 @@ op_ucmp_le:
     jmp dispatch
 
 op_ucmp_ge:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -649,10 +1260,10 @@ op_ucmp_ge:
     jmp dispatch
 
 op_not:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
-    cmp dword ptr [r13 + rcx*8 - 8], 0
+    cmp qword ptr [r13 + rcx*8 - 8], 0
     sete al
     movzx eax, al
     movsxd rax, eax
@@ -666,21 +1277,21 @@ op_jmp:
     jmp dispatch
 
 op_jmp_if_false:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d
-    cmp dword ptr [r13 + rcx*8], 0
+    cmp qword ptr [r13 + rcx*8], 0
     jne dispatch
     mov dword ptr [rsi + FRAME_IP], edx
     jmp dispatch
 
 op_jmp_if_true:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d
-    cmp dword ptr [r13 + rcx*8], 0
+    cmp qword ptr [r13 + rcx*8], 0
     je dispatch
     mov dword ptr [rsi + FRAME_IP], edx
     jmp dispatch
@@ -692,11 +1303,14 @@ op_call:
     jmp do_call
 
 op_call_indirect:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d
-    movsxd rax, dword ptr [r13 + rcx*8]
+    mov rax, qword ptr [r13 + rcx*8]
+    mov ecx, dword ptr [r12 + CTX_FUNCTION_COUNT]
+    cmp rax, rcx
+    jae err_invalid_func
 
 do_call:
     ; RAX = target function index
@@ -710,8 +1324,10 @@ do_call:
 
     ; Pop params from stack
     mov ecx, dword ptr [r8 + FUNC_PARAM_COUNT]
-    cmp r14d, ecx
-    jl err_stack_under
+    mov edx, r14d
+    sub edx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp edx, ecx
+    jb err_stack_under
     sub r14d, ecx
 
     ; Check frame limit
@@ -727,6 +1343,7 @@ do_call:
     ; Fill frame
     mov dword ptr [r9 + FRAME_FUNC_INDEX], eax
     mov dword ptr [r9 + FRAME_IP], 0
+    mov dword ptr [r9 + FRAME_STACK_BASE], r14d
     mov rdx, qword ptr [r12 + CTX_SP]
     mov qword ptr [r9 + FRAME_SAVED_SP], rdx
 
@@ -735,7 +1352,7 @@ do_call:
     test ecx, ecx
     jz call_no_frame_mem
 
-    ; Validate frame and the old four-byte parameter layout.
+    ; Validate and allocate the frame.
     test rbx, rbx
     jz err_stack_over
     cmp rdx, rcx
@@ -762,10 +1379,10 @@ call_no_frame_mem:
     mov qword ptr [r9 + FRAME_BASE_PTR], rdx
 
 call_copy_params:
-    ; Copy params: memory[base_ptr + i*4] = stack[sp_after_pop + i]
+    ; Copy complete eight-byte argument slots into the frame.
     mov ecx, dword ptr [r8 + FUNC_PARAM_COUNT]
     mov edx, ecx
-    shl rdx, 2
+    shl rdx, 3
     mov eax, dword ptr [r8 + FUNC_FRAME_SIZE]
     cmp rdx, rax
     ja err_invalid_bc
@@ -778,11 +1395,11 @@ call_copy_params:
 call_copy_loop:
     movsxd r10, r14d
     add r10d, eax
-    mov r10d, dword ptr [r13 + r10*8]
+    mov r10, qword ptr [r13 + r10*8]
 
     lea r11, [rbx + rdx]
     movsxd rdi, eax
-    mov dword ptr [r11 + rdi*4], r10d
+    mov qword ptr [r11 + rdi*8], r10
 
     inc eax
     cmp eax, ecx
@@ -799,13 +1416,15 @@ call_done:
 
 op_ret:
     xor eax, eax
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle op_ret_no_value
     dec r14d
     movsxd rcx, r14d
     mov rax, qword ptr [r13 + rcx*8]
 
 op_ret_no_value:
+    ; Discard all values left in this frame, preserving the caller's stack.
+    mov r14d, dword ptr [rsi + FRAME_STACK_BASE]
     ; Restore sp
     mov ecx, dword ptr [r12 + CTX_FRAME_COUNT]
     dec ecx
@@ -856,7 +1475,7 @@ op_syscall:
 
 op_halt:
     xor eax, eax
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle op_halt_no_val
     movsxd rcx, r14d
     mov eax, dword ptr [r13 + rcx*8 - 8]
@@ -869,7 +1488,7 @@ op_halt_no_val:
 
 ; 64-bit values use complete guest addresses and checked eight-byte accesses.
 op_load_64:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     test rbx, rbx
     jz err_invalid_local
@@ -886,7 +1505,7 @@ op_load_64:
     jmp dispatch
 
 op_load_u8:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     test rbx, rbx
@@ -904,7 +1523,7 @@ op_load_u8:
     jmp dispatch
 
 op_load_i8:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     test rbx, rbx
@@ -922,7 +1541,7 @@ op_load_i8:
     jmp dispatch
 
 op_load_32:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     test rbx, rbx
@@ -940,7 +1559,7 @@ op_load_32:
     jmp dispatch
 
 op_load_i16:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     test rbx, rbx
@@ -958,7 +1577,7 @@ op_load_i16:
     jmp dispatch
 
 op_load_u16:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     test rbx, rbx
@@ -978,7 +1597,9 @@ op_load_u16:
     ; ==================== MEMORY STORE ====================
 
 op_store_64:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     test rbx, rbx
     jz err_invalid_local
@@ -996,7 +1617,9 @@ op_store_64:
     jmp dispatch
 
 op_store_8:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1016,7 +1639,9 @@ op_store_8:
     jmp dispatch
 
 op_store_32:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1036,7 +1661,9 @@ op_store_32:
     jmp dispatch
 
 op_store_16:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1057,8 +1684,41 @@ op_store_16:
 
     ; ==================== MEMORY MISC ====================
 
+op_alloca_64:
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
+    jle err_stack_under
+    dec r14d
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8]
+    test rax, rax
+    jz err_invalid_local
+    add rax, 7
+    jc err_stack_over
+    and rax, -8
+    mov rdx, qword ptr [r12 + CTX_HEAP_TOP]
+    add rdx, 7
+    jc err_stack_over
+    and rdx, -8
+    mov r8, qword ptr [r12 + CTX_MEMORY_SIZE]
+    cmp rdx, r8
+    ja err_stack_over
+    sub r8, rdx
+    cmp rax, r8
+    ja err_stack_over
+    mov r8, qword ptr [r12 + CTX_SP]
+    cmp rdx, r8
+    ja err_stack_over
+    sub r8, rdx
+    cmp rax, r8
+    ja err_stack_over
+    add rax, rdx
+    mov qword ptr [r12 + CTX_HEAP_TOP], rax
+    mov qword ptr [r13 + rcx*8], rdx
+    inc r14d
+    jmp dispatch
+
 op_alloca:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1125,7 +1785,9 @@ op_load_local_addr:
     ; ==================== FLOAT ARITHMETIC ====================
 
 op_fadd:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1137,7 +1799,9 @@ op_fadd:
     jmp dispatch
 
 op_fsub:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1149,7 +1813,9 @@ op_fsub:
     jmp dispatch
 
 op_fmul:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1161,7 +1827,9 @@ op_fmul:
     jmp dispatch
 
 op_fdiv:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1175,7 +1843,9 @@ op_fdiv:
     ; ==================== FLOAT COMPARISON ====================
 
 op_fcmp_eq:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd r10, r14d
@@ -1190,7 +1860,9 @@ op_fcmp_eq:
     jmp dispatch
 
 op_fcmp_ne:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd r10, r14d
@@ -1205,7 +1877,9 @@ op_fcmp_ne:
     jmp dispatch
 
 op_fcmp_lt:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1218,7 +1892,9 @@ op_fcmp_lt:
     jmp dispatch
 
 op_fcmp_gt:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1231,7 +1907,9 @@ op_fcmp_gt:
     jmp dispatch
 
 op_fcmp_le:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1244,7 +1922,9 @@ op_fcmp_le:
     jmp dispatch
 
 op_fcmp_ge:
-    cmp r14d, 2
+    mov ecx, r14d
+    sub ecx, dword ptr [rsi + FRAME_STACK_BASE]
+    cmp ecx, 2
     jl err_stack_under
     dec r14d
     movsxd rcx, r14d
@@ -1259,7 +1939,7 @@ op_fcmp_ge:
     ; ==================== FLOAT CONVERSION ====================
 
 op_i2f:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     cvtsi2ss xmm0, dword ptr [r13 + rcx*8 - 8]
@@ -1269,7 +1949,7 @@ op_i2f:
     jmp dispatch
 
 op_f2i:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     movss xmm0, dword ptr [r13 + rcx*8 - 8]
@@ -1279,7 +1959,7 @@ op_f2i:
     jmp dispatch
 
 op_fneg:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     movsxd rcx, r14d
     movss xmm0, dword ptr [r13 + rcx*8 - 8]
@@ -1316,7 +1996,7 @@ op_load_local_32:
     jmp dispatch
 
 op_store_local_32:
-    test r14d, r14d
+    cmp r14d, dword ptr [rsi + FRAME_STACK_BASE]
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d

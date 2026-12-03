@@ -11,15 +11,52 @@
 #include <limits>
 
 static_assert(sizeof(int64_t) == 8);
-static_assert(sizeof(runtime::Frame) == 24);
+static_assert(sizeof(runtime::Frame) == 32);
 static_assert(offsetof(runtime::Frame, base_pointer) == 8);
 static_assert(offsetof(runtime::Frame, saved_sp) == 16);
+static_assert(offsetof(runtime::Frame, stack_base) == 24);
 static_assert(static_cast<int>(shared::vm::Opcode::ADD_I64) == 61);
 static_assert(static_cast<int>(shared::vm::Opcode::SUB_I64) == 62);
 static_assert(static_cast<int>(shared::vm::Opcode::MUL_I64) == 63);
 static_assert(static_cast<int>(shared::vm::Opcode::CMP_LT_I64) == 64);
 static_assert(static_cast<int>(shared::vm::Opcode::LOAD_64) == 65);
 static_assert(static_cast<int>(shared::vm::Opcode::STORE_64) == 66);
+static_assert(static_cast<int>(shared::vm::Opcode::DIV_I64) == 67);
+static_assert(static_cast<int>(shared::vm::Opcode::MOD_I64) == 68);
+static_assert(static_cast<int>(shared::vm::Opcode::UDIV_I64) == 69);
+static_assert(static_cast<int>(shared::vm::Opcode::UMOD_I64) == 70);
+static_assert(static_cast<int>(shared::vm::Opcode::NEG_I64) == 71);
+static_assert(static_cast<int>(shared::vm::Opcode::CMP_EQ_I64) == 72);
+static_assert(static_cast<int>(shared::vm::Opcode::CMP_NE_I64) == 73);
+static_assert(static_cast<int>(shared::vm::Opcode::CMP_GT_I64) == 74);
+static_assert(static_cast<int>(shared::vm::Opcode::CMP_LE_I64) == 75);
+static_assert(static_cast<int>(shared::vm::Opcode::CMP_GE_I64) == 76);
+static_assert(static_cast<int>(shared::vm::Opcode::UCMP_LT_I64) == 77);
+static_assert(static_cast<int>(shared::vm::Opcode::UCMP_GT_I64) == 78);
+static_assert(static_cast<int>(shared::vm::Opcode::UCMP_LE_I64) == 79);
+static_assert(static_cast<int>(shared::vm::Opcode::UCMP_GE_I64) == 80);
+static_assert(static_cast<int>(shared::vm::Opcode::I32_TO_I64) == 81);
+static_assert(static_cast<int>(shared::vm::Opcode::U32_TO_I64) == 82);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_ADD) == 83);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_SUB) == 84);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_MUL) == 85);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_DIV) == 86);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_NEG) == 87);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_CMP_EQ) == 88);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_CMP_NE) == 89);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_CMP_LT) == 90);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_CMP_GT) == 91);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_CMP_LE) == 92);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_CMP_GE) == 93);
+static_assert(static_cast<int>(shared::vm::Opcode::I64_TO_F64) == 94);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_TO_I64) == 95);
+static_assert(static_cast<int>(shared::vm::Opcode::F32_TO_F64) == 96);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_TO_F32) == 97);
+static_assert(static_cast<int>(shared::vm::Opcode::ALLOCA_64) == 98);
+static_assert(static_cast<int>(shared::vm::Opcode::U64_TO_F64) == 99);
+static_assert(static_cast<int>(shared::vm::Opcode::F64_TO_U64) == 100);
+static_assert(static_cast<int>(shared::vm::Opcode::I64_TO_F32) == 101);
+static_assert(static_cast<int>(shared::vm::Opcode::F32_TO_I64) == 102);
 static_assert(offsetof(runtime::ExecContext, stack) == 0);
 static_assert(offsetof(runtime::ExecContext, stack_top) == 8);
 static_assert(offsetof(runtime::ExecContext, frames) == 16);
@@ -51,14 +88,15 @@ namespace runtime {
             return;
         }
 
-        if (sp < 1) {
+        const int32_t base = ctx->frame_count > 0 ? ctx->frames[ctx->frame_count - 1].stack_base : 0;
+        if (sp - base < 1) {
             ctx->error_code = static_cast<int32_t>(ErrorCode::StackUnderflow);
             return;
         }
 
         const int32_t arg_count = std::bit_cast<int32_t>(static_cast<uint32_t>(stack[--sp]));
 
-        if (arg_count < 0 || sp < arg_count) {
+        if (arg_count < 0 || sp - base < arg_count) {
             ctx->error_code = static_cast<int32_t>(ErrorCode::StackUnderflow);
             return;
         }
@@ -178,6 +216,7 @@ namespace runtime {
         frame.function_index = module.entry_function;
         frame.instruction_pointer = 0;
         frame.saved_sp = ctx.sp;
+        frame.stack_base = 0;
 
         if (entry.frame_size > 0) {
             if (ctx.memory == nullptr || ctx.sp < entry.frame_size) {

@@ -17,6 +17,7 @@ namespace runtime {
         uint32_t instruction_pointer;
         uint64_t base_pointer;
         uint64_t saved_sp;
+        int32_t stack_base;
     };
 
     // Function bytecode container

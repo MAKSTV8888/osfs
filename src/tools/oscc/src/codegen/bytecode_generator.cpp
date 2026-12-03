@@ -125,11 +125,11 @@ namespace oscc::codegen {
         push_scope();
 
         for (const auto& parameter : function.parameters) {
-            // OSVM v2 copies arguments into four-byte slots, even for char
-            // and short. Local variable layout outside parameters is unchanged.
+            // The migrating VM passes each scalar in an eight-byte frame slot.
+            // Narrow parameters continue to read their low bytes.
             const uint32_t offset = declare_local(parameter.name, parameter.type);
-            if (_local_memory_top < offset + 4) {
-                _local_memory_top = offset + 4;
+            if (_local_memory_top < offset + 8) {
+                _local_memory_top = offset + 8;
             }
         }
 

@@ -23,10 +23,10 @@ int run_type_tests() {
         using shared::vm::Opcode;
         const auto ins = [](Opcode op, int32_t arg = 0) { return oscc::vm::make_instruction(op, arg); };
         const auto run = [](std::vector<oscc::vm::Instruction> code,
-                            std::vector<oscc::vm::Instruction> callee = {}) {
+                            std::vector<oscc::vm::Instruction> callee = {}, uint32_t params = 0) {
             oscc::vm::BytecodeModule module{};
             module.functions.push_back({ "main", std::move(code), 0, 0 });
-            if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), 0, 0 });
+            if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), params, params * 8 });
             oscc::codegen::ImageWriter writer;
             return run_image(writer.write_runtime_image(module, {}));
         };
@@ -73,6 +73,94 @@ int run_type_tests() {
             ins(Opcode::CALL, 1), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP),
             ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }, {
             ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit call preserves two full-width arguments", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64), ins(Opcode::DUP), ins(Opcode::CALL, 1),
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::DIV_I64), ins(Opcode::PUSH_CONST, INT32_MAX),
+            ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }, {
+            ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::LOAD_LOCAL_ADDR, 8),
+            ins(Opcode::LOAD_64), ins(Opcode::ADD_I64), ins(Opcode::RET) }, 2) == 1);
+        check("VM 64-bit division and modulo", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::PUSH_CONST, 7), ins(Opcode::DIV_I64), ins(Opcode::PUSH_CONST, 10),
+            ins(Opcode::MOD_I64), ins(Opcode::RET) }) == 8);
+        check("VM unsigned 64-bit division", run({ ins(Opcode::PUSH_CONST, -2),
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::UDIV_I64), ins(Opcode::PUSH_CONST, 0),
+            ins(Opcode::CMP_GT_I64), ins(Opcode::RET) }) == 1);
+        check("VM unsigned 64-bit remainder", run({ ins(Opcode::PUSH_CONST, -1),
+            ins(Opcode::PUSH_CONST, 10), ins(Opcode::UMOD_I64), ins(Opcode::RET) }) == 5);
+        check("VM 64-bit negation", run({ ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::ADD_I64), ins(Opcode::NEG_I64), ins(Opcode::PUSH_CONST, -2147483647),
+            ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM zero extends unsigned 32-bit values", run({ ins(Opcode::PUSH_CONST, -1),
+            ins(Opcode::U32_TO_I64), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::CMP_GT_I64), ins(Opcode::RET) }) == 1);
+        check("VM sign extends signed 32-bit values", run({ ins(Opcode::PUSH_CONST, -1),
+            ins(Opcode::U32_TO_I64), ins(Opcode::I32_TO_I64), ins(Opcode::PUSH_CONST, 0),
+            ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        struct Compare { Opcode op; int expected; };
+        const Compare comparisons[] = {
+            {Opcode::CMP_EQ_I64, 0}, {Opcode::CMP_NE_I64, 1}, {Opcode::CMP_LT_I64, 1},
+            {Opcode::CMP_GT_I64, 0}, {Opcode::CMP_LE_I64, 1}, {Opcode::CMP_GE_I64, 0},
+            {Opcode::UCMP_LT_I64, 0}, {Opcode::UCMP_GT_I64, 1},
+            {Opcode::UCMP_LE_I64, 0}, {Opcode::UCMP_GE_I64, 1}
+        };
+        for (const auto& c : comparisons) {
+            check(oscc::vm::opcode_to_string(c.op), run({ins(Opcode::PUSH_CONST, -1), ins(Opcode::PUSH_CONST, 1),
+                ins(c.op), ins(Opcode::RET)}) == c.expected);
+        }
+        check("VM 64-bit branch uses high bits", run({ins(Opcode::PUSH_CONST, INT32_MAX),
+            ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
+            ins(Opcode::JMP_IF_TRUE, 8), ins(Opcode::PUSH_CONST, 0), ins(Opcode::RET),
+            ins(Opcode::PUSH_CONST, 1), ins(Opcode::RET)}) == 1);
+        check("VM 64-bit allocation alignment", run({ins(Opcode::PUSH_CONST, 1), ins(Opcode::ALLOCA_64),
+            ins(Opcode::PUSH_CONST, 8), ins(Opcode::CMP_EQ_I64), ins(Opcode::RET)}) == 1);
+        check("VM 64-bit double arithmetic and conversions", run({ins(Opcode::PUSH_CONST, 21), ins(Opcode::I64_TO_F64),
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::I64_TO_F64), ins(Opcode::F64_MUL),
+            ins(Opcode::F64_TO_F32), ins(Opcode::F32_TO_F64), ins(Opcode::F64_TO_I64), ins(Opcode::RET)}) == 42);
+        check("VM unsigned 64-bit and double conversion across sign bit", run({
+            ins(Opcode::PUSH_CONST, INT32_MIN), ins(Opcode::U32_TO_I64), ins(Opcode::DUP),
+            ins(Opcode::MUL_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64), ins(Opcode::DUP),
+            ins(Opcode::U64_TO_F64), ins(Opcode::F64_TO_U64), ins(Opcode::CMP_EQ_I64), ins(Opcode::RET) }) == 1);
+        check("VM signed 64-bit and float conversion", run({ins(Opcode::PUSH_CONST, 42),
+            ins(Opcode::I64_TO_F32), ins(Opcode::F32_TO_I64), ins(Opcode::RET)}) == 42);
+        check("VM double addition subtraction and division", run({ins(Opcode::PUSH_CONST, 80), ins(Opcode::I64_TO_F64),
+            ins(Opcode::PUSH_CONST, 8), ins(Opcode::I64_TO_F64), ins(Opcode::F64_ADD),
+            ins(Opcode::PUSH_CONST, 4), ins(Opcode::I64_TO_F64), ins(Opcode::F64_SUB),
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::I64_TO_F64), ins(Opcode::F64_DIV),
+            ins(Opcode::F64_TO_I64), ins(Opcode::RET)}) == 42);
+        const Compare double_comparisons[] = {
+            {Opcode::F64_CMP_EQ, 0}, {Opcode::F64_CMP_NE, 1}, {Opcode::F64_CMP_LT, 1},
+            {Opcode::F64_CMP_GT, 0}, {Opcode::F64_CMP_LE, 1}, {Opcode::F64_CMP_GE, 0}
+        };
+        for (const auto& c : double_comparisons) {
+            check(oscc::vm::opcode_to_string(c.op), run({ins(Opcode::PUSH_CONST, -1), ins(Opcode::I64_TO_F64),
+                ins(Opcode::PUSH_CONST, 1), ins(Opcode::I64_TO_F64), ins(c.op), ins(Opcode::RET)}) == c.expected);
+        }
+        check("VM double ordered comparison", run({ins(Opcode::PUSH_CONST, 2), ins(Opcode::I64_TO_F64),
+            ins(Opcode::F64_NEG), ins(Opcode::PUSH_CONST, 1), ins(Opcode::I64_TO_F64),
+            ins(Opcode::F64_CMP_LT), ins(Opcode::RET)}) == 1);
+        check("VM double NaN comparison", run({ins(Opcode::PUSH_CONST, 0), ins(Opcode::I64_TO_F64),
+            ins(Opcode::DUP), ins(Opcode::F64_DIV), ins(Opcode::PUSH_CONST, 0), ins(Opcode::I64_TO_F64),
+            ins(Opcode::F64_CMP_LT), ins(Opcode::RET)}) == 0);
+        check("VM callee return preserves caller values", run({ins(Opcode::PUSH_CONST, 40), ins(Opcode::CALL, 1),
+            ins(Opcode::ADD), ins(Opcode::RET)}, {ins(Opcode::PUSH_CONST, 100), ins(Opcode::PUSH_CONST, 2), ins(Opcode::RET)}) == 42);
+        const auto frame_underflow = run({ins(Opcode::PUSH_CONST, 42), ins(Opcode::CALL, 1), ins(Opcode::RET)},
+            {ins(Opcode::POP), ins(Opcode::RET)});
+        check("VM callee cannot pop caller values", frame_underflow.status == RunStatus::VmError &&
+            frame_underflow.error_code == static_cast<int32_t>(runtime::ErrorCode::StackUnderflow));
+        const auto div_zero = run({ins(Opcode::PUSH_CONST, 1), ins(Opcode::PUSH_CONST, 0), ins(Opcode::DIV_I64), ins(Opcode::RET)});
+        check("VM 64-bit division by zero is reported", div_zero.status == RunStatus::VmError &&
+            div_zero.error_code == static_cast<int32_t>(runtime::ErrorCode::DivisionByZero));
+        const auto div_overflow = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::DUP), ins(Opcode::MUL_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
+            ins(Opcode::PUSH_CONST, -1), ins(Opcode::DIV_I64), ins(Opcode::RET)});
+        check("VM signed 64-bit division overflow is reported", div_overflow.status == RunStatus::VmError &&
+            div_overflow.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidBytecode));
+        const auto indirect = run({ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::ADD_I64), ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64),
+            ins(Opcode::CALL_INDIRECT), ins(Opcode::RET)});
+        check("VM indirect call rejects 64-bit invalid index", indirect.status == RunStatus::VmError &&
+            indirect.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidFunction));
         check("VM 32-bit operation resets upper bits", run({
             ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
             ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD), ins(Opcode::PUSH_CONST, 0),
@@ -107,7 +195,7 @@ int run_type_tests() {
                                  std::vector<oscc::vm::Instruction> callee = {}) {
                 oscc::vm::BytecodeModule module{};
                 module.functions.push_back({ "main", std::move(code), 0, 16 });
-                if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), 1, 4 });
+                if (!callee.empty()) module.functions.push_back({ "callee", std::move(callee), 1, 8 });
                 oscc::codegen::ImageWriter writer;
                 auto image = writer.write_runtime_image(module, {});
                 auto config = runtime::create_default_config();
@@ -130,6 +218,10 @@ int run_type_tests() {
                 ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_32), ins(Opcode::RET) },
                 { ins(Opcode::INC_LOCAL, 0), ins(Opcode::RET) });
             check("production VM call and local frame above 4 GiB", frame.success && frame.exit_code == 42);
+            const auto pointer_arg = run({ins(Opcode::PUSH_CONST, 8), ins(Opcode::ALLOCA_64), ins(Opcode::DUP),
+                ins(Opcode::PUSH_CONST, 42), ins(Opcode::STORE_64), ins(Opcode::CALL, 1), ins(Opcode::RET)},
+                {ins(Opcode::LOAD_LOCAL_ADDR, 0), ins(Opcode::LOAD_64), ins(Opcode::LOAD_64), ins(Opcode::RET)});
+            check("production VM passes pointer above 4 GiB through a call", pointer_arg.success && pointer_arg.exit_code == 42);
             const auto bridge = run({ ins(Opcode::PUSH_CONST, 0), ins(Opcode::SYSCALL, 1), ins(Opcode::RET) });
             check("legacy syscall rejects 64-bit memory size", !bridge.success && bridge.error_code == static_cast<int32_t>(runtime::ErrorCode::SyscallFailed));
 #if defined(_WIN32)

@@ -213,6 +213,114 @@ namespace oscc::vm {
         case shared::vm::Opcode::STORE_64:
             return "STORE_64";
 
+        case shared::vm::Opcode::DIV_I64:
+            return "DIV_I64";
+
+        case shared::vm::Opcode::MOD_I64:
+            return "MOD_I64";
+
+        case shared::vm::Opcode::UDIV_I64:
+            return "UDIV_I64";
+
+        case shared::vm::Opcode::UMOD_I64:
+            return "UMOD_I64";
+
+        case shared::vm::Opcode::NEG_I64:
+            return "NEG_I64";
+
+        case shared::vm::Opcode::CMP_EQ_I64:
+            return "CMP_EQ_I64";
+
+        case shared::vm::Opcode::CMP_NE_I64:
+            return "CMP_NE_I64";
+
+        case shared::vm::Opcode::CMP_GT_I64:
+            return "CMP_GT_I64";
+
+        case shared::vm::Opcode::CMP_LE_I64:
+            return "CMP_LE_I64";
+
+        case shared::vm::Opcode::CMP_GE_I64:
+            return "CMP_GE_I64";
+
+        case shared::vm::Opcode::UCMP_LT_I64:
+            return "UCMP_LT_I64";
+
+        case shared::vm::Opcode::UCMP_GT_I64:
+            return "UCMP_GT_I64";
+
+        case shared::vm::Opcode::UCMP_LE_I64:
+            return "UCMP_LE_I64";
+
+        case shared::vm::Opcode::UCMP_GE_I64:
+            return "UCMP_GE_I64";
+
+        case shared::vm::Opcode::I32_TO_I64:
+            return "I32_TO_I64";
+
+        case shared::vm::Opcode::U32_TO_I64:
+            return "U32_TO_I64";
+
+        case shared::vm::Opcode::F64_ADD:
+            return "F64_ADD";
+
+        case shared::vm::Opcode::F64_SUB:
+            return "F64_SUB";
+
+        case shared::vm::Opcode::F64_MUL:
+            return "F64_MUL";
+
+        case shared::vm::Opcode::F64_DIV:
+            return "F64_DIV";
+
+        case shared::vm::Opcode::F64_NEG:
+            return "F64_NEG";
+
+        case shared::vm::Opcode::F64_CMP_EQ:
+            return "F64_CMP_EQ";
+
+        case shared::vm::Opcode::F64_CMP_NE:
+            return "F64_CMP_NE";
+
+        case shared::vm::Opcode::F64_CMP_LT:
+            return "F64_CMP_LT";
+
+        case shared::vm::Opcode::F64_CMP_GT:
+            return "F64_CMP_GT";
+
+        case shared::vm::Opcode::F64_CMP_LE:
+            return "F64_CMP_LE";
+
+        case shared::vm::Opcode::F64_CMP_GE:
+            return "F64_CMP_GE";
+
+        case shared::vm::Opcode::I64_TO_F64:
+            return "I64_TO_F64";
+
+        case shared::vm::Opcode::F64_TO_I64:
+            return "F64_TO_I64";
+
+        case shared::vm::Opcode::F32_TO_F64:
+            return "F32_TO_F64";
+
+        case shared::vm::Opcode::F64_TO_F32:
+            return "F64_TO_F32";
+
+        case shared::vm::Opcode::ALLOCA_64:
+            return "ALLOCA_64";
+
+        case shared::vm::Opcode::U64_TO_F64:
+            return "U64_TO_F64";
+
+        case shared::vm::Opcode::F64_TO_U64:
+            return "F64_TO_U64";
+
+        case shared::vm::Opcode::I64_TO_F32:
+            return "I64_TO_F32";
+
+        case shared::vm::Opcode::F32_TO_I64:
+            return "F32_TO_I64";
+
         default:
             return "UNKNOWN";
         }
