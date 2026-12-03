@@ -206,6 +206,41 @@ int main() {
     value("sizeof long is 4", "int main() { return sizeof(long); }", 4);
     value("sizeof short is 2", "int main() { return sizeof(short); }", 2);
     rejected("sizeof in arithmetic is not yet supported", "int main() { return sizeof(int*) + 1; }", Stage::Unsupported);
+    target_value("sizeof padded struct", "struct Pair { char c; int i; short s; }; int main() { return sizeof(struct Pair); }", 12);
+    target_value("sizeof union", "union Choice { char c; int* p; }; int main() { return sizeof(union Choice); }", 8);
+    target_value("sizeof nested struct direct initializer",
+                 "union Choice { char c; int i; }; struct Box { char tag; union Choice choice; int* p; }; "
+                 "int main() { int n = sizeof(struct Box); return n; }", 16);
+    target_value("sizeof recursive pointer struct",
+                 "struct Node { struct Node* next; int value; }; int main() { return sizeof(struct Node); }", 16);
+    target_value("sizeof aggregate pointer", "struct Pair { char c; int i; }; int main() { return sizeof(struct Pair*); }", 8);
+    rejected("aggregate local still unsupported",
+             "struct Pair { char c; int i; }; int main() { struct Pair p; return 0; }", Stage::Unsupported);
+    rejected("sizeof aggregate arithmetic still unsupported",
+             "struct Pair { char c; int i; }; int main() { return sizeof(struct Pair) + 1; }", Stage::Unsupported);
+    rejected("enum member remains unsupported",
+             "enum Flag { First = 1 }; struct Box { enum Flag f; }; int main() { return sizeof(struct Box); }", Stage::Unsupported);
+    rejected("recursive aggregate by value remains unsupported",
+             "struct Cycle { struct Cycle next; }; int main() { return sizeof(struct Cycle); }", Stage::Unsupported);
+    rejected("unused invalid aggregate is not silently accepted",
+             "struct Empty { }; int main() { return 0; }", Stage::Unsupported);
+#if defined(_MSC_VER) && defined(_M_X64)
+    target_value("sizeof parsed struct vs MSVC", "struct Pair { char c; int i; short s; }; int main() { return sizeof(struct Pair); }", sizeof(NativePair));
+    target_value("sizeof parsed nested aggregate vs MSVC",
+                 "union Choice { char c; int i; }; struct Box { char tag; union Choice choice; int* p; }; "
+                 "int main() { return sizeof(struct Box); }", sizeof(NativeBox));
+#endif
+    // Exponential by-value type sizes exercise the int boundary without
+    // allocating the corresponding guest memory or relying on a huge source.
+    std::string large_types = "struct S0 { int value; }; ";
+    for (int i = 1; i <= 29; ++i) {
+        const std::string previous = "struct S" + std::to_string(i - 1);
+        large_types += "struct S" + std::to_string(i) + " { " + previous + " a; " + previous + " b; }; ";
+    }
+    target_value("sizeof aggregate below signed-int limit",
+                 large_types + "int main() { return sizeof(struct S28); }", uint64_t{1} << 30);
+    rejected("sizeof aggregate above signed-int limit",
+             large_types + "int main() { return sizeof(struct S29); }", Stage::Unsupported);
     value("signed char local", "int main() { char x = 255; return x; }", UINT64_MAX);
     value("narrow assignment expression", "int main() { char x = 0; return (x = 255); }", UINT64_MAX);
     value("signed short local", "int main() { short x = 65535; return x; }", UINT64_MAX);

@@ -193,8 +193,10 @@ parser, AST, semantic, codegen, `opcode.h`, MASM VM и reference VM.
   Указатель на incomplete type не требует развёртывать pointed-to layout.
   Тест `vm64_compiler_subset` дополнительно сравнивает пять разобранных AST
   с нативными struct/union через `sizeof`, `alignof` и `offsetof` под MSVC x64;
-  на остальных компиляторах этот oracle явно пропускается. Это не проверяет
-  и не исправляет production layout.
+  на остальных компиляторах этот oracle явно пропускается. Экспериментальный
+  AST → VM64 lowerer использует этот resolver для ограниченного `sizeof` типов
+  struct/union (подробности в `VM64_EXPERIMENT.md`), но не реализует объекты
+  и операции над ними. Это не проверяет и не исправляет production layout.
 - Production layout сейчас складывает поля подряд без C alignment/padding.
   Probe `struct P { char c; int i; short s; };` дал `sizeof == 7`;
   при 32-битных int/short типичный C layout требует 12.

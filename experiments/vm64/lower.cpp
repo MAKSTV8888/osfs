@@ -1,4 +1,5 @@
 #include "lower.h"
+#include "aggregate_resolver.h"
 
 #include <oscc/target_model/data_model.h>
 
@@ -87,8 +88,19 @@ namespace oscc::experiment {
             explicit Lowerer(const Program& source) : _source(source) {}
 
             bool lower(Vm64Subset& output, std::string& error) {
-                if (!_source.structs.empty() || !_source.unions.empty() || !_source.enums.empty()) {
-                    return fail(error, "top-level declarations outside the subset");
+                if (!_source.enums.empty()) return fail(error, "enum declarations are not supported");
+                // Aggregate declarations can supply types to sizeof only.
+                // Validate all definitions so unsupported by-value fields or
+                // cycles cannot silently become accepted declarations.
+                for (const auto& definition : _source.structs) {
+                    if (!definition) return fail(error, "invalid struct declaration");
+                    target::AggregateLayout layout;
+                    if (!resolve_aggregate_layout(_source, TypeKind::STRUCT, definition->name, layout, error)) return false;
+                }
+                for (const auto& definition : _source.unions) {
+                    if (!definition) return fail(error, "invalid union declaration");
+                    target::AggregateLayout layout;
+                    if (!resolve_aggregate_layout(_source, TypeKind::UNION, definition->name, layout, error)) return false;
                 }
                 if (_source.functions.empty() || _source.functions.size() > static_cast<size_t>(INT32_MAX)) {
                     return fail(error, "invalid function count");
@@ -279,11 +291,22 @@ namespace oscc::experiment {
                 // is admitted until the frontend models size_t correctly.
                 if (size.target_expr) return fail(error, "sizeof expression is not supported");
                 const Type& type = size.target_type;
-                if (type.pointer_depth == 0 && !numeric_scalar(type)) return fail(error, "unsupported sizeof type");
-                oscc::target::ScalarKind kind{};
-                if (!oscc::target::scalar_kind(type, kind)) return fail(error, "unsupported sizeof type");
-                const auto layout = oscc::target::msvc_x64_scalar_layout(kind);
-                emit(Opcode::PUSH_I32, static_cast<int32_t>(layout.size));
+                uint64_t byte_size = 0;
+                if (type.pointer_depth == 0 && (type.kind == TypeKind::STRUCT || type.kind == TypeKind::UNION)) {
+                    target::AggregateLayout layout;
+                    if (!resolve_aggregate_layout(_source, type.kind, type.struct_name, layout, error)) return false;
+                    byte_size = layout.size;
+                }
+                else {
+                    if (type.pointer_depth == 0 && !numeric_scalar(type)) return fail(error, "unsupported sizeof type");
+                    target::ScalarKind kind{};
+                    if (!target::scalar_kind(type, kind)) return fail(error, "unsupported sizeof type");
+                    byte_size = target::msvc_x64_scalar_layout(kind).size;
+                }
+                // Until sizeof has an unsigned 64-bit size_t type in the
+                // frontend, don't truncate or reinterpret large sizes as int.
+                if (byte_size > static_cast<uint64_t>(INT32_MAX)) return fail(error, "sizeof exceeds experimental int range");
+                emit(Opcode::PUSH_I32, static_cast<int32_t>(byte_size));
                 return true;
             }
 
