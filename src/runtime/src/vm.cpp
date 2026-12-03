@@ -14,6 +14,8 @@ static_assert(static_cast<int>(shared::vm::Opcode::ADD_I64) == 61);
 static_assert(static_cast<int>(shared::vm::Opcode::SUB_I64) == 62);
 static_assert(static_cast<int>(shared::vm::Opcode::MUL_I64) == 63);
 static_assert(static_cast<int>(shared::vm::Opcode::CMP_LT_I64) == 64);
+static_assert(static_cast<int>(shared::vm::Opcode::LOAD_64) == 65);
+static_assert(static_cast<int>(shared::vm::Opcode::STORE_64) == 66);
 static_assert(offsetof(runtime::ExecContext, stack) == 0);
 static_assert(offsetof(runtime::ExecContext, stack_top) == 8);
 static_assert(offsetof(runtime::ExecContext, frames) == 16);
@@ -119,7 +121,7 @@ namespace runtime {
         : _config(config),
         _stack(std::make_unique<int64_t[]>(MAX_STACK)),
         _frames(std::make_unique<Frame[]>(MAX_FRAMES)),
-        _globals(std::make_unique<int32_t[]>(MAX_GLOBALS)) {
+        _globals(std::make_unique<int64_t[]>(MAX_GLOBALS)) {
     }
 
     void VM::set_string_addresses(std::vector<uint32_t> addresses) {
@@ -133,7 +135,7 @@ namespace runtime {
     ExecResult VM::execute(const Module& module) {
         std::memset(_stack.get(), 0, sizeof(int64_t) * MAX_STACK);
         std::memset(_frames.get(), 0, sizeof(Frame) * MAX_FRAMES);
-        std::memset(_globals.get(), 0, sizeof(int32_t) * MAX_GLOBALS);
+        std::memset(_globals.get(), 0, sizeof(int64_t) * MAX_GLOBALS);
 
         if (module.functions == nullptr || module.function_count == 0) {
             return make_fail(static_cast<int32_t>(ErrorCode::InvalidBytecode));

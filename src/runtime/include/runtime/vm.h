@@ -27,7 +27,7 @@ namespace runtime {
         // Heap-backed buffers
         std::unique_ptr<int64_t[]> _stack;
         std::unique_ptr<Frame[]> _frames;
-        std::unique_ptr<int32_t[]> _globals;
+        std::unique_ptr<int64_t[]> _globals;
 
         // String addresses
         std::vector<uint32_t> _string_addresses;

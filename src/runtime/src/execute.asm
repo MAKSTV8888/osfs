@@ -132,6 +132,8 @@ OP_ADD_I64          equ 61
 OP_SUB_I64          equ 62
 OP_MUL_I64          equ 63
 OP_CMP_LT_I64       equ 64
+OP_LOAD_64          equ 65
+OP_STORE_64         equ 66
 
 ; External C++ bridge for syscall
 extern syscall_bridge: proc
@@ -237,12 +239,14 @@ jump_table:
     dq op_sub_i64
     dq op_mul_i64
     dq op_cmp_lt_i64
+    dq op_load_64
+    dq op_store_64
 
 execute_start:
     ; R12 = ctx*
     ; R13 = stack base (int64_t*)
     ; R14D = stack_top
-    ; R15 = globals (int32_t*)
+    ; R15 = globals (int64_t*)
     ; RBX = memory (uint8_t*)
     mov r12, rcx
     mov r13, qword ptr [r12 + CTX_STACK]
@@ -291,7 +295,7 @@ dispatch:
 
     ; ==================== DISPATCH (jump table) ====================
 
-    cmp eax, 64
+    cmp eax, 66
     ja err_invalid_op
     lea r10, [jump_table]
     jmp qword ptr [r10 + rax*8]
@@ -340,9 +344,8 @@ op_load_global:
     cmp r14d, MAX_STACK
     jge err_stack_over
     movsxd rcx, edx
-    mov eax, dword ptr [r15 + rcx*4]
+    mov rax, qword ptr [r15 + rcx*8]
     movsxd rcx, r14d
-    movsxd rax, eax
     mov qword ptr [r13 + rcx*8], rax
     inc r14d
     jmp dispatch
@@ -352,9 +355,9 @@ op_store_global:
     jle err_stack_under
     dec r14d
     movsxd rcx, r14d
-    mov eax, dword ptr [r13 + rcx*8]
+    mov rax, qword ptr [r13 + rcx*8]
     movsxd rcx, edx
-    mov dword ptr [r15 + rcx*4], eax
+    mov qword ptr [r15 + rcx*8], rax
     jmp dispatch
 
     ; ==================== ARITHMETIC ====================
@@ -856,6 +859,25 @@ op_halt_no_val:
 
     ; ==================== MEMORY LOAD ====================
 
+; 64-bit values use complete guest addresses and checked eight-byte accesses.
+; The current VMConfig still limits the memory size to 32 bits.
+op_load_64:
+    test r14d, r14d
+    jle err_stack_under
+    test rbx, rbx
+    jz err_invalid_local
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 8]
+    mov r8d, dword ptr [r12 + CTX_MEMORY_SIZE]
+    cmp rax, r8
+    ja err_invalid_local
+    sub r8, rax
+    cmp r8, 8
+    jb err_invalid_local
+    mov rax, qword ptr [rbx + rax]
+    mov qword ptr [r13 + rcx*8 - 8], rax
+    jmp dispatch
+
 op_load_u8:
     test r14d, r14d
     jle err_stack_under
@@ -912,6 +934,24 @@ op_load_u16:
     jmp dispatch
 
     ; ==================== MEMORY STORE ====================
+
+op_store_64:
+    cmp r14d, 2
+    jl err_stack_under
+    test rbx, rbx
+    jz err_invalid_local
+    movsxd rcx, r14d
+    mov rax, qword ptr [r13 + rcx*8 - 16]
+    mov rdx, qword ptr [r13 + rcx*8 - 8]
+    mov r8d, dword ptr [r12 + CTX_MEMORY_SIZE]
+    cmp rax, r8
+    ja err_invalid_local
+    sub r8, rax
+    cmp r8, 8
+    jb err_invalid_local
+    mov qword ptr [rbx + rax], rdx
+    sub r14d, 2
+    jmp dispatch
 
 op_store_8:
     cmp r14d, 2

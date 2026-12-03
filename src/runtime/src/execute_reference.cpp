@@ -80,7 +80,7 @@ namespace runtime {
                     fail(ErrorCode::InvalidLocalIndex); break;
                 }
                 if (op == Opcode::LOAD_GLOBAL) push(ctx->globals[operand]);
-                else if (need(1)) ctx->globals[operand] = low32(stack[--top]);
+                else if (need(1)) ctx->globals[operand] = stack[--top];
                 break;
 
             case Opcode::ADD_I64: case Opcode::SUB_I64: case Opcode::MUL_I64: case Opcode::CMP_LT_I64: {
@@ -213,6 +213,25 @@ namespace runtime {
                     push(static_cast<int32_t>(address));
                 }
                 break;
+            case Opcode::LOAD_64: {
+                if (!need(1)) break;
+                const uint64_t address = std::bit_cast<uint64_t>(stack[top - 1]);
+                uint64_t value = 0;
+                if (!linear_memory::read_le(ctx->memory, ctx->memory_size, address, 8, value)) {
+                    fail(ErrorCode::InvalidLocalIndex); break;
+                }
+                stack[top - 1] = std::bit_cast<int64_t>(value);
+                break;
+            }
+            case Opcode::STORE_64: {
+                if (!need(2)) break;
+                const uint64_t value = std::bit_cast<uint64_t>(stack[--top]);
+                const uint64_t address = std::bit_cast<uint64_t>(stack[--top]);
+                if (!linear_memory::write_le(ctx->memory, ctx->memory_size, address, 8, value)) {
+                    fail(ErrorCode::InvalidLocalIndex);
+                }
+                break;
+            }
             case Opcode::LOAD_8: case Opcode::LOAD_I8: case Opcode::LOAD_U8:
             case Opcode::LOAD_I16: case Opcode::LOAD_U16: case Opcode::LOAD_32: {
                 if (!need(1)) break;

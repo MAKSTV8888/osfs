@@ -87,6 +87,8 @@ namespace shared::vm {
         SUB_I64 = 62,
         MUL_I64 = 63,
         CMP_LT_I64 = 64,
+        LOAD_64 = 65,
+        STORE_64 = 66,
     };
 
 } // namespace shared::vm

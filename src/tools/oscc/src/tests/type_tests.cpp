@@ -39,6 +39,27 @@ int run_type_tests() {
             ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
             ins(Opcode::DUP), ins(Opcode::POP), ins(Opcode::PUSH_CONST, INT32_MAX),
             ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit memory store and load", run({
+            ins(Opcode::PUSH_CONST, 9), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1),
+            ins(Opcode::ADD_I64), ins(Opcode::STORE_64), ins(Opcode::PUSH_CONST, 9), ins(Opcode::LOAD_64),
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        const auto high_address = run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::PUSH_CONST, 2), ins(Opcode::MUL_I64), ins(Opcode::LOAD_64), ins(Opcode::RET) });
+        check("VM 64-bit memory rejects address above 4 GiB without narrowing",
+            high_address.status == RunStatus::VmError && high_address.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidLocalIndex));
+        const auto end_address = run({ ins(Opcode::PUSH_CONST, 65529), ins(Opcode::LOAD_64), ins(Opcode::RET) });
+        check("VM 64-bit memory rejects partially out-of-bounds access",
+            end_address.status == RunStatus::VmError && end_address.error_code == static_cast<int32_t>(runtime::ErrorCode::InvalidLocalIndex));
+        check("VM 64-bit value survives global store and load", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::STORE_GLOBAL, 0), ins(Opcode::LOAD_GLOBAL, 0), ins(Opcode::PUSH_CONST, INT32_MAX),
+            ins(Opcode::SWAP), ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }) == 1);
+        check("VM 64-bit global values use separate slots", run({
+            ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::PUSH_CONST, 1), ins(Opcode::ADD_I64),
+            ins(Opcode::STORE_GLOBAL, 0), ins(Opcode::PUSH_CONST, 7), ins(Opcode::STORE_GLOBAL, 1),
+            ins(Opcode::LOAD_GLOBAL, 0), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP),
+            ins(Opcode::CMP_LT_I64), ins(Opcode::LOAD_GLOBAL, 1), ins(Opcode::ADD), ins(Opcode::RET) }) == 8);
         check("VM 64-bit value survives function return", run({
             ins(Opcode::CALL, 1), ins(Opcode::PUSH_CONST, INT32_MAX), ins(Opcode::SWAP),
             ins(Opcode::CMP_LT_I64), ins(Opcode::RET) }, {

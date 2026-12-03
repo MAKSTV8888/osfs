@@ -207,6 +207,12 @@ namespace oscc::vm {
         case shared::vm::Opcode::CMP_LT_I64:
             return "CMP_LT_I64";
 
+        case shared::vm::Opcode::LOAD_64:
+            return "LOAD_64";
+
+        case shared::vm::Opcode::STORE_64:
+            return "STORE_64";
+
         default:
             return "UNKNOWN";
         }

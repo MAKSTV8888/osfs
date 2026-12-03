@@ -46,7 +46,7 @@ namespace runtime {
         int32_t frame_count;
 
         // Globals
-        int32_t* globals;
+        int64_t* globals;
 
         // Linear memory
         uint8_t* memory;
