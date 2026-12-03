@@ -24,6 +24,7 @@
     <ClCompile Include="src\vm64.cpp"><Filter>Исходные файлы</Filter></ClCompile>
     <ClCompile Include="src\vm64_image.cpp"><Filter>Исходные файлы</Filter></ClCompile>
     <ClCompile Include="src\vm64_api.cpp"><Filter>Исходные файлы</Filter></ClCompile>
+    <ClCompile Include="src\vm64_masm_api.cpp"><Filter>Исходные файлы</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\runtime\types.h">
@@ -52,5 +53,6 @@
     <MASM Include="src\execute.asm">
       <Filter>Исходные файлы</Filter>
     </MASM>
+    <MASM Include="src\vm64_masm.asm"><Filter>Исходные файлы</Filter></MASM>
   </ItemGroup>
 </Project>

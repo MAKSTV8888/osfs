@@ -16,6 +16,7 @@
     <ClCompile Include="src\vm64.cpp" />
     <ClCompile Include="src\vm64_image.cpp" />
     <ClCompile Include="src\vm64_api.cpp" />
+    <ClCompile Include="src\vm64_masm_api.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\runtime\exec_context.h" />
@@ -30,6 +31,7 @@
   </ItemGroup>
   <ItemGroup>
     <MASM Include="src\execute.asm" />
+    <MASM Include="src\vm64_masm.asm" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -78,7 +80,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PreprocessorDefinitions>
-        WIN32;_CRT_SECURE_NO_WARNINGS;_DEBUG;RUNTIME_EXPORTS;%(PreprocessorDefinitions)
+        WIN32;_CRT_SECURE_NO_WARNINGS;_DEBUG;RUNTIME_EXPORTS;OSFS_VM64_MASM;%(PreprocessorDefinitions)
       </PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(SolutionDir)src\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -97,7 +99,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <PreprocessorDefinitions>
-        WIN32;_CRT_SECURE_NO_WARNINGS;NDEBUG;RUNTIME_EXPORTS;%(PreprocessorDefinitions)
+        WIN32;_CRT_SECURE_NO_WARNINGS;NDEBUG;RUNTIME_EXPORTS;OSFS_VM64_MASM;%(PreprocessorDefinitions)
       </PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(SolutionDir)src\runtime\include;$(SolutionDir)src\shared\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>

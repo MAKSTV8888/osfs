@@ -70,6 +70,65 @@ int run_basic_tests() {
     }
 
     {
+        using namespace runtime::vm64;
+        uint8_t guest[256]{};
+        runtime::VM64Config config{};
+        config.memory_base = guest; config.memory_size = sizeof(guest);
+#if defined(_WIN32) && defined(_M_X64)
+        const auto compare = [&](const std::vector<Instruction>& code, const std::vector<Value>& constants,
+                                 runtime::VM64Config limits = {}) {
+            const std::array<Function, 1> functions{{ { code, 0, 0 } }};
+            std::vector<uint8_t> image;
+            if (encode_test_image({ functions, constants, 0 }, image) != ImageError::None) return false;
+            limits.memory_base = guest; limits.memory_size = sizeof(guest);
+            const auto expected = runtime::execute_experimental_vm64_image(image.data(), image.size(), limits);
+            const auto actual = runtime::execute_experimental_vm64_masm(image.data(), image.size(), limits);
+            return expected.status == actual.status && expected.detail == actual.detail && expected.value == actual.value;
+        };
+        const std::array<Opcode, 12> binary_ops{{ Opcode::ADD_I32, Opcode::SUB_I32, Opcode::MUL_I32,
+            Opcode::ADD_I64, Opcode::SUB_I64, Opcode::MUL_I64, Opcode::CMP_EQ, Opcode::CMP_NE,
+            Opcode::CMP_LT_I32, Opcode::CMP_LT_U32, Opcode::CMP_LT_I64, Opcode::CMP_LT_U64 }};
+        const std::array<Value, 8> edges{{ 0, 1, UINT64_MAX, 0x80000000ULL, 0xffffffffULL,
+            0x100000000ULL, 0x8000000000000000ULL, 0x7fffffffffffffffULL }};
+        bool binary_ok = true;
+        for (Opcode op : binary_ops) for (Value a : edges) for (Value b : edges) {
+            const std::vector<Instruction> code{ { Opcode::PUSH_POOL64, 0 }, { Opcode::PUSH_POOL64, 1 }, { op, 0 }, { Opcode::RET, 0 } };
+            if (!compare(code, { a, b })) binary_ok = false;
+        }
+        check("VM64 MASM stack arithmetic matches reference", binary_ok);
+        bool basic_ok = true;
+        basic_ok &= compare({ { Opcode::PUSH_I32, -1 }, { Opcode::RET, 0 } }, {});
+        basic_ok &= compare({ { Opcode::PUSH_U32, -1 }, { Opcode::HALT, 0 } }, {});
+        basic_ok &= compare({ { Opcode::PUSH_I32, 1 }, { Opcode::PUSH_I32, 41 }, { Opcode::SWAP, 0 },
+                              { Opcode::DUP, 0 }, { Opcode::POP, 0 }, { Opcode::ADD_I32, 0 }, { Opcode::RET, 0 } }, {});
+        basic_ok &= compare({ { Opcode::PUSH_I32, 0 }, { Opcode::NOT, 0 }, { Opcode::RET, 0 } }, {});
+        basic_ok &= compare({ { Opcode::PUSH_I32, 0 }, { Opcode::JMP_IF_FALSE, 4 }, { Opcode::PUSH_I32, 0 },
+                              { Opcode::RET, 0 }, { Opcode::PUSH_I32, 42 }, { Opcode::RET, 0 } }, {});
+        basic_ok &= compare({ { Opcode::PUSH_I32, 1 }, { Opcode::JMP_IF_TRUE, 4 }, { Opcode::PUSH_I32, 0 },
+                              { Opcode::RET, 0 }, { Opcode::PUSH_I32, 42 }, { Opcode::RET, 0 } }, {});
+        basic_ok &= compare({ { Opcode::JMP, 2 }, { Opcode::PUSH_I32, 0 }, { Opcode::PUSH_I32, 42 }, { Opcode::RET, 0 } }, {});
+        check("VM64 MASM stack and branches match reference", basic_ok);
+        runtime::VM64Config limited{}; limited.max_values = 1;
+        bool errors_ok = compare({ { Opcode::POP, 0 }, { Opcode::RET, 0 } }, {});
+        errors_ok &= compare({ { Opcode::PUSH_I32, 1 }, { Opcode::DUP, 0 }, { Opcode::RET, 0 } }, {}, limited);
+        errors_ok &= compare({ { Opcode::PUSH_I32, 1 } }, {});
+        limited = {}; limited.max_steps = 10;
+        errors_ok &= compare({ { Opcode::JMP, 0 } }, {}, limited);
+        check("VM64 MASM error and resource limits match reference", errors_ok);
+        const std::array<Instruction, 2> unsupported_code{{ { Opcode::PUSH_I32, 8 }, { Opcode::LOAD_64, 0 } }};
+        const std::array<Function, 1> unsupported_functions{{ { unsupported_code, 0, 0 } }};
+        std::vector<uint8_t> unsupported_image;
+        const bool encoded = encode_test_image({ unsupported_functions, {}, 0 }, unsupported_image) == ImageError::None;
+        const auto result = encoded ? runtime::execute_experimental_vm64_masm(unsupported_image.data(), unsupported_image.size(), config)
+                                    : runtime::VM64Result{ runtime::VM64Status::InvalidImage, 0, 0 };
+        check("VM64 MASM rejects unsupported memory opcode", result.status == runtime::VM64Status::UnsupportedProgram);
+#else
+        check("VM64 MASM reports unavailable on non-Windows hosts",
+            runtime::execute_experimental_vm64_masm(nullptr, 0, config).status == runtime::VM64Status::BackendUnavailable);
+#endif
+    }
+
+    {
         // The same exported API must not narrow guest addresses at 4 GiB.
         constexpr uint64_t high = 0x100000000ULL;
         constexpr size_t committed = 131072;

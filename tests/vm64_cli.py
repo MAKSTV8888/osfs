@@ -52,6 +52,22 @@ int main() { int x = 8; return calculate(&x, 5) + saved; }
         example = pathlib.Path(__file__).resolve().parents[1] / "examples" / "vm64_strings_and_callbacks.cp"
         self.assert_result(example.read_text(encoding="utf-8"), 42)
 
+    def test_masm_stack_subset_and_unsupported_program(self):
+        built = self.compile("int main() { return 40 + 2; }")
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        result = self.command("--experimental-vm64-run-masm", self.image)
+        if sys.platform == "win32":
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.strip(), "VM64 result: 42")
+            built = self.compile("int main() { int x = 42; return x; }")
+            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+            result = self.command("--experimental-vm64-run-masm", self.image)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unsupported", result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unavailable", result.stderr)
+
     def test_target_pointer_size(self):
         self.assert_result("int main() { return sizeof(int*); }", 8)
 

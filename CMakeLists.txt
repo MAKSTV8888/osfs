@@ -7,7 +7,12 @@ file(GLOB_RECURSE OSCC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/oscc/src/*.cpp")
 add_executable(oscc ${OSCC_SOURCES})
 target_compile_features(oscc PRIVATE cxx_std_20)
-add_library(runtime_reference STATIC src/runtime/src/vm.cpp src/runtime/src/execute_reference.cpp src/runtime/src/vm64_api.cpp)
+add_library(runtime_reference STATIC src/runtime/src/vm.cpp src/runtime/src/execute_reference.cpp src/runtime/src/vm64_api.cpp src/runtime/src/vm64_masm_api.cpp)
+if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
+    enable_language(ASM_MASM)
+    target_sources(runtime_reference PRIVATE src/runtime/src/vm64_masm.asm)
+    target_compile_definitions(runtime_reference PRIVATE OSFS_VM64_MASM)
+endif()
 target_compile_features(runtime_reference PRIVATE cxx_std_20)
 target_compile_definitions(runtime_reference PUBLIC RUNTIME_STATIC)
 target_include_directories(runtime_reference PUBLIC src/runtime/include src/shared/include)
@@ -17,7 +22,7 @@ target_include_directories(oscc PRIVATE
     src/runtime/include
     src/shared/include)
 
-# Experimental target VM; no compiler or production MASM integration yet.
+# Experimental target VM; no production compiler or full MASM integration yet.
 add_library(runtime64_reference STATIC src/runtime/src/vm64.cpp src/runtime/src/vm64_image.cpp)
 target_compile_features(runtime64_reference PRIVATE cxx_std_20)
 target_include_directories(runtime64_reference PUBLIC src/runtime/include)

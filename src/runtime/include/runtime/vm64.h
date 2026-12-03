@@ -1,8 +1,8 @@
 #pragma once
 
 // Experimental 64-bit reference core for the next guest ABI. It is not yet
-// connected to the production C+ compiler, image format, or Windows MASM VM.
-// An experimental AST bridge and TV64 serialization are available through
+// connected to the production C+ compiler, image format, or production MASM VM.
+// An experimental MASM subset, AST bridge and TV64 serialization are available through
 // explicit opt-in compiler commands; neither is a stable production ABI.
 #include <cstdint>
 #include <span>

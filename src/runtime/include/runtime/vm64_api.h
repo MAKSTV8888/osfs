@@ -15,7 +15,9 @@ namespace runtime {
         InvalidImage,
         ImageLimitExceeded,
         ExecutionFailed,
-        ResourceFailure
+        ResourceFailure,
+        BackendUnavailable,
+        UnsupportedProgram
     };
 
     struct VM64Config {
@@ -41,6 +43,13 @@ namespace runtime {
     // so overlapping image/guest buffers are supported. Size and resource
     // limits are validated; the image is not verified as safe or trustworthy.
     RUNTIME_API VM64Result execute_experimental_vm64_image(
+        const void* data, uint64_t size, const VM64Config& config) noexcept;
+
+    // Windows x64 MASM prototype. Only one zero-frame function and a limited
+    // set of stack/arithmetic/branch opcodes are accepted. Unsupported input
+    // is rejected before execution; no fallback to C++ reference is performed.
+    // Other platforms return BackendUnavailable. Not the production VM.
+    RUNTIME_API VM64Result execute_experimental_vm64_masm(
         const void* data, uint64_t size, const VM64Config& config) noexcept;
 
 } // namespace runtime

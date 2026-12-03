@@ -117,7 +117,7 @@ namespace {
         return 0;
     }
 
-    int run(const std::string& path) {
+    int run(const std::string& path, bool use_masm) {
         ImageLimits image_limits;
         image_limits.max_required_heap_end = guest_memory_size;
         std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -141,10 +141,16 @@ namespace {
         config.memory_base = memory.data();
         config.memory_size = memory.size();
         config.max_steps = max_steps;
-        const auto result = runtime::execute_experimental_vm64_image(bytes.data(), bytes.size(), config);
+        const auto result = use_masm
+            ? runtime::execute_experimental_vm64_masm(bytes.data(), bytes.size(), config)
+            : runtime::execute_experimental_vm64_image(bytes.data(), bytes.size(), config);
         if (result.status != runtime::VM64Status::Success) {
             if (result.status == runtime::VM64Status::ExecutionFailed)
                 std::cerr << "error: VM64 execution failed: " << runtime_error(static_cast<Error>(result.detail)) << '\n';
+            else if (result.status == runtime::VM64Status::BackendUnavailable)
+                std::cerr << "error: experimental VM64 MASM backend unavailable\n";
+            else if (result.status == runtime::VM64Status::UnsupportedProgram)
+                std::cerr << "error: program unsupported by experimental VM64 MASM subset\n";
             else
                 std::cerr << "error: invalid image or VM64 resource limit (status " << static_cast<int>(result.status) << ")\n";
             return 1;
@@ -156,12 +162,12 @@ namespace {
 
 int run_experimental_vm64_cli(int argc, char* argv[]) {
     const std::string mode = argv[1];
-    if (mode == "--experimental-vm64-run") {
+    if (mode == "--experimental-vm64-run" || mode == "--experimental-vm64-run-masm") {
         if (argc != 3) {
-            std::cerr << "usage: oscc --experimental-vm64-run <image.tv64>\n";
+            std::cerr << "usage: oscc " << mode << " <image.tv64>\n";
             return 1;
         }
-        return run(argv[2]);
+        return run(argv[2], mode == "--experimental-vm64-run-masm");
     }
     if (argc < 3) {
         std::cerr << "usage: oscc --experimental-vm64-compile <input.cp> -o <image.tv64> [--sysroot path]\n";

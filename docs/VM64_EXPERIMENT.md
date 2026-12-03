@@ -10,8 +10,9 @@ Last updated: 2026-12-02
 `runtime64_reference`, `vm64_tests`, `vm64_image_tests`.
 Экспериментальный мост `experiments/vm64/lower.*` доступен через явно
 обозначенные опциональные команды `oscc` и тест `vm64_compiler_tests`.
-Он не заменяет production codegen, linker, image format или Windows
-`execute.asm`. В runtime добавлена переходная функция
+Он не заменяет production codegen, linker, image format или старый Windows
+`execute.asm`. Добавлен начальный Windows x64 MASM subset для VM64 (см. ниже),
+но это ещё не полный MASM backend. В runtime добавлена переходная функция
 `execute_experimental_vm64_image` для TV64 через C++ reference VM; CLI запускает
 образ через неё. Она не принимает host calls и не определяет будущий контракт
 интринсиков или гипервызовов. Обычные `.app` и C+ тесты по-прежнему используют
@@ -111,7 +112,14 @@ mapping (если выделение недоступно, проверка пе
 ```text
 oscc --experimental-vm64-compile example.cp -o example.tv64 [--sysroot path]
 oscc --experimental-vm64-run example.tv64
+oscc --experimental-vm64-run-masm example.tv64
 ```
+
+Последняя команда доступна на Windows x64 только для раннего MASM subset: одна
+функция без локального кадра, stack ops, `int32`/`int64` add/sub/mul,
+сравнения, переходы и return. Память, вызовы, деление, float и host calls не
+реализованы. Неподдерживаемая программа отклоняется до исполнения без fallback
+на reference. Это не полная VM и не финальная ABI.
 
 Например, файл `example.cp` с содержимым `int main() { return sizeof(int*); }`
 после этих двух команд выводит `VM64 result: 8`. Более полный готовый пример
@@ -132,8 +140,8 @@ oscc --experimental-vm64-run example.tv64
 При ошибке компиляции существующий output не меняется; при ошибке записи файл
 может остаться частичным. Входной файл нельзя использовать как output.
 
-Это не `.app` и не запускается в ОС или MASM: запуск использует C++ reference
-VM64 через переходной API runtime, 4 МиБ гостевой памяти и предел 1 000 000
+Это не `.app` и не запускается в ОС. Обычная экспериментальная команда run
+использует C++ reference VM64 через переходной API runtime, 4 МиБ гостевой памяти и предел 1 000 000
 инструкций. API получает память и её 64-битный размер от host, проверяет
 ограничения образа и возвращает 64-битный результат или ошибку. Сигнатура и
 числовые коды экспериментальны, ещё не ABI ОС. Образ ограничен 16 МиБ по
