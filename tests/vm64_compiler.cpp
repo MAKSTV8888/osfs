@@ -358,7 +358,21 @@ int main() {
     check_aggregate("Node", TypeKind::STRUCT, 16, 8, { 0, 8 });
     check_aggregate("Two", TypeKind::STRUCT, 24, 4, { 0, 12 });
 
+    const auto incomplete_pointer_ast = analyzed_program(
+        "struct PointerOnly { struct Missing* p; int value; }; int main() { return 0; }", false);
+    oscc::target::AggregateLayout incomplete_pointer_layout;
+    std::string incomplete_pointer_error;
+    const bool incomplete_pointer_ok = incomplete_pointer_ast &&
+        oscc::experiment::resolve_aggregate_layout(*incomplete_pointer_ast, TypeKind::STRUCT, "PointerOnly",
+                                                   incomplete_pointer_layout, incomplete_pointer_error) &&
+        incomplete_pointer_layout.size == 16 && incomplete_pointer_layout.alignment == 8 &&
+        incomplete_pointer_layout.offsets == std::vector<uint64_t>{ 0, 8 };
+    if (incomplete_pointer_ok) ++passed;
+    else { std::cerr << "FAIL pointer member does not expand incomplete type\n"; ++failed; }
+
     const auto cycle_ast = analyzed_program("struct Cycle { struct Cycle next; }; int main() { return 0; }", false);
+    const auto mutual_cycle_ast = analyzed_program(
+        "struct A { union B b; }; union B { struct A a; }; int main() { return 0; }", false);
     const auto missing_ast = analyzed_program("struct Holder { struct Missing value; }; int main() { return 0; }", false);
     const auto duplicate_ast = analyzed_program("struct Dup { int a; }; struct Dup { int b; }; int main() { return 0; }", false);
     const auto enum_ast = analyzed_program("enum Flag { First = 1 }; struct EnumBox { enum Flag e; }; int main() { return 0; }", false);
@@ -373,6 +387,7 @@ int main() {
         else { std::cerr << "FAIL AST aggregate rejection " << label << '\n'; ++failed; }
     };
     rejected_aggregate("recursive by value", cycle_ast.get(), TypeKind::STRUCT, "Cycle", "recursive aggregate");
+    rejected_aggregate("mutual struct union cycle", mutual_cycle_ast.get(), TypeKind::STRUCT, "A", "recursive aggregate");
     rejected_aggregate("unknown member", missing_ast.get(), TypeKind::STRUCT, "Holder", "unknown aggregate");
     rejected_aggregate("duplicate type", duplicate_ast.get(), TypeKind::STRUCT, "Dup", "duplicate");
     rejected_aggregate("enum base type not modeled", enum_ast.get(), TypeKind::STRUCT, "EnumBox", "unsupported enum");
