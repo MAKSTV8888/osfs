@@ -329,7 +329,8 @@ int main() {
     uint8_t* region = nullptr;
 #if defined(_WIN32)
     region = static_cast<uint8_t*>(VirtualAlloc(nullptr, length, MEM_RESERVE, PAGE_NOACCESS));
-    if (region && !VirtualAlloc(region + high, 65536, MEM_COMMIT, PAGE_READWRITE)) {
+    if (region && (!VirtualAlloc(region, 65536, MEM_COMMIT, PAGE_READWRITE) ||
+                   !VirtualAlloc(region + high, 65536, MEM_COMMIT, PAGE_READWRITE))) {
         VirtualFree(region, 0, MEM_RELEASE);
         region = nullptr;
     }
@@ -337,7 +338,8 @@ int main() {
     void* mapping = mmap(nullptr, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (mapping != MAP_FAILED) {
         region = static_cast<uint8_t*>(mapping);
-        if (mprotect(region + high, 65536, PROT_READ | PROT_WRITE) != 0) {
+        if (mprotect(region, 65536, PROT_READ | PROT_WRITE) != 0 ||
+            mprotect(region + high, 65536, PROT_READ | PROT_WRITE) != 0) {
             munmap(region, length);
             region = nullptr;
         }
@@ -358,6 +360,17 @@ int main() {
         else {
             std::cerr << "FAIL compiled array above 4 GiB: stage=" << static_cast<int>(array_result.stage)
                 << " detail=" << array_result.message << '\n';
+            ++failed;
+        }
+        // A low-address global pointer must retain all 64 bits of a local
+        // address in the high frame, including when passed to another function.
+        const Outcome global_pointer_result = run(
+            "int* saved; int get(int* p) { return *p; } int main() { int x = 42; saved = &x; return get(saved); }",
+            { region, length }, false);
+        if (global_pointer_result.stage == Stage::Success && global_pointer_result.value == 42) ++passed;
+        else {
+            std::cerr << "FAIL global pointer to local above 4 GiB: stage=" << static_cast<int>(global_pointer_result.stage)
+                << " detail=" << global_pointer_result.message << '\n';
             ++failed;
         }
 #if defined(_WIN32)
