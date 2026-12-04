@@ -440,6 +440,21 @@ int main() {
         "int main() { return apply(add, 41); }",
         42
     );
+    target_value(
+        "scalar array typedef uses the same VM64 lowering as a direct array",
+        "typedef int Row[3]; int main(void) { Row a; a[1] = 42; return a[1]; }",
+        42
+    );
+    rejected(
+        "multidimensional array typedef remains outside VM64 subset",
+        "typedef int Matrix[2][3]; int main(void) { Matrix a; return a[0][0]; }",
+        Stage::Unsupported
+    );
+    rejected(
+        "callback array typedef remains outside VM64 subset",
+        "typedef int (*Callbacks[2])(int); int main(void) { Callbacks a; return 0; }",
+        Stage::Unsupported
+    );
     rejected(
         "function returning pointer to array remains outside VM64 subset",
         "int a[3]; int (*factory(void))[3] { return &a; } int main(void) { return 0; }",

@@ -183,6 +183,10 @@ namespace oscc::frontend {
                     return nullptr;
                 }
             }
+            if (!array_size && !inferred_array && !type.array_extents.empty() && !type.array_pointer_depth) {
+                array_size = type.array_extents.front();
+                type.array_extents.erase(type.array_extents.begin());
+            }
             if ((array_size || inferred_array) && type.array_pointer_depth) {
                 add_error("array of pointers to arrays is not supported", name_line, name_column);
                 return nullptr;

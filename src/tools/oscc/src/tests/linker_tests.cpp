@@ -234,6 +234,20 @@ int run_linker_tests() {
         auto b = compile_module("int (*factory(void))[2]; int main(void) { factory(); return 0; }");
         return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
     }());
+    check("linked typedef array parameter ABI matches direct declarator", [] {
+        auto a = compile_module(R"(
+            typedef int Matrix[2][3]; int sum(Matrix m) { return m[1][0]+m[1][1]+m[1][2]; }
+        )");
+        auto b = compile_module(R"(
+            int sum(int m[][3]); int main(void) { int m[2][3]={{1,2,3},{10,20,12}}; return sum(m); }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked typedef array global ABI matches direct declarator", [] {
+        auto a = compile_module("typedef int Row[3]; Row a={10,20,12};");
+        auto b = compile_module("extern int a[3]; int main(void) { return a[0]+a[1]+a[2]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
     check("linked pointer-to-array typedef and parameter", [] {
         auto a = compile_module(R"(
             typedef int (*Row)[3]; int sum(Row *p) { return (*p)[1][0]+(*p)[1][1]+(*p)[1][2]; }

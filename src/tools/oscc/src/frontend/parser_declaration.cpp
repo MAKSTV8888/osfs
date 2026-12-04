@@ -104,6 +104,11 @@ namespace oscc::frontend {
             // A parameter declared as a function is adjusted to a pointer to
             // function, just as an array parameter is adjusted to a pointer.
             if (!complete_declarator && check(TokenType::LPAREN)) {
+                if (!type.array_extents.empty() && !type.array_pointer_depth) {
+                    add_error("function cannot return an array type", _current_token.line, _current_token.column);
+                    parameters.clear();
+                    return parameters;
+                }
                 Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
                 fn_type.fn_return_type = std::make_shared<Type>(type);
                 if (!try_parse_function_pointer_type(fn_type)) {
@@ -129,6 +134,12 @@ namespace oscc::frontend {
                 if (!type.array_extents.empty()) {
                     ++type.array_pointer_depth;
                 }
+                complete_declarator = true;
+            }
+            if (!complete_declarator && !type.array_extents.empty() && !type.array_pointer_depth) {
+                type.array_extents.erase(type.array_extents.begin());
+                add_pointer(type);
+                if (!type.array_extents.empty()) ++type.array_pointer_depth;
             }
             if (type.kind == TypeKind::VOID && type.pointer_depth == 0) {
                 add_error("void must be the sole parameter", _current_token.line, _current_token.column);
@@ -217,8 +228,9 @@ namespace oscc::frontend {
         if (check(TokenType::RBRACKET)) inferred = true;
         else if (!parse_fixed_array_bound(outer)) return false;
         if (!expect(TokenType::RBRACKET)) return false;
+        if (!parse_array_extents(type)) return false;
         type.array_extents.insert(type.array_extents.begin(), outer);
-        return parse_array_extents(type);
+        return true;
     }
 
     bool Parser::parse_abstract_type_suffix(Type& type, bool& inferred) {
@@ -250,6 +262,10 @@ namespace oscc::frontend {
             return parse_array_extents(type);
         }
         if (check(TokenType::LPAREN)) {
+            if (!type.array_extents.empty() && !type.array_pointer_depth) {
+                add_error("function cannot return an array type", _current_token.line, _current_token.column);
+                return false;
+            }
             Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, pointer_qualifiers[0].first, false };
             fn_type.is_volatile = pointer_qualifiers[0].second;
             fn_type.fn_return_type = std::make_shared<Type>(type);
@@ -357,6 +373,10 @@ namespace oscc::frontend {
             return parse_array_extents(type);
         }
         if (check(TokenType::LPAREN)) {
+            if (!type.array_extents.empty() && !type.array_pointer_depth) {
+                add_error("function cannot return an array type", _current_token.line, _current_token.column);
+                return false;
+            }
             Type function{ TypeKind::FUNCTION_POINTER, 0, "", false, qualifiers[0].first, false };
             function.is_volatile = qualifiers[0].second;
             function.fn_return_type = std::make_shared<Type>(type);
@@ -410,6 +430,10 @@ namespace oscc::frontend {
             return parse_array_extents(type);
         }
         if (check(TokenType::LPAREN)) {
+            if (!type.array_extents.empty() && !type.array_pointer_depth) {
+                add_error("function cannot return an array type", _current_token.line, _current_token.column);
+                return false;
+            }
             Type function{ TypeKind::FUNCTION_POINTER, 0, "", false, qualifiers[0].first, false };
             function.is_volatile = qualifiers[0].second;
             function.fn_return_type = std::make_shared<Type>(type);
@@ -728,11 +752,13 @@ namespace oscc::frontend {
             add_error("array element type cannot be void", _current_token.line, _current_token.column);
             return false;
         }
+        std::vector<uint32_t> extents;
         while (match(TokenType::LBRACKET)) {
             uint32_t size = 0;
             if (!parse_fixed_array_bound(size) || !expect(TokenType::RBRACKET)) return false;
-            type.array_extents.push_back(size);
+            extents.push_back(size);
         }
+        type.array_extents.insert(type.array_extents.begin(), extents.begin(), extents.end());
         return true;
     }
 
@@ -849,7 +875,12 @@ namespace oscc::frontend {
             field.is_flexible_array = true;
             return parse_array_extents(field.type);
         }
-        return parse_field_array_bound(field.array_size) && parse_array_extents(field.type);
+        if (!parse_field_array_bound(field.array_size) || !parse_array_extents(field.type)) return false;
+        if (!field.array_size && !field.type.array_extents.empty() && !field.type.array_pointer_depth) {
+            field.array_size = field.type.array_extents.front();
+            field.type.array_extents.erase(field.type.array_extents.begin());
+        }
+        return true;
     }
 
     std::unique_ptr<StructDef> Parser::parse_struct_definition() {
@@ -1070,14 +1101,10 @@ namespace oscc::frontend {
             Type type = base_type;
             parse_pointer_declarator(type);
             std::string alias;
+            uint32_t array_size = 0;
+            bool inferred = false;
             if (is_parenthesized_pointer_declarator()) {
-                uint32_t array_size = 0;
-                bool inferred = false;
                 if (!parse_parenthesized_pointer_declarator(type, alias, array_size, inferred, false)) return false;
-                if (array_size || inferred) {
-                    add_error("typedef of array declarator is not supported", _current_token.line, _current_token.column);
-                    return false;
-                }
             } else {
                 if (!check(TokenType::IDENTIFIER)) {
                     add_error("expected alias name", _current_token.line, _current_token.column);
@@ -1085,7 +1112,21 @@ namespace oscc::frontend {
                 }
                 alias = _current_token.value;
                 advance();
+                if (!parse_function_pointer_array_suffix(type, array_size, inferred)) return false;
             }
+            if (inferred) {
+                add_error("incomplete array typedef is not supported", _current_token.line, _current_token.column);
+                return false;
+            }
+            if (array_size && type.array_pointer_depth) {
+                add_error("array of pointers to arrays is not supported", _current_token.line, _current_token.column);
+                return false;
+            }
+            if (array_size && type.kind == TypeKind::VOID && !type.pointer_depth) {
+                add_error("array element type cannot be void", _current_token.line, _current_token.column);
+                return false;
+            }
+            if (array_size) type.array_extents.insert(type.array_extents.begin(), array_size);
             if (!_local_type_scopes.empty()) {
                 if (_constant_shadow_scopes.back().count(alias))
                     add_error("typedef conflicts with variable in this scope", _current_token.line, _current_token.column);

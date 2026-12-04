@@ -270,7 +270,7 @@ namespace oscc::frontend {
 
     void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
-            const bool points_to_array_layer = type.array_pointer_depth != 0;
+            const bool points_to_array_layer = !type.array_extents.empty();
             add_pointer(type);
             if (points_to_array_layer) ++type.array_pointer_depth;
             while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
@@ -471,6 +471,11 @@ namespace oscc::frontend {
             }
 
             if (!parenthesized && check(TokenType::LPAREN)) {
+                if (!type.array_extents.empty() && !type.array_pointer_depth) {
+                    add_error("function cannot return an array type", name_line, name_column);
+                    recover_top_level();
+                    continue;
+                }
                 advance();
                 bool is_variadic = false;
                 auto parameters = parse_parameter_list(is_variadic);
@@ -532,6 +537,10 @@ namespace oscc::frontend {
                             valid = false;
                             break;
                         }
+                    }
+                    if (!array_size && !inferred_array && !type.array_extents.empty() && !type.array_pointer_depth) {
+                        array_size = type.array_extents.front();
+                        type.array_extents.erase(type.array_extents.begin());
                     }
                     if ((array_size || inferred_array) && type.array_pointer_depth) {
                         add_error("array of pointers to arrays is not supported", name_line, name_column);

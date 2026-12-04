@@ -1307,8 +1307,94 @@ int run_type_tests() {
         typedef int I; int main(void) { { typedef long I, *P; I n = 1; P p = &n; *p = 2; }
             I x = 42; return sizeof(x) == 4 ? x : 0; }
     )") == 42);
-    check("group typedef rejects array alias rather than guessing", compile_and_run(R"(
-        typedef int I, (*F[2])(int); int main(void) { return 0; }
+    check("group typedef supports function pointer array alias", compile_and_run(R"(
+        typedef int I, (*F[2])(int); int add(int n) { return n + 1; }
+        int main(void) { F funcs = {add,add}; return sizeof(funcs) == 16 ? funcs[1](41) : 0; }
+    )") == 42);
+    check("typedef array local initialization and sizeof", compile_and_run(R"(
+        typedef int A[3]; int main(void) { A a = {10,20,12};
+            return sizeof(A) == 12 && sizeof(a) == 12 ? a[0]+a[1]+a[2] : 0; }
+    )") == 42);
+    check("typedef multidimensional array preserves row ordering", compile_and_run(R"(
+        typedef int Matrix[2][3]; int main(void) { Matrix a = {{1,2,3},{10,20,12}};
+            return sizeof(a) == 24 && sizeof(a[1]) == 12 ? a[1][0]+a[1][1]+a[1][2] : 0; }
+    )") == 42);
+    check("typedef array reused with additional outer dimensions", compile_and_run(R"(
+        typedef int Row[3]; typedef Row Grid[2]; int main(void) { Grid a[2] = {
+            {{1,2,3},{4,5,6}}, {{7,8,9},{10,20,12}}};
+            return sizeof(a) == 48 ? a[1][1][0]+a[1][1][1]+a[1][1][2] : 0; }
+    )") == 42);
+    check("pointer to typedef array and pointer arithmetic", compile_and_run(R"(
+        typedef int Row[3]; int main(void) { Row a[2] = {{1,2,3},{10,20,12}}; Row *p = &a[0];
+            return sizeof(Row) == 12 && sizeof(p) == 8 ? p[1][0]+p[1][1]+p[1][2] : 0; }
+    )") == 42);
+    check("parameter using typedef multidimensional array adjusts", compile_and_run(R"(
+        typedef int Matrix[2][3]; int sum(Matrix a) { return a[1][0]+a[1][1]+a[1][2]; }
+        int main(void) { Matrix a = {{1,2,3},{10,20,12}}; return sum(a); }
+    )") == 42);
+    check("parameter array of typedef array adjusts", compile_and_run(R"(
+        typedef int Row[3]; int sum(Row a[2]) { return a[1][0]+a[1][1]+a[1][2]; }
+        int main(void) { Row a[2] = {{1,2,3},{10,20,12}}; return sum(a); }
+    )") == 42);
+    check("typedef array as structure field and array of fields", compile_and_run(R"(
+        typedef int Row[3]; struct S { int n; Row r[2]; };
+        int main(void) { struct S s = {0, {{1,2,3},{10,20,12}}};
+            return sizeof(s.r) == 24 ? s.r[1][0]+s.r[1][1]+s.r[1][2] : 0; }
+    )") == 42);
+    check("typedef array used as scalar struct field", compile_and_run(R"(
+        typedef int Row[3]; struct S { int n; Row r; };
+        int main(void) { struct S s = {0, {10,20,12}}; return s.r[0]+s.r[1]+s.r[2]; }
+    )") == 42);
+    check("pointer to typedef callback array indexes and calls", compile_and_run(R"(
+        typedef int (*Callbacks[2])(int); int f(int x) { return x + 1; }
+        int main(void) { Callbacks a = {f,f}; Callbacks *p = &a; return (*p)[1](41); }
+    )") == 42);
+    check("typedef callback array parameter adjusts to callback pointer", compile_and_run(R"(
+        typedef int (*Callbacks[2])(int); int f(int x) { return x + 1; }
+        int call(Callbacks a) { return a[1](41); }
+        int main(void) { Callbacks a = {f,f}; return call(a); }
+    )") == 42);
+    check("qualified array typedef cannot modify elements", compile_and_run(R"(
+        typedef int Row[3]; int main(void) { const Row a = {1,2,3}; a[0] = 5; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("array of pointer to array typedef is diagnosed", compile_and_run(R"(
+        typedef int Row[3]; int main(void) { Row *p[2]; return 0; }
+    )").status == RunStatus::ParseError);
+    check("abstract function returning array typedef is diagnosed", compile_and_run(R"(
+        typedef int Row[3]; int main(void) { return sizeof(Row (*)(void)); }
+    )").status == RunStatus::ParseError);
+    check("typedef array as compound literal", compile_and_run(R"(
+        typedef int Row[3]; int main(void) { int *p = (Row){10,20,12}; return p[0]+p[1]+p[2]; }
+    )") == 42);
+    check("function returning array typedef is rejected", compile_and_run(R"(
+        typedef int A[3]; A f(void); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("function pointer returning array typedef is rejected", compile_and_run(R"(
+        typedef int A[3]; A (*f)(void); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("typedef array sizeof and alignof in integer constant expressions", compile_and_run(R"(
+        typedef int A[2][3]; static_assert(sizeof(A) == 24); static_assert(alignof(A) == 4);
+        static_assert(sizeof(A[2]) == 48); int main(void) { A a; static_assert(sizeof(a) == 24); return 42; }
+    )") == 42);
+    check("typedef to pointer to array alias preserves both dimensions", compile_and_run(R"(
+        typedef int A[3]; typedef A (*P)[2]; int main(void) { A a[2] = {{1,2,3},{10,20,12}};
+            P p = &a; return (*p)[1][0]+(*p)[1][1]+(*p)[1][2]; }
+    )") == 42);
+    check("typedef array multidimensional string initializer", compile_and_run(R"(
+        typedef char Text[4]; int main(void) { Text s[2] = {"abc", "xyz"};
+            return sizeof(s) == 8 && s[0][1] == 'b' && s[1][2] == 'z' ? 42 : 0; }
+    )") == 42);
+    check("typedef const array elements cannot be modified", compile_and_run(R"(
+        typedef const int A[3]; int main(void) { A a = {1,2,3}; a[0] = 4; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("typedef array of void rejected at declaration", compile_and_run(R"(
+        typedef void A[3]; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("typedef array pointer incompatible dimensions rejected", compile_and_run(R"(
+        typedef int A[3]; int main(void) { int a[2]; A *p = &a; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("incomplete array typedef is diagnosed", compile_and_run(R"(
+        typedef int A[]; int main(void) { return 0; }
     )").status == RunStatus::ParseError);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
