@@ -368,6 +368,18 @@ namespace oscc::frontend {
             return make_token(TokenType::END_OF_FILE, "", start_line, start_column);
         }
 
+        // A C11 UTF-8 string prefix is part of the preprocessing token,
+        // including for macro stringification and token pasting.
+        if (current == 'u' && peek(1) == '8' && peek(2) == '"') {
+            advance();
+            advance();
+            Token token = string_literal();
+            token.value.insert(0, "u8");
+            token.line = start_line;
+            token.column = start_column;
+            return token;
+        }
+
         if (std::isalpha(static_cast<unsigned char>(current)) || current == '_') {
             return identifier_or_keyword();
         }

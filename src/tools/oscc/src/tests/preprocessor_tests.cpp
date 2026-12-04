@@ -286,6 +286,19 @@ int main() {
     check("macro argument count diagnosed", preprocess_fails("bad_macro96.cp", "wrong number of arguments"));
     write_test_file("bad_cond96.cp", "#if 1\n#else\n#else\n#endif\n");
     check("duplicate else diagnosed", preprocess_fails("bad_cond96.cp", "duplicate #else"));
+    write_test_file("utf8_string_prefix.cp", R"(
+        #define u8 99
+        #define STR(x) #x
+        #define JOIN(a,b) a ## b
+        int main(void) {
+            char *a=u8"ok"; char *b=JOIN(u8,"hi"); char *s=STR(u8"z");
+            return a[0]=='o' && b[0]=='h' && s[0]=='u' && s[1]=='8' &&
+                   s[2]=='"' && s[3]=='z' && s[4]=='"' && s[5]==0 ? 42 : 0;
+        }
+    )");
+    check("u8 strings are single preprocessing tokens", compile_file_and_run("utf8_string_prefix.cp") == 42);
+    write_test_file("utf8_include_operand.cp", "#if __has_include(u8\"x\")\n#endif\n");
+    check("u8 literal rejected as has_include operand", preprocess_fails("utf8_include_operand.cp", "invalid __has_include argument"));
     write_test_file("bad_paste96.cp", "#define CAT(a,b) a ## b\nint main() { return CAT(+, *); }\n");
     check("invalid paste diagnosed", preprocess_fails("bad_paste96.cp", "token paste"));
 

@@ -571,6 +571,7 @@ int main() {
         "int read(char* s) { return s[0]; } int main() { return read(\"A\"); }",
         65
     );
+    target_value("C11 u8 string literal", "int main() { char *p=u8\"hello\"; return p[1]; }", 101);
     target_value("string literal global", "char* text = \"hi\"; int main() { return text[1]; }", 105);
     target_value("string literal terminator", "int main() { char* text = \"a\"; return text[1]; }", 0);
     target_value(

@@ -39,10 +39,10 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > Совместимые повторные file-scope объявления, tentative definitions и
 > определения с `extern` объединяются; видимый тип массива учитывает порядок
 > исходного кода. Объявления функций через typedef внутри блока пока отклоняются.
-> [CI на `4129bcd`](https://github.com/MAKSTV8888/osfs/actions/runs/47449094557)
+> [CI на `ee6483d`](https://github.com/MAKSTV8888/osfs/actions/runs/47449762004)
 > прошёл Linux/reference и Windows/MSVC/MASM.
 > Полная совместимость со всеми C declarators не доказана.
-> Обычные строки поддерживают `\u`/`\U` как UTF-8.
+> Обычные и C11 `u8`-строки поддерживают `\u`/`\U` как UTF-8.
 > `sizeof` в ICE поддерживает поля struct/union, их массивы и доступ через
 > указатель, но не все выражения; неоднозначные случаи вывода границ, включая
 > union с агрегатными альтернативами, отклоняются, а не вычисляют неверный

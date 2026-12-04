@@ -329,6 +329,12 @@ int run_linker_tests() {
         auto b = compile_module("extern int a; int main(void) { return a; }");
         return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
     }());
+    check("linked u8 initialized array matches incomplete import", [] {
+        auto a = compile_module(R"(char text[]=u8"\u00e9!";)");
+        auto b = compile_module(R"(extern char text[]; int main(void) {
+            return (unsigned char)text[0]==0xc3 && (unsigned char)text[1]==0xa9 && text[2]=='!' ? 42 : 0; })");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
     check("linked extern incomplete array reads complete definition", [] {
         auto a = compile_module("int a[3]={10,20,12};");
         auto b = compile_module("extern int a[]; int main(void) { return a[0]+a[1]+a[2]; }");

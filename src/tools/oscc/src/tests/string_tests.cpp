@@ -22,6 +22,26 @@ int run_string_tests() {
         )");
         return result == 42 && get_output() == "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82";
     }());
+    check("C11 u8 string literals use UTF-8 bytes", compile_and_run(R"(
+        int main(void) { char a[]=u8"\u041f\U0001f600";
+            static_assert(sizeof(u8"\u041f\U0001f600")==7);
+            return sizeof(a)==7 && (unsigned char)a[0]==0xd0 && (unsigned char)a[1]==0x9f &&
+                (unsigned char)a[2]==0xf0 && (unsigned char)a[5]==0x80 ? 42 : 0; }
+    )") == 42);
+    check("u8 and ordinary adjacent literals concatenate", compile_and_run(R"(
+        int main(void) { char a[]="A" u8"\u00e9" "B"; return sizeof(a)==5 && a[0]=='A' &&
+            (unsigned char)a[1]==0xc3 && (unsigned char)a[2]==0xa9 && a[3]=='B' ? 42 : 0; }
+    )") == 42);
+    check("u8 numeric and embedded null escapes", compile_and_run(R"(
+        int main(void) { char a[]=u8"\377\x80\0x"; return sizeof(a)==5 &&
+            (unsigned char)a[0]==255 && (unsigned char)a[1]==128 && a[2]==0 && a[3]=='x' ? 42 : 0; }
+    )") == 42);
+    check("u8 invalid UCN rejected", compile_and_run(R"(
+        int main(void) { char *s=u8"\ud800"; return 0; }
+    )").status == RunStatus::ParseError);
+    check("u8 character literal remains unsupported in C11", compile_and_run(R"(
+        int main(void) { return u8'x'; }
+    )").status == RunStatus::ParseError);
     check("universal character names support scalar boundaries and concatenation", compile_and_run(R"(
         int main(void) { char a[] = "\u00a0\u07ff" "\u0800\uffff\U00010000\U0010ffff";
             return sizeof(a) == 19 && (unsigned char)a[0] == 0xc2 && (unsigned char)a[2] == 0xdf &&

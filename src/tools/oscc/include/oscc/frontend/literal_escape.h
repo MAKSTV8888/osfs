@@ -3,13 +3,15 @@
 #include <string>
 
 namespace oscc::frontend {
-    // Decode ordinary literals to target UTF-8 bytes. Numeric byte escapes
-    // remain single bytes; universal character names encode Unicode scalars.
+    // Decode ordinary and C11 u8 literals to target UTF-8 bytes. Numeric byte
+    // escapes remain single bytes; universal character names encode scalars.
     inline bool decode_literal(const std::string& raw, std::string& decoded) {
-        if (raw.size() < 2) {
+        const size_t prefix = raw.size() >= 3 && raw[0] == 'u' && raw[1] == '8' && raw[2] == '"' ? 2 : 0;
+        if (raw.size() < prefix + 2 || (raw[prefix] != '"' && raw[prefix] != '\'') ||
+            raw.back() != raw[prefix]) {
             return false;
         }
-        for (size_t i = 1; i + 1 < raw.size(); ++i) {
+        for (size_t i = prefix + 1; i + 1 < raw.size(); ++i) {
             if (raw[i] != '\\') {
                 decoded.push_back(raw[i]);
                 continue;

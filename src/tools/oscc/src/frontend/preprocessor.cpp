@@ -1738,7 +1738,8 @@ namespace oscc::frontend {
                 }
                 std::string path;
                 bool system = false;
-                if (arg.size() == 1 && arg[0].type == TokenType::STRING_LITERAL) {
+                if (arg.size() == 1 && arg[0].type == TokenType::STRING_LITERAL &&
+                    !arg[0].value.empty() && arg[0].value.front() == '"') {
                     path = arg[0].value.substr(1, arg[0].value.size() - 2);
                 }
                 else if (
