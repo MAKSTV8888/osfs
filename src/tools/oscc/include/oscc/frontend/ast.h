@@ -76,6 +76,10 @@ namespace oscc::frontend {
         bool is_null_pointer_constant = false;
     };
 
+    inline bool is_incomplete_array(const Type& type) {
+        return !type.array_extents.empty() && !type.array_pointer_depth && type.array_extents.front() == 0;
+    }
+
     inline uint32_t array_pointer_gap(const Type& type, std::size_t index) {
         return index < type.array_pointer_gaps.size() ? type.array_pointer_gaps[index] : 0;
     }

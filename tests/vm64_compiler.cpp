@@ -446,6 +446,11 @@ int main() {
         42
     );
     rejected(
+        "initialized incomplete array typedef remains outside VM64 subset",
+        "typedef int A[]; int main(void) { A a={10,20,12}; return a[0]+a[1]+a[2]; }",
+        Stage::Unsupported
+    );
+    rejected(
         "array of pointers to arrays remains outside VM64 subset",
         "int main(void) { int a[3]; int (*p[2])[3]; p[0]=&a; return 0; }",
         Stage::Unsupported

@@ -328,6 +328,26 @@ int run_struct_tests() {
         int f(int n) { return n; } struct S { int n; int (*fn[])(int); };
         int main(void) { struct S s = {1, {f}}; return 0; }
     )").status == RunStatus::SemanticError);
+    check("incomplete callback array typedef is flexible aggregate member", compile_and_run(R"(
+        typedef int (*Callbacks[])(int); struct S { int n; Callbacks callbacks; };
+        int main(void) { return sizeof(struct S)==8 ? 42 : 0; }
+    )") == 42);
+    check("incomplete array typedef is flexible aggregate member", compile_and_run(R"(
+        typedef int Values[]; struct S { int n; Values values; };
+        int main(void) { return sizeof(struct S)==4 ? 42 : 0; }
+    )") == 42);
+    check("sizeof dereferenced flexible typedef array is rejected", compile_and_run(R"(
+        typedef int Values[]; struct S { int n; Values values; };
+        int main(void) { struct S s; return sizeof(*(&s.values)); }
+    )").status == RunStatus::SemanticError);
+    check("address of flexible typedef array has pointer size", compile_and_run(R"(
+        typedef int Values[]; struct S { int n; Values values; };
+        int main(void) { struct S s; return sizeof(&s.values)==8 ? 42 : 0; }
+    )") == 42);
+    check("flexible array typedef must be last", compile_and_run(R"(
+        typedef int Values[]; struct S { int n; Values values; int last; };
+        int main(void) { return 0; }
+    )").status == RunStatus::SemanticError);
     check("flexible function pointer array sizeof is rejected", compile_and_run(R"(
         struct S { int n; int (*fn[])(int); }; int main(void) { struct S s; return sizeof(s.fn); }
     )").status == RunStatus::SemanticError);

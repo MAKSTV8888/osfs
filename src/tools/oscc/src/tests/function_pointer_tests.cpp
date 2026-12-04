@@ -204,6 +204,15 @@ int run_function_pointer_tests() {
         int main(void) { int a[2]; int (*p)[3] = &a; return 0; }
     )").status == RunStatus::SemanticError);
     // ---- Function Pointer ----
+    check("incomplete callback array typedef infers initializer bound", compile_and_run(R"(
+        typedef int (*Callbacks[])(int); int add(int x) { return x+1; }
+        int main(void) { Callbacks a = {add,add}; return sizeof(a)==16 ? a[1](41) : 0; }
+    )") == 42);
+    check("incomplete callback array typedef adjusts parameter", compile_and_run(R"(
+        typedef int (*Callbacks[])(int); int add(int x) { return x+1; }
+        int apply(Callbacks a) { return a[0](41); }
+        int main(void) { Callbacks a = {add}; return apply(a); }
+    )") == 42);
     check("function typedef declaration matches ordinary definition", compile_and_run(R"(
         typedef int Fn(int); Fn add; int add(int x) { return x+1; } int main(void) { return add(41); }
     )") == 42);

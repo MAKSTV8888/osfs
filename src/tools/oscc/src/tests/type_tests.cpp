@@ -1394,8 +1394,57 @@ int run_type_tests() {
     check("typedef array pointer incompatible dimensions rejected", compile_and_run(R"(
         typedef int A[3]; int main(void) { int a[2]; A *p = &a; return 0; }
     )").status == RunStatus::SemanticError);
-    check("incomplete array typedef is diagnosed", compile_and_run(R"(
-        typedef int A[]; int main(void) { return 0; }
+    check("incomplete array typedef object inferred from initializer", compile_and_run(R"(
+        typedef int A[]; int main(void) { A a = {10,20,12};
+            return sizeof(a)==12 ? a[0]+a[1]+a[2] : 0; }
+    )") == 42);
+    check("incomplete array typedef multidimensional inferred initializer", compile_and_run(R"(
+        typedef int Matrix[][2]; int main(void) { Matrix m = {{1,2},{20,22}};
+            return sizeof(m)==16 && sizeof(m[0])==8 ? m[1][0]+m[1][1] : 0; }
+    )") == 42);
+    check("incomplete character array typedef infers string size", compile_and_run(R"(
+        typedef char Text[]; int main(void) { Text s = "hello";
+            static_assert(sizeof(s)==6); return s[0]=='h' && s[4]=='o' && s[5]==0 ? 42 : 0; }
+    )") == 42);
+    check("incomplete array typedef respects designated bounds", compile_and_run(R"(
+        typedef int A[]; int main(void) { A a = {[3]=42};
+            static_assert(sizeof(a)==16); return a[3]; }
+    )") == 42);
+    check("incomplete array typedef mixed declarator group infers independently", compile_and_run(R"(
+        typedef int A[]; int main(void) { A a={20,22}, b={1,2,3};
+            return sizeof(a)==8 && sizeof(b)==12 ? a[0]+a[1] : 0; }
+    )") == 42);
+    check("incomplete array typedef composes and adjusts parameter", compile_and_run(R"(
+        typedef int A[]; typedef A B; int sum(B a) { return a[0]+a[1]+a[2]; }
+        int main(void) { B a = {10,20,12}; return sum(a); }
+    )") == 42);
+    check("incomplete array typedef compound literal infers bound", compile_and_run(R"(
+        typedef int A[]; int main(void) { int *a = (A){10,20,12};
+            return sizeof((A){10,20,12})==12 ? a[0]+a[1]+a[2] : 0; }
+    )") == 42);
+    check("incomplete array typedef object needs initializer", compile_and_run(R"(
+        typedef int A[]; int main(void) { A a; return 0; }
+    )").status == RunStatus::ParseError);
+    check("incomplete array typedef sizeof is rejected", compile_and_run(R"(
+        typedef int A[]; int main(void) { return sizeof(A); }
+    )").status == RunStatus::ParseError);
+    check("incomplete array typedef alignof is rejected", compile_and_run(R"(
+        typedef int A[]; int main(void) { return alignof(A); }
+    )").status == RunStatus::ParseError);
+    check("incomplete array typedef cannot form array element", compile_and_run(R"(
+        typedef int A[]; typedef A B[2]; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("incomplete array typedef cannot form variable array element", compile_and_run(R"(
+        typedef int A[]; int main(void) { A a[2]; return 0; }
+    )").status == RunStatus::ParseError);
+    check("incomplete void array typedef is rejected", compile_and_run(R"(
+        typedef void A[]; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("pointer to incomplete typedef array is diagnosed", compile_and_run(R"(
+        typedef int A[]; int main(void) { A *p; return 0; }
+    )").status == RunStatus::ParseError);
+    check("grouped pointer to incomplete typedef array is diagnosed", compile_and_run(R"(
+        typedef int A[]; int main(void) { A (*p); return 0; }
     )").status == RunStatus::ParseError);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";

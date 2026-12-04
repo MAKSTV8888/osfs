@@ -270,6 +270,8 @@ namespace oscc::frontend {
 
     void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
+            if (is_incomplete_array(type))
+                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
             const bool points_to_array_layer = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -590,6 +592,11 @@ namespace oscc::frontend {
                         valid = false;
                         break;
                     }
+                    if (!parenthesized && check(TokenType::LBRACKET) && is_incomplete_array(type)) {
+                        add_error("array element type cannot be incomplete", name_line, name_column);
+                        valid = false;
+                        break;
+                    }
                     if (!parenthesized && match(TokenType::LBRACKET)) {
                         if (check(TokenType::RBRACKET)) {
                             inferred_array = true;
@@ -611,6 +618,7 @@ namespace oscc::frontend {
                     }
                     if (!array_size && !inferred_array && !type.array_extents.empty() && !type.array_pointer_depth) {
                         array_size = type.array_extents.front();
+                        inferred_array = array_size == 0;
                         remove_outer_array(type);
                     }
                     Type object = type;

@@ -135,6 +135,11 @@ namespace oscc::frontend {
                 type = std::move(fn_type);
                 complete_declarator = true;
             }
+            if (!complete_declarator && check(TokenType::LBRACKET) && is_incomplete_array(type)) {
+                add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
+                parameters.clear();
+                return parameters;
+            }
             if (!complete_declarator && check(TokenType::LBRACKET) && type.is_function_type) {
                 add_error("array element type cannot be a function", _current_token.line, _current_token.column);
                 parameters.clear();
@@ -240,7 +245,14 @@ namespace oscc::frontend {
 
     bool Parser::parse_compound_array_type(Type& type, bool& inferred) {
         inferred = false;
-        if (!check(TokenType::LBRACKET)) return true;
+        if (!check(TokenType::LBRACKET)) {
+            inferred = is_incomplete_array(type);
+            return true;
+        }
+        if (is_incomplete_array(type)) {
+            add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
+            return false;
+        }
         if (type.is_function_type) {
             add_error("array element type cannot be a function", _current_token.line, _current_token.column);
             return false;
@@ -316,6 +328,10 @@ namespace oscc::frontend {
             return true;
         }
         for (const auto& qualifiers : pointer_qualifiers) {
+            if (is_incomplete_array(type)) {
+                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
+                return false;
+            }
             const bool has_arrays = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -437,6 +453,10 @@ namespace oscc::frontend {
             return true;
         }
         for (const auto& q : qualifiers) {
+            if (is_incomplete_array(type)) {
+                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
+                return false;
+            }
             const bool has_arrays = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -554,6 +574,10 @@ namespace oscc::frontend {
         for (size_t i = layers.size(); i > first;) {
             Layer& layer = layers[--i];
             if (layer.kind == Layer::Kind::Array) {
+                if (is_incomplete_array(type)) {
+                    add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
+                    return false;
+                }
                 if (type.is_function_type) {
                     add_error("array element type cannot be a function", _current_token.line, _current_token.column);
                     return false;
@@ -568,6 +592,10 @@ namespace oscc::frontend {
                 }
                 prepend_array(type, layer.extent);
             } else if (layer.kind == Layer::Kind::Pointer) {
+                if (is_incomplete_array(type)) {
+                    add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
+                    return false;
+                }
                 const bool has_arrays = !type.array_extents.empty();
                 if (type.is_function_type) type.is_function_type = false;
                 else {
@@ -666,6 +694,10 @@ namespace oscc::frontend {
             return true;
         }
         for (const auto& q : qualifiers) {
+            if (is_incomplete_array(type)) {
+                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
+                return false;
+            }
             const bool has_arrays = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -982,6 +1014,10 @@ namespace oscc::frontend {
     }
 
     bool Parser::parse_array_extents(Type& type) {
+        if (check(TokenType::LBRACKET) && is_incomplete_array(type)) {
+            add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
+            return false;
+        }
         if (check(TokenType::LBRACKET) && type.is_function_type) {
             add_error("array element type cannot be a function", _current_token.line, _current_token.column);
             return false;
@@ -1111,6 +1147,10 @@ namespace oscc::frontend {
             add_error("expected field name or unnamed bit-field", _current_token.line, _current_token.column);
             return false;
         }
+        if (check(TokenType::LBRACKET) && is_incomplete_array(field.type)) {
+            add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
+            return false;
+        }
         if (check(TokenType::LBRACKET) && _token_index < _tokens.size() &&
             _tokens[_token_index].type == TokenType::RBRACKET) {
             advance();
@@ -1121,6 +1161,7 @@ namespace oscc::frontend {
         if (!parse_field_array_bound(field.array_size) || !parse_array_extents(field.type)) return false;
         if (!field.array_size && !field.type.array_extents.empty() && !field.type.array_pointer_depth) {
             field.array_size = field.type.array_extents.front();
+            field.is_flexible_array = field.array_size == 0;
             remove_outer_array(field.type);
         }
         return true;
@@ -1369,7 +1410,13 @@ namespace oscc::frontend {
                     function_parameters = parse_parameter_list(variadic);
                     if (!expect(TokenType::RPAREN)) return false;
                     function_alias = true;
-                } else if (!parse_function_pointer_array_suffix(type, array_size, inferred)) return false;
+                } else {
+                    if (check(TokenType::LBRACKET) && is_incomplete_array(type)) {
+                        add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
+                        return false;
+                    }
+                    if (!parse_function_pointer_array_suffix(type, array_size, inferred)) return false;
+                }
             }
             if (function_alias) {
                 Type function{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
@@ -1379,19 +1426,15 @@ namespace oscc::frontend {
                 for (const auto& parameter : function_parameters) function.fn_param_types.push_back(parameter.type);
                 type = std::move(function);
             }
-            if (inferred) {
-                add_error("incomplete array typedef is not supported", _current_token.line, _current_token.column);
-                return false;
-            }
-            if (array_size && type.is_function_type) {
+            if ((array_size || inferred) && type.is_function_type) {
                 add_error("array element type cannot be a function", _current_token.line, _current_token.column);
                 return false;
             }
-            if (array_size && type.kind == TypeKind::VOID && !type.pointer_depth) {
+            if ((array_size || inferred) && type.kind == TypeKind::VOID && !type.pointer_depth) {
                 add_error("array element type cannot be void", _current_token.line, _current_token.column);
                 return false;
             }
-            if (array_size) prepend_array(type, array_size);
+            if (array_size || inferred) prepend_array(type, array_size);
             if (!_local_type_scopes.empty()) {
                 if (_constant_shadow_scopes.back().count(alias))
                     add_error("typedef conflicts with variable in this scope", _current_token.line, _current_token.column);

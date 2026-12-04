@@ -173,6 +173,10 @@ namespace oscc::frontend {
                 add_error("block function declarations through typedef are not supported", name_line, name_column);
                 return nullptr;
             }
+            if (!parenthesized && check(TokenType::LBRACKET) && is_incomplete_array(type)) {
+                add_error("array element type cannot be incomplete", name_line, name_column);
+                return nullptr;
+            }
             if (!parenthesized && match(TokenType::LBRACKET)) {
                 if (check(TokenType::RBRACKET)) {
                     inferred_array = true;
@@ -189,6 +193,7 @@ namespace oscc::frontend {
             }
             if (!array_size && !inferred_array && !type.array_extents.empty() && !type.array_pointer_depth) {
                 array_size = type.array_extents.front();
+                inferred_array = array_size == 0;
                 remove_outer_array(type);
             }
             if (!_constant_shadow_scopes.empty()) {

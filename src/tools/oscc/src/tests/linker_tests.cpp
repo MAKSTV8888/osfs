@@ -293,6 +293,16 @@ int run_linker_tests() {
         )");
         return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
     }());
+    check("linked incomplete array typedef parameter adjusts to pointer", [] {
+        auto a = compile_module("typedef int A[]; int sum(A a) { return a[0]+a[1]+a[2]; }");
+        auto b = compile_module("int sum(int *p); int main(void) { int a[3]={10,20,12}; return sum(a); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked global inferred through incomplete array typedef", [] {
+        auto a = compile_module("typedef int A[]; A a={10,20,12};");
+        auto b = compile_module("extern int a[3]; int main(void) { return a[0]+a[1]+a[2]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
     check("linked typedef array global ABI matches direct declarator", [] {
         auto a = compile_module("typedef int Row[3]; Row a={10,20,12};");
         auto b = compile_module("extern int a[3]; int main(void) { return a[0]+a[1]+a[2]; }");

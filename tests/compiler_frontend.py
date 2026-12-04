@@ -100,6 +100,40 @@ class CompilerFrontendTests(unittest.TestCase):
             'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
             'incompatible initializer type')
 
+    def test_incomplete_array_typedefs_all_modes(self):
+        self.source.write_text(
+            'typedef int A[]; typedef int Matrix[][2]; '
+            'int sum(A a) { return a[0]+a[1]+a[2]; } '
+            'int main(void) { A a={10,20,12}; Matrix b={{1,2},{3,4}}; '
+            'static_assert(sizeof(a)==12); return sum(a)+b[0][0]-1; }', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'typedef int A[]; int main(void) { A *p; return 0; }',
+            'pointer to incomplete array typedef is not supported')
+        self.assert_rejected_in_all_modes(
+            'typedef int A[]; typedef A B[2]; int main(void) { return 0; }',
+            'array element type cannot be incomplete')
+
+    def test_incomplete_array_typedef_inferred_bounds(self):
+        programs = []
+        for width in range(1, 5):
+            for count in range(1, 16):
+                name = f'A{width}_{count}'
+                values = ','.join('1' for _ in range(count))
+                size = ((count + width - 1) // width) * width * 4
+                programs.append(f'typedef int {name}[][{width}]; '
+                                f'int f{width}_{count}(void) {{ {name} a={{{values}}}; '
+                                f'static_assert(sizeof(a)=={size}); return 0; }}\n')
+        programs.append('int main(void) { return 0; }\n')
+        self.source.write_text(''.join(programs), encoding="utf-8")
+        result = self.run_compiler('--check', self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_recursive_declarators_all_modes(self):
         self.source.write_text(
             'typedef int F(int); int add(int n) { return n+1; }\n'

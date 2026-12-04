@@ -303,6 +303,9 @@ namespace oscc::semantic {
                     if (!lookup_variable_symbol(name, variable) && lookup_function(name, function))
                         report_error("sizeof cannot be applied to a function", node.line, node.column);
                 }
+                if (node.target_expr->is_array_object &&
+                    !compute_type_size(node.target_expr->array_object_type))
+                    report_error("sizeof requires a complete array type", node.line, node.column);
                 if (node.target_expr->kind == ExprKind::MEMBER_ACCESS &&
                     static_cast<const MemberAccessExpr&>(*node.target_expr).is_flexible_array)
                     report_error("sizeof cannot be applied to a flexible array member", node.line, node.column);
