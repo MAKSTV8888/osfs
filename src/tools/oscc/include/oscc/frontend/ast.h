@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -53,6 +54,12 @@ namespace oscc::frontend {
         // before these layers are tracked separately from pointers to elements.
         std::vector<uint32_t> array_extents;
         uint32_t array_pointer_depth = 0;
+        // Pointer levels between adjacent array layers, outermost first. Missing
+        // entries mean zero. Pointer levels after the innermost array are
+        // already accounted for by pointer_depth.
+        std::vector<uint32_t> array_pointer_gaps;
+        // A typedef may name a function itself rather than a pointer to one.
+        bool is_function_type = false;
 
         // Part of a function pointer signature; false for fixed-arity functions.
         bool fn_is_variadic = false;
@@ -68,6 +75,35 @@ namespace oscc::frontend {
         // of declared type identity or object ABI.
         bool is_null_pointer_constant = false;
     };
+
+    inline uint32_t array_pointer_gap(const Type& type, std::size_t index) {
+        return index < type.array_pointer_gaps.size() ? type.array_pointer_gaps[index] : 0;
+    }
+
+    // Add/remove an outer array layer without losing pointer levels between it
+    // and the next array layer. The caller must remove only an outer array.
+    inline void prepend_array(Type& type, uint32_t extent) {
+        type.array_pointer_gaps.resize(type.array_extents.size(), 0);
+        const uint32_t gap = type.array_extents.empty() ? 0 : type.array_pointer_depth;
+        type.array_pointer_gaps.insert(type.array_pointer_gaps.begin(), gap);
+        type.array_extents.insert(type.array_extents.begin(), extent);
+        type.array_pointer_depth = 0;
+    }
+
+    inline void remove_outer_array(Type& type) {
+        if (type.array_extents.empty()) return;
+        const uint32_t gap = array_pointer_gap(type, 0);
+        type.array_extents.erase(type.array_extents.begin());
+        if (!type.array_pointer_gaps.empty()) type.array_pointer_gaps.erase(type.array_pointer_gaps.begin());
+        type.array_pointer_depth = type.array_extents.empty() ? 0 : gap;
+    }
+
+    inline bool same_array_pointer_gaps(const Type& left, const Type& right) {
+        if (left.array_extents.size() != right.array_extents.size()) return false;
+        for (std::size_t i = 0; i + 1 < left.array_extents.size(); ++i)
+            if (array_pointer_gap(left, i) != array_pointer_gap(right, i)) return false;
+        return true;
+    }
 
     inline void add_pointer(Type& type) {
         if (type.pointer_depth) {

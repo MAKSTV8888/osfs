@@ -563,7 +563,7 @@ namespace oscc::codegen {
     uint32_t BytecodeGenerator::get_type_size(oscc::frontend::Type type) const {
         if (!type.array_extents.empty() && type.array_pointer_depth == 0) {
             const uint32_t count = type.array_extents.front();
-            type.array_extents.erase(type.array_extents.begin());
+            oscc::frontend::remove_outer_array(type);
             const uint64_t bytes = uint64_t{ count } * get_type_size(type);
             return bytes <= UINT32_MAX ? static_cast<uint32_t>(bytes) : 0;
         }
@@ -597,8 +597,8 @@ namespace oscc::codegen {
     }
 
     uint32_t BytecodeGenerator::get_type_alignment(oscc::frontend::Type type) const {
-        if (!type.array_extents.empty() && type.array_pointer_depth == 0) {
-            type.array_extents.clear();
+        while (!type.array_extents.empty() && type.array_pointer_depth == 0) {
+            oscc::frontend::remove_outer_array(type);
         }
         target::ScalarKind kind{};
         if (target::scalar_kind(type, kind)) {

@@ -207,13 +207,14 @@ namespace oscc::target {
                         }
                         member.bit_width = field.bit_width;
                     }
-                    if (field.type.array_pointer_depth == 0) {
-                        for (uint32_t extent : field.type.array_extents) {
-                            if (!extent || member.size > UINT64_MAX / extent) {
-                                return fail(error, "array field size overflow");
-                            }
-                            member.size *= extent;
+                    auto array_type = field.type;
+                    while (!array_type.array_extents.empty() && !array_type.array_pointer_depth) {
+                        const uint32_t extent = array_type.array_extents.front();
+                        if (!extent || member.size > UINT64_MAX / extent) {
+                            return fail(error, "array field size overflow");
                         }
+                        member.size *= extent;
+                        frontend::remove_outer_array(array_type);
                     }
                     if (field.array_size) {
                         if (member.size > UINT64_MAX / field.array_size) {

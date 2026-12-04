@@ -169,6 +169,10 @@ namespace oscc::frontend {
                 name = _current_token.value;
                 advance();
             }
+            if (type.is_function_type) {
+                add_error("block function declarations through typedef are not supported", name_line, name_column);
+                return nullptr;
+            }
             if (!parenthesized && match(TokenType::LBRACKET)) {
                 if (check(TokenType::RBRACKET)) {
                     inferred_array = true;
@@ -185,18 +189,14 @@ namespace oscc::frontend {
             }
             if (!array_size && !inferred_array && !type.array_extents.empty() && !type.array_pointer_depth) {
                 array_size = type.array_extents.front();
-                type.array_extents.erase(type.array_extents.begin());
-            }
-            if ((array_size || inferred_array) && type.array_pointer_depth) {
-                add_error("array of pointers to arrays is not supported", name_line, name_column);
-                return nullptr;
+                remove_outer_array(type);
             }
             if (!_constant_shadow_scopes.empty()) {
                 if (_local_type_scopes.back().count(name))
                     add_error("variable conflicts with typedef in this scope", name_line, name_column);
                 _constant_shadow_scopes.back().insert(name);
                 Type object = type;
-                if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
+                if (array_size || inferred_array) prepend_array(object, array_size);
                 _constant_object_scopes.back()[name] = object;
             }
             ExprPtr initializer;

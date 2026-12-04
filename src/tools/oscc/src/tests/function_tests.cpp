@@ -8,6 +8,33 @@ int run_function_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("parenthesized function parameter adjusts to callback", compile_and_run(R"(
+        int apply(int (f)(int), int x) { return f(x); } int add(int x) { return x+1; }
+        int main(void) { return apply(add,41); }
+    )") == 42);
+    check("parenthesized function name", compile_and_run(R"(
+        int (f)(int x) { return x+1; } int main(void) { return f(41); }
+    )") == 42);
+    check("function returns pointer to array of pointers to arrays", compile_and_run(R"(
+        int a[3]={10,20,12}; int (*rows[2])[3]={0,&a};
+        int (*(*factory(void))[2])[3] { return &rows; }
+        int main(void) { return (*(*factory())[1])[0]+(*(*factory())[1])[1]+(*(*factory())[1])[2]; }
+    )") == 42);
+    check("recursive function result matches typedef prototype", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2]; Grid *factory(void);
+        int a[3]={10,20,12}; Grid rows={0,&a}; int (*(*factory(void))[2])[3] { return &rows; }
+        int main(void) { return (*(*factory())[1])[0]+(*(*factory())[1])[1]+(*(*factory())[1])[2]; }
+    )") == 42);
+    check("function returns callback returning another callback", compile_and_run(R"(
+        int add(int x) { return x+1; } int (*choose(int x))(int) { return add; }
+        int (*(*factory(void))(int))(int) { return choose; }
+        int main(void) { return factory()(0)(41); }
+    )") == 42);
+    check("function returns pointer to callback array", compile_and_run(R"(
+        int f(int x) { return x+1; } int (*fn[2])(int)={0,f};
+        int (*(*factory(void))[2])(int) { return &fn; }
+        int main(void) { return (*factory())[1](41); }
+    )") == 42);
     check("grouped function returns pointer to array with parameters", compile_and_run(R"(
         int a[2][3] = {{1,2,3},{10,20,12}};
         int (((*factory(int n))))[3] { return &a[n]; }

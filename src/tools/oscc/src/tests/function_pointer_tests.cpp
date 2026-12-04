@@ -204,6 +204,72 @@ int run_function_pointer_tests() {
         int main(void) { int a[2]; int (*p)[3] = &a; return 0; }
     )").status == RunStatus::SemanticError);
     // ---- Function Pointer ----
+    check("function typedef declaration matches ordinary definition", compile_and_run(R"(
+        typedef int Fn(int); Fn add; int add(int x) { return x+1; } int main(void) { return add(41); }
+    )") == 42);
+    check("function typedef pointer and indirect call", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; }
+        int main(void) { Fn *p=add; Fn (*q)=p; return q(41); }
+    )") == 42);
+    check("function typedef parameter adjusts to pointer", compile_and_run(R"(
+        typedef int Fn(int); int apply(Fn fn, int n) { return fn(n); }
+        int add(int x) { return x+1; } int main(void) { return apply(add,41); }
+    )") == 42);
+    check("function typedef array of pointers", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; }
+        int main(void) { Fn *p[2] = {0,add}; return sizeof(p)==16 ? p[1](41) : 0; }
+    )") == 42);
+    check("grouped function typedef array of pointers", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; }
+        int main(void) { Fn (*p[2]) = {0,add}; return sizeof(p)==16 ? p[1](41) : 0; }
+    )") == 42);
+    check("function typedef return pointer", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; } Fn *factory(void) { return add; }
+        int main(void) { return factory()(41); }
+    )") == 42);
+    check("grouped function typedef declaration", compile_and_run(R"(
+        typedef int (Fn)(int); Fn f; int f(int x) { return x+1; } int main(void) { return f(41); }
+    )") == 42);
+    check("function typedef grouped pointer as field", compile_and_run(R"(
+        typedef int Fn(int); struct S { Fn (*f); }; int add(int x) { return x+1; }
+        int main(void) { struct S s={add}; return s.f(41); }
+    )") == 42);
+    check("function typedef grouped abstract pointer", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; }
+        int main(void) { static_assert(sizeof(Fn (*))==8); return ((Fn (*))add)(41); }
+    )") == 42);
+    check("function typedef grouped pointer return", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; } Fn (*factory(void)) { return add; }
+        int main(void) { return factory()(41); }
+    )") == 42);
+    check("function typedef cannot be returned by value", compile_and_run(R"(
+        typedef int Fn(int); Fn f(void); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("function typedef cannot be a parameter array element", compile_and_run(R"(
+        typedef int Fn(int); int apply(Fn f[2]); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("function typedef cannot form array of functions", compile_and_run(R"(
+        typedef int Fn(int); typedef Fn Bad[2]; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("grouped function typedef cannot be a structure field", compile_and_run(R"(
+        typedef int Fn(int); struct S { Fn (f); }; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof function designator is rejected", compile_and_run(R"(
+        typedef int Fn(int); Fn f; int main(void) { return sizeof(f); }
+    )").status == RunStatus::SemanticError);
+    check("sizeof function pointer object remains valid", compile_and_run(R"(
+        typedef int Fn(int); int add(int x) { return x+1; }
+        int main(void) { Fn *f=add; return sizeof(f)==8 ? f(41) : 0; }
+    )") == 42);
+    check("function typedef cannot be a structure field", compile_and_run(R"(
+        typedef int Fn(int); struct S { Fn f; }; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof function typedef is rejected", compile_and_run(R"(
+        typedef int Fn(int); int main(void) { return sizeof(Fn); }
+    )").status == RunStatus::ParseError);
+    check("alignof function typedef is rejected", compile_and_run(R"(
+        typedef int Fn(int); int main(void) { return alignof(Fn); }
+    )").status == RunStatus::ParseError);
     std::cout << "\n-- Function Pointer --\n";
 
     check("global function pointer initializer and call", compile_and_run(R"(

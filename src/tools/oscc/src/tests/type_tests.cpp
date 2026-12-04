@@ -1357,9 +1357,10 @@ int run_type_tests() {
     check("qualified array typedef cannot modify elements", compile_and_run(R"(
         typedef int Row[3]; int main(void) { const Row a = {1,2,3}; a[0] = 5; return 0; }
     )").status == RunStatus::SemanticError);
-    check("array of pointer to array typedef is diagnosed", compile_and_run(R"(
-        typedef int Row[3]; int main(void) { Row *p[2]; return 0; }
-    )").status == RunStatus::ParseError);
+    check("array of pointers to array typedef", compile_and_run(R"(
+        typedef int Row[3]; int main(void) { Row a = {10,20,12}; Row *p[2] = {0,&a};
+            return sizeof(p)==16 ? (*p[1])[0]+(*p[1])[1]+(*p[1])[2] : 0; }
+    )") == 42);
     check("abstract function returning array typedef is diagnosed", compile_and_run(R"(
         typedef int Row[3]; int main(void) { return sizeof(Row (*)(void)); }
     )").status == RunStatus::ParseError);

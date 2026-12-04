@@ -22,12 +22,11 @@ namespace oscc::frontend {
 
     inline bool constant_type_layout(const Program& program, Type type, bool alignment, uint64_t& out) {
         uint64_t count = 1;
-        if (!type.array_pointer_depth) {
-            for (uint32_t extent : type.array_extents) {
-                if (!extent || count > UINT64_MAX / extent) return false;
-                count *= extent;
-            }
-            type.array_extents.clear();
+        while (!type.array_extents.empty() && !type.array_pointer_depth) {
+            const uint32_t extent = type.array_extents.front();
+            if (!extent || count > UINT64_MAX / extent) return false;
+            count *= extent;
+            remove_outer_array(type);
         }
         target::ScalarKind scalar{};
         uint64_t size = 0, align = 0;
@@ -224,7 +223,7 @@ namespace oscc::frontend {
                 Type base{}, subscript{};
                 if (!index.base || !index.index || !self(self, *index.base, base) ||
                     !self(self, *index.index, subscript) || !constant_integer_type(subscript)) return false;
-                if (!base.array_extents.empty() && !base.array_pointer_depth) base.array_extents.erase(base.array_extents.begin());
+                if (!base.array_extents.empty() && !base.array_pointer_depth) remove_outer_array(base);
                 else if (base.pointer_depth) remove_pointer(base);
                 else return false;
                 type = base; return true;
@@ -236,7 +235,7 @@ namespace oscc::frontend {
                     return false;
                 if (binary.op == BinaryOp::COMMA) {
                     if (!right.array_extents.empty() && right.array_pointer_depth == 0) {
-                        right.array_extents.erase(right.array_extents.begin());
+                        remove_outer_array(right);
                         add_pointer(right);
                         if (!right.array_extents.empty()) ++right.array_pointer_depth;
                     }

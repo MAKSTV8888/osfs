@@ -62,7 +62,7 @@ namespace oscc::semantic {
             auto& node = const_cast<Expression&>(expression);
             node.is_array_object = true;
             node.array_object_type = object_type;
-            object_type.array_extents.erase(object_type.array_extents.begin());
+            oscc::frontend::remove_outer_array(object_type);
             add_pointer(object_type);
             if (!object_type.array_extents.empty()) {
                 ++object_type.array_pointer_depth;
@@ -268,7 +268,7 @@ namespace oscc::semantic {
             uint32_t count = 0;
             if (array) {
                 count = element.array_extents.front();
-                element.array_extents.erase(element.array_extents.begin());
+                oscc::frontend::remove_outer_array(element);
             }
             if (node.initializer) analyze_initializer(*node.initializer, element, count);
             if (array) return decay_array(object);
@@ -296,6 +296,13 @@ namespace oscc::semantic {
                 _in_unevaluated_operand = true;
                 const Type operand = analyze_expression(*node.target_expr);
                 _in_unevaluated_operand = previous;
+                if (node.target_expr->kind == ExprKind::IDENTIFIER) {
+                    const auto& name = static_cast<const IdentifierExpr&>(*node.target_expr).name;
+                    VariableSymbol variable{};
+                    FunctionSymbol function{};
+                    if (!lookup_variable_symbol(name, variable) && lookup_function(name, function))
+                        report_error("sizeof cannot be applied to a function", node.line, node.column);
+                }
                 if (node.target_expr->kind == ExprKind::MEMBER_ACCESS &&
                     static_cast<const MemberAccessExpr&>(*node.target_expr).is_flexible_array)
                     report_error("sizeof cannot be applied to a flexible array member", node.line, node.column);
@@ -351,9 +358,7 @@ namespace oscc::semantic {
                     auto& result = const_cast<Expression&>(expression);
                     result.is_array_object = true;
                     result.array_object_type = symbol.type;
-                    result.array_object_type.array_extents.insert(
-                        result.array_object_type.array_extents.begin(), symbol.array_size
-                    );
+                    prepend_array(result.array_object_type, symbol.array_size);
                 }
                 return variable_type;
             }
@@ -749,9 +754,7 @@ namespace oscc::semantic {
                     marked.array_object_type = field.type;
                     marked.array_object_type.is_const = field.type.is_const || object_type.is_const;
                     marked.array_object_type.is_volatile = field.type.is_volatile || object_type.is_volatile;
-                    marked.array_object_type.array_extents.insert(
-                        marked.array_object_type.array_extents.begin(), field.array_size
-                    );
+                    prepend_array(marked.array_object_type, field.array_size);
                     Type result = field.type;
                     result.is_const = result.is_const || object_type.is_const;
                     result.is_volatile = result.is_volatile || object_type.is_volatile;

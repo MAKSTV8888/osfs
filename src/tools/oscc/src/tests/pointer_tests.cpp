@@ -126,16 +126,123 @@ int run_pointer_tests() {
         int f(int n) { return n + 1; }
         int main(void) { int (*p)(int) = f; return (*(int (**)(int))&p)(41); }
     )") == 42);
-    check("typedef cannot bypass array-of-pointers-to-arrays diagnostic", [] {
-        for (const std::string& code : {
-            "typedef int (*Row)[3]; int main(void) { Row rows[2]; return 0; }",
-            "typedef int (*Row)[3]; Row rows[2]; int main(void) { return 0; }",
-            "typedef int (*Row)[3]; struct S { Row rows[2]; }; int main(void) { return 0; }",
-            "int main(void) { int (*rows[2])[3]; return 0; }"}) {
-            if (compile_and_run(code).status != RunStatus::ParseError) return false;
-        }
-        return true;
-    }());
+    check("array of pointers to arrays direct declaration", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}, b[3]={1,2,3}; int (*p[2])[3] = {&b,&a};
+            static_assert(sizeof(p)==16); static_assert(sizeof(p[0])==8);
+            static_assert(sizeof(*p[0])==12);
+            return (*p[1])[0]+(*p[1])[1]+(*p[1])[2]; }
+    )") == 42);
+    check("array of pointers to arrays pointer arithmetic", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}, b[3]={1,2,3}; int (*p[2])[3] = {&b,&a};
+            return (p+1)-p == 1 && (*(p+1)+1)-*(p+1) == 1 ? (*p[1])[0]+(*p[1])[1]+(*p[1])[2] : 0; }
+    )") == 42);
+    check("multidimensional arrays of pointers to arrays", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}; int (*p[2][3])[3] = {{0,0,0},{0,0,&a}};
+            return sizeof(p)==48 && sizeof(p[0])==24 && sizeof(p[1][2])==8 ?
+                (*p[1][2])[0]+(*p[1][2])[1]+(*p[1][2])[2] : 0; }
+    )") == 42);
+    check("array of pointers to arrays typedef and inferred bound", compile_and_run(R"(
+        typedef int (*Row)[3]; int main(void) { int a[3]={10,20,12}; Row p[] = {0,&a};
+            return sizeof(p)==16 && sizeof(*p[1])==12 ? (*p[1])[0]+(*p[1])[1]+(*p[1])[2] : 0; }
+    )") == 42);
+    check("array of pointers to arrays typedef with added dimensions", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2][3];
+        int main(void) { int a[3]={10,20,12}; Grid p = {{0,0,0},{0,0,&a}};
+            return sizeof(Grid)==48 && sizeof(p[0])==24 ? (*p[1][2])[0]+(*p[1][2])[1]+(*p[1][2])[2] : 0; }
+    )") == 42);
+    check("array of pointers to arrays as struct field", compile_and_run(R"(
+        typedef int (*Row)[3]; struct S { char x; Row p[2][3]; };
+        int main(void) { int a[3]={10,20,12}; struct S s = {0, {{0,0,0},{0,0,&a}}};
+            static_assert(sizeof(struct S)==56); return sizeof(s.p)==48 && sizeof(s.p[0])==24 ?
+                (*s.p[1][2])[0]+(*s.p[1][2])[1]+(*s.p[1][2])[2] : 0; }
+    )") == 42);
+    check("array of pointers to arrays as global", compile_and_run(R"(
+        int a[3]={10,20,12}; int (*p[2])[3] = {0,&a};
+        int main(void) { return sizeof(p)==16 ? (*p[1])[0]+(*p[1])[1]+(*p[1])[2] : 0; }
+    )") == 42);
+    check("array of pointers to arrays function parameter", compile_and_run(R"(
+        int value(int (*p[2])[3]) { return (*p[1])[0]+(*p[1])[1]+(*p[1])[2]; }
+        int main(void) { int a[3]={10,20,12}; int (*p[2])[3] = {0,&a}; return value(p); }
+    )") == 42);
+    check("pointer to array of pointers to array through typedef", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2];
+        int main(void) { int a[3]={10,20,12}; Grid p = {0,&a}; Grid *q = &p;
+            return sizeof(*q)==16 && sizeof((*q)[0])==8 ?
+                (*(*q)[1])[0]+(*(*q)[1])[1]+(*(*q)[1])[2] : 0; }
+    )") == 42);
+    check("incompatible array pointer element bounds rejected", compile_and_run(R"(
+        int main(void) { int a[2]; int (*p[1])[3] = {&a}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("multiple alternating pointer and array layers", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2]; typedef Grid *GridPtr; typedef GridPtr Many[2];
+        int main(void) { int a[3]={10,20,12}; Grid g={0,&a}; Many m={0,&g}; Many *p=&m;
+            static_assert(sizeof(Many)==16); static_assert(sizeof(*p)==16);
+            return sizeof(*m[1])==16 && sizeof((*m[1])[1])==8 && sizeof(*(*m[1])[1])==12 ?
+                (*(*m[1])[1])[0]+(*(*m[1])[1])[1]+(*(*m[1])[1])[2] : 0; }
+    )") == 42);
+    check("array of pointer-to-array compound literal", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2];
+        int main(void) { int a[3]={10,20,12}; Grid *p = &(Grid){0,&a};
+            return (*(*p)[1])[0]+(*(*p)[1])[1]+(*(*p)[1])[2]; }
+    )") == 42);
+    check("inferred multidimensional array of pointers to arrays with designators", compile_and_run(R"(
+        typedef int (*Row)[3]; int main(void) { int a[3]={10,20,12}; Row p[][2] = {[1][1]=&a, 0};
+            return sizeof(p)==48 && sizeof(p[1])==16 ? (*p[1][1])[0]+(*p[1][1])[1]+(*p[1][1])[2] : 0; }
+    )") == 42);
+    check("array pointer layer order affects prototype compatibility", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2]; int f(Grid *p);
+        typedef int *Ptrs[3]; typedef Ptrs Other[2]; int f(Other *p);
+        int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("array pointer layer order affects assignment compatibility", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Grid[2];
+        typedef int *Ptrs[3]; typedef Ptrs Other[2];
+        int main(void) { Grid g; Other *p = &g; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("parenthesized scalar declarators and typedefs", compile_and_run(R"(
+        typedef int (Number); int (global)=20; int main(void) { Number ((x))=22; return global+x; }
+    )") == 42);
+    check("parenthesized array and parameter names", compile_and_run(R"(
+        int sum(int (p)[3]) { return p[0]+p[1]+p[2]; }
+        int main(void) { int (a)[3]={10,20,12}; return sum(a); }
+    )") == 42);
+    check("nested abstract grouping pointer to array", compile_and_run(R"(
+        int main(void) { static_assert(sizeof(int ((*)[3]))==8); int a[3]={10,20,12};
+            return (*(int ((*)[3]))&a)[0]+(*(int ((*)[3]))&a)[1]+(*(int ((*)[3]))&a)[2]; }
+    )") == 42);
+    check("recursive direct pointer to array of pointers to arrays", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}; int (*rows[2])[3]={0,&a}; int (*(*p)[2])[3] = &rows;
+            return sizeof(*p)==16 && sizeof((*p)[1])==8 && sizeof(*(*p)[1])==12 ?
+                (*(*p)[1])[0]+(*(*p)[1])[1]+(*(*p)[1])[2] : 0; }
+    )") == 42);
+    check("recursive direct array of pointers to arrays of pointers to arrays", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}; int (*rows[2])[3]={0,&a}; int (*(*p[2])[2])[3] = {0,&rows};
+            return sizeof(p)==16 && sizeof(*p[1])==16 ?
+                (*(*p[1])[1])[0]+(*(*p[1])[1])[1]+(*(*p[1])[1])[2] : 0; }
+    )") == 42);
+    check("recursive abstract pointer to array of pointers to array", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}; int (*rows[2])[3]={0,&a};
+            static_assert(sizeof(int (*(*)[2])[3]) == 8);
+            return (*(*(int (*(*)[2])[3])&rows)[1])[0]+(*(*(int (*(*)[2])[3])&rows)[1])[1]+
+                   (*(*(int (*(*)[2])[3])&rows)[1])[2]; }
+    )") == 42);
+    check("recursive pointer to array of callbacks", compile_and_run(R"(
+        int f(int x) { return x+1; } int main(void) { int (*fn[2])(int) = {0,f};
+            int (*(*p)[2])(int) = &fn; return (*p)[1](41); }
+    )") == 42);
+    check("recursive typedef pointer to array of callbacks", compile_and_run(R"(
+        typedef int (*(*Fns)[2])(int); int f(int x) { return x+1; }
+        int main(void) { int (*fn[2])(int) = {0,f}; Fns p = &fn; return (*p)[1](41); }
+    )") == 42);
+    check("recursive declarator as parameter", compile_and_run(R"(
+        int sum(int (*(*p)[2])[3]) { return (*(*p)[1])[0]+(*(*p)[1])[1]+(*(*p)[1])[2]; }
+        int main(void) { int a[3]={10,20,12}; int (*rows[2])[3]={0,&a}; return sum(&rows); }
+    )") == 42);
+    check("recursive declarator as struct field", compile_and_run(R"(
+        struct S { int (*(*p)[2])[3]; }; int main(void) { int a[3]={10,20,12};
+            int (*rows[2])[3]={0,&a}; struct S s={&rows};
+            return (*(*s.p)[1])[0]+(*(*s.p)[1])[1]+(*(*s.p)[1])[2]; }
+    )") == 42);
     check("parameter array of pointer-to-array typedef adjusts correctly", compile_and_run(R"(
         typedef int (*Row)[3]; int value(Row p[]) { return (*p)[1][0] + (*p)[1][1] + (*p)[1][2]; }
         int main(void) { int a[2][3] = {{1,2,3},{10,20,12}}; Row r = a; return value(&r); }

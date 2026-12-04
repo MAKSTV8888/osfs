@@ -271,8 +271,11 @@ namespace oscc::frontend {
     void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
             const bool points_to_array_layer = !type.array_extents.empty();
-            add_pointer(type);
-            if (points_to_array_layer) ++type.array_pointer_depth;
+            if (type.is_function_type) type.is_function_type = false;
+            else {
+                add_pointer(type);
+                if (points_to_array_layer) ++type.array_pointer_depth;
+            }
             while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
                 if (match(TokenType::CONST)) type.is_const = true;
                 else if (match(TokenType::VOLATILE)) type.is_volatile = true;
@@ -412,7 +415,54 @@ namespace oscc::frontend {
             uint32_t name_line = _current_token.line;
             uint32_t name_column = _current_token.column;
             std::string name;
-            if (is_function_returning_pointer_declarator()) {
+            uint32_t array_size = 0;
+            bool inferred_array = false;
+            bool parsed_recursive = false;
+            if (is_recursive_pointer_declarator()) {
+                bool function_declarator = false, is_variadic = false;
+                std::vector<Parameter> parameters;
+                if (!parse_recursive_pointer_declarator(type, name, array_size, inferred_array, false,
+                                                         function_declarator, parameters, is_variadic)) {
+                    recover_top_level();
+                    continue;
+                }
+                if (function_declarator) {
+                    auto function = std::make_unique<Function>();
+                    function->return_type = type;
+                    function->is_static = is_static;
+                    function->name = std::move(name);
+                    function->parameters = std::move(parameters);
+                    function->is_variadic = is_variadic;
+                    function->line = name_line;
+                    function->column = name_column;
+                    if (match(TokenType::SEMICOLON)) {
+                        function->is_extern = true;
+                    } else {
+                        if (is_extern) {
+                            add_error("extern function definition is not supported", name_line, name_column);
+                            recover_top_level();
+                            continue;
+                        }
+                        function->is_extern = false;
+                        ConstantScope parameter_scope(*this);
+                        for (const auto& parameter : function->parameters) {
+                            if (!parameter.name.empty()) {
+                                _constant_shadow_scopes.back().insert(parameter.name);
+                                _constant_object_scopes.back()[parameter.name] = parameter.type;
+                            }
+                        }
+                        function->body = parse_block_statement();
+                        if (!function->body) {
+                            recover_top_level();
+                            continue;
+                        }
+                    }
+                    program->functions.push_back(std::move(function));
+                    continue;
+                }
+                parsed_recursive = true;
+            }
+            if (!parsed_recursive && is_function_returning_pointer_declarator()) {
                 std::vector<Parameter> parameters;
                 bool is_variadic = false;
                 if (!parse_function_returning_pointer_declarator(type, name, parameters, is_variadic)) {
@@ -452,15 +502,13 @@ namespace oscc::frontend {
                 program->functions.push_back(std::move(function));
                 continue;
             }
-            uint32_t array_size = 0;
-            bool inferred_array = false;
-            bool parenthesized = is_parenthesized_pointer_declarator();
-            if (parenthesized) {
+            bool parenthesized = parsed_recursive || is_parenthesized_pointer_declarator();
+            if (parenthesized && !parsed_recursive) {
                 if (!parse_parenthesized_pointer_declarator(type, name, array_size, inferred_array, false)) {
                     recover_top_level();
                     continue;
                 }
-            } else {
+            } else if (!parenthesized) {
                 if (!check(TokenType::IDENTIFIER)) {
                     add_error("expected identifier", _current_token.line, _current_token.column);
                     recover_top_level();
@@ -470,8 +518,26 @@ namespace oscc::frontend {
                 advance();
             }
 
+            if (type.is_function_type && !check(TokenType::LPAREN) && !check(TokenType::LBRACKET)) {
+                auto function = std::make_unique<Function>();
+                function->is_static = is_static;
+                function->return_type = *type.fn_return_type;
+                function->name = std::move(name);
+                function->is_extern = true;
+                function->is_variadic = type.fn_is_variadic;
+                function->line = name_line;
+                function->column = name_column;
+                for (const auto& parameter : type.fn_param_types)
+                    function->parameters.push_back(Parameter{ parameter, "" });
+                if (!expect(TokenType::SEMICOLON)) {
+                    recover_top_level();
+                    continue;
+                }
+                program->functions.push_back(std::move(function));
+                continue;
+            }
             if (!parenthesized && check(TokenType::LPAREN)) {
-                if (!type.array_extents.empty() && !type.array_pointer_depth) {
+                if (type.is_function_type || (!type.array_extents.empty() && !type.array_pointer_depth)) {
                     add_error("function cannot return an array type", name_line, name_column);
                     recover_top_level();
                     continue;
@@ -519,6 +585,11 @@ namespace oscc::frontend {
             else {
                 bool valid = true;
                 while (true) {
+                    if (type.is_function_type) {
+                        add_error("array element type cannot be a function", name_line, name_column);
+                        valid = false;
+                        break;
+                    }
                     if (!parenthesized && match(TokenType::LBRACKET)) {
                         if (check(TokenType::RBRACKET)) {
                             inferred_array = true;
@@ -540,15 +611,10 @@ namespace oscc::frontend {
                     }
                     if (!array_size && !inferred_array && !type.array_extents.empty() && !type.array_pointer_depth) {
                         array_size = type.array_extents.front();
-                        type.array_extents.erase(type.array_extents.begin());
-                    }
-                    if ((array_size || inferred_array) && type.array_pointer_depth) {
-                        add_error("array of pointers to arrays is not supported", name_line, name_column);
-                        valid = false;
-                        break;
+                        remove_outer_array(type);
                     }
                     Type object = type;
-                    if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
+                    if (array_size || inferred_array) prepend_array(object, array_size);
                     _constant_global_objects[name] = object;
                     ExprPtr initializer;
                     if (match(TokenType::ASSIGN)) {
@@ -618,7 +684,7 @@ namespace oscc::frontend {
             if (a.kind != b.kind || a.pointer_depth != b.pointer_depth || a.struct_name != b.struct_name ||
                 a.is_unsigned != b.is_unsigned || a.is_pointee_const != b.is_pointee_const ||
                 a.is_pointee_volatile != b.is_pointee_volatile ||
-                !same_deeper_const(a, b) || !same_deeper_volatile(a, b) || a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth) {
+                !same_deeper_const(a, b) || !same_deeper_volatile(a, b) || a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth || !same_array_pointer_gaps(a, b)) {
                 return false;
             }
             if (a.kind != TypeKind::FUNCTION_POINTER) {

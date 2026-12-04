@@ -85,9 +85,37 @@ class CompilerFrontendTests(unittest.TestCase):
             result = self.run_compiler(*args)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.output.unlink()
+        self.source.write_text(
+            'typedef int (*Row)[3]; typedef Row Grid[2]; '
+            'int main(void) { int v[3] = {10,20,12}; Grid a = {0, &v}; '
+            'static_assert(sizeof(a) == 16); return (*a[1])[0]+(*a[1])[1]+(*a[1])[2]; }',
+            encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
         self.assert_rejected_in_all_modes(
-            'typedef int (*Row)[3]; int main(void) { Row a[2]; return 0; }',
-            'array of pointers to arrays is not supported')
+            'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
+            'incompatible initializer type')
+
+    def test_recursive_declarators_all_modes(self):
+        self.source.write_text(
+            'typedef int F(int); int add(int n) { return n+1; }\n'
+            'int (*fn[2])(int) = {0, add}; '
+            'int (*(*factory(void))[2])(int) { return &fn; }\n'
+            'int main(void) { F (*p) = (*factory())[1]; return p(41); }\n',
+            encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'typedef int F(int); F v[2]; int main(void) { return 0; }',
+            'array element type cannot be a function')
 
     def test_nested_named_declarator_sizes(self):
         rng = random.Random(41473)
@@ -98,6 +126,93 @@ class CompilerFrontendTests(unittest.TestCase):
             sizes = ''.join(f'static_assert(sizeof({"*" * j}p) == {12 if j == pointers else 8}); '
                             for j in range(pointers + 1))
             programs.append(f'int f{i}(void) {{ int {declarator}[3]; {sizes} return 0; }}\n')
+        programs.append('int main(void) { return 0; }\n')
+        self.source.write_text(''.join(programs), encoding="utf-8")
+        result = self.run_compiler('--check', self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_alternating_array_and_pointer_typedef_layouts(self):
+        rng = random.Random(311293)
+        programs = []
+        for case in range(100):
+            typ = f'T{case}_0'
+            programs.append(f'typedef int {typ};\n')
+            size, alignment = 4, 4
+            for level in range(5):
+                next_typ = f'T{case}_{level + 1}'
+                if rng.randrange(2):
+                    bound = rng.randrange(1, 5)
+                    programs.append(f'typedef {typ} {next_typ}[{bound}];\n')
+                    size *= bound
+                else:
+                    programs.append(f'typedef {typ} *{next_typ};\n')
+                    size, alignment = 8, 8
+                typ = next_typ
+            programs.append(f'static_assert(sizeof({typ}) == {size}); '
+                            f'static_assert(alignof({typ}) == {alignment});\n')
+            programs.append(f'struct S{case} {{ char c; {typ} f; }}; '
+                            f'static_assert(sizeof(struct S{case}) == {alignment + size}); '
+                            f'int f{case}(void) {{ struct S{case} s; '
+                            f'return sizeof(s.f) == {size}; }}\n')
+        programs.append('int main(void) { return 0; }\n')
+        self.source.write_text(''.join(programs), encoding="utf-8")
+        result = self.run_compiler('--check', self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_recursive_named_array_pointer_layouts(self):
+        programs = []
+        for mask in range(128):
+            declarator = 'value'
+            layers = []
+            for bit in range(7):
+                if mask & (1 << bit):
+                    declarator = '*' + declarator
+                    layers.append(('pointer', 0))
+                else:
+                    if declarator.startswith('*'):
+                        declarator = '(' + declarator + ')'
+                    declarator += '[2]'
+                    layers.append(('array', 2))
+            size = 4
+            for kind, bound in reversed(layers):
+                size = 8 if kind == 'pointer' else size * bound
+            programs.append(f'int f{mask}(void) {{ int {declarator}; '
+                            f'static_assert(sizeof(value) == {size}); return 0; }}\n')
+        programs.append('int main(void) { return 0; }\n')
+        self.source.write_text(''.join(programs), encoding="utf-8")
+        result = self.run_compiler('--check', self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_recursive_function_array_pointer_layouts(self):
+        rng = random.Random(767676)
+        programs = []
+        for case in range(160):
+            layers = []
+            array = False
+            size = 4
+            for _ in range(5):
+                choice = rng.randrange(3)
+                if choice == 0 or (choice == 2 and array):
+                    layers.append('pointer')
+                    size, array = 8, False
+                elif choice == 1:
+                    layers.append('array')
+                    size, array = size * 2, True
+                else:
+                    # Function types may not return an array. Immediately
+                    # wrap each function in a pointer to form an object type.
+                    layers.extend(('function', 'pointer'))
+                    size, array = 8, False
+            declarator = 'value'
+            for layer in reversed(layers):
+                if layer == 'pointer':
+                    declarator = '*' + declarator
+                else:
+                    if declarator.startswith('*'):
+                        declarator = '(' + declarator + ')'
+                    declarator += '[2]' if layer == 'array' else '(int)'
+            programs.append(f'int f{case}(void) {{ int {declarator}; '
+                            f'static_assert(sizeof(value) == {size}); return 0; }}\n')
         programs.append('int main(void) { return 0; }\n')
         self.source.write_text(''.join(programs), encoding="utf-8")
         result = self.run_compiler('--check', self.source)

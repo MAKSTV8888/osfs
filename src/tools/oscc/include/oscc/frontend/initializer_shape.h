@@ -34,7 +34,7 @@ namespace oscc::frontend::detail {
         result->type = type;
         if (!type.array_extents.empty() && !type.array_pointer_depth) {
             const uint32_t count = type.array_extents.front();
-            type.array_extents.erase(type.array_extents.begin());
+            remove_outer_array(type);
             auto element = make_initializer_shape_impl(program, type, depth + 1, budget);
             if (!count || !element || element->span > UINT32_MAX / count) return nullptr;
             result->kind = InitializerShape::Kind::Array;
@@ -57,9 +57,9 @@ namespace oscc::frontend::detail {
         result->span = 0;
         for (const auto& field : *fields) {
             if (field.name.empty()) continue;
-            if (field.is_flexible_array || (field.array_size && field.type.array_pointer_depth)) return nullptr;
+            if (field.is_flexible_array) return nullptr;
             Type field_type = field.type;
-            if (field.array_size) field_type.array_extents.insert(field_type.array_extents.begin(), field.array_size);
+            if (field.array_size) prepend_array(field_type, field.array_size);
             auto child = make_initializer_shape_impl(program, field_type, depth + 1, budget);
             if (!child) return nullptr;
             // A union with differently shaped aggregate alternatives needs a

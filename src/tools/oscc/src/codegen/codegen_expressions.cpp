@@ -1296,7 +1296,7 @@ namespace oscc::codegen {
             uint32_t count = 0;
             if (!element.array_extents.empty() && !element.array_pointer_depth) {
                 count = element.array_extents.front();
-                element.array_extents.erase(element.array_extents.begin());
+                oscc::frontend::remove_outer_array(element);
             }
             generate_initializer(*node.initializer, element, count);
             return true;

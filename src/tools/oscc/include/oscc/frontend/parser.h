@@ -93,6 +93,11 @@ namespace oscc::frontend {
             Type& type, std::string& name, std::vector<Parameter>& parameters, bool& is_variadic
         );
         bool is_parenthesized_pointer_declarator() const;
+        bool is_recursive_pointer_declarator() const;
+        bool parse_recursive_pointer_declarator(
+            Type& type, std::string& name, uint32_t& size, bool& inferred, bool allow_unnamed,
+            bool& is_function, std::vector<Parameter>& parameters, bool& is_variadic
+        );
         bool parse_parenthesized_pointer_declarator(
             Type& type, std::string& name, uint32_t& size, bool& inferred, bool allow_unnamed
         );

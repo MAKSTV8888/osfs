@@ -26,7 +26,7 @@ namespace oscc::semantic {
             child_count = 0;
             if (!value.array_extents.empty() && value.array_pointer_depth == 0) {
                 child_count = value.array_extents.front();
-                value.array_extents.erase(value.array_extents.begin());
+                oscc::frontend::remove_outer_array(value);
             }
             return value;
         };
@@ -321,7 +321,7 @@ namespace oscc::semantic {
                 entry.target_count = 0;
                 if (!entry.target_type.array_extents.empty() && entry.target_type.array_pointer_depth == 0) {
                     entry.target_count = entry.target_type.array_extents.front();
-                    entry.target_type.array_extents.erase(entry.target_type.array_extents.begin());
+                    oscc::frontend::remove_outer_array(entry.target_type);
                 }
             }
             else if (aggregate) {

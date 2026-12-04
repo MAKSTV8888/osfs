@@ -446,6 +446,11 @@ int main() {
         42
     );
     rejected(
+        "array of pointers to arrays remains outside VM64 subset",
+        "int main(void) { int a[3]; int (*p[2])[3]; p[0]=&a; return 0; }",
+        Stage::Unsupported
+    );
+    rejected(
         "multidimensional array typedef remains outside VM64 subset",
         "typedef int Matrix[2][3]; int main(void) { Matrix a; return a[0][0]; }",
         Stage::Unsupported

@@ -234,6 +234,56 @@ int run_linker_tests() {
         auto b = compile_module("int (*factory(void))[2]; int main(void) { factory(); return 0; }");
         return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
     }());
+    check("linked function typedef prototype matches ordinary definition", [] {
+        auto a = compile_module("int add(int n) { return n+1; }");
+        auto b = compile_module("typedef int Fn(int); Fn add; int main(void) { return add(41); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked function typedef mismatched signature rejected", [] {
+        auto a = compile_module("int add(int n) { return n+1; }");
+        auto b = compile_module("typedef int Fn(long); Fn add; int main(void) { return add(41); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("linked recursive function return matches typedef prototype", [] {
+        auto a = compile_module(R"(
+            int a[3]={10,20,12}; int (*rows[2])[3]={0,&a};
+            int (*(*factory(void))[2])[3] { return &rows; }
+        )");
+        auto b = compile_module(R"(
+            typedef int (*Row)[3]; typedef Row Grid[2]; Grid *factory(void);
+            int main(void) { Grid *p=factory(); return (*(*p)[1])[0]+(*(*p)[1])[1]+(*(*p)[1])[2]; }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked array of pointers to arrays global", [] {
+        auto a = compile_module("int a[3]={10,20,12}; int (*rows[2])[3]={0,&a};");
+        auto b = compile_module(R"(
+            typedef int (*Row)[3]; extern Row rows[2];
+            int main(void) { return sizeof(rows)==16 ? (*rows[1])[0]+(*rows[1])[1]+(*rows[1])[2] : 0; }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked pointer-to-array parameter preserves nested pointer layers", [] {
+        auto a = compile_module(R"(
+            typedef int (*Row)[3]; typedef Row Grid[2];
+            int sum(Grid *g) { return (*(*g)[1])[0]+(*(*g)[1])[1]+(*(*g)[1])[2]; }
+        )");
+        auto b = compile_module(R"(
+            typedef int A[3]; typedef A *Grid[2]; int sum(Grid *g);
+            int main(void) { int a[3]={10,20,12}; Grid g={0,&a}; return sum(&g); }
+        )");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linker rejects different ordering of array pointer layers", [] {
+        auto a = compile_module(R"(
+            typedef int (*Row)[3]; typedef Row Grid[2]; int sum(Grid *g) { return 0; }
+        )");
+        auto b = compile_module(R"(
+            typedef int *Ptrs[3]; typedef Ptrs Other[2]; int sum(Other *g);
+            int main(void) { Other x; return sum(&x); }
+        )");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
     check("linked typedef array parameter ABI matches direct declarator", [] {
         auto a = compile_module(R"(
             typedef int Matrix[2][3]; int sum(Matrix m) { return m[1][0]+m[1][1]+m[1][2]; }

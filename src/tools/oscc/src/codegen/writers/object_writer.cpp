@@ -31,6 +31,14 @@ namespace oscc::codegen {
             for (uint32_t extent : t.array_extents) {
                 number(extent);
             }
+            bool has_gaps = false;
+            for (size_t i = 0; i + 1 < t.array_extents.size(); ++i)
+                has_gaps = has_gaps || frontend::array_pointer_gap(t, i) != 0;
+            if (has_gaps) {
+                out += 'G';
+                for (size_t i = 0; i + 1 < t.array_extents.size(); ++i)
+                    number(frontend::array_pointer_gap(t, i));
+            }
             number(t.is_unsigned ? 1 : 0);
             number(t.is_const ? 1 : 0);
             number(t.is_pointee_const ? 1 : 0);
