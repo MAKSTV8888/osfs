@@ -62,6 +62,11 @@ jobs:
           & ./oscc.exe --test --no-bench 2>&1 | Tee-Object -FilePath $suiteLog
           $suiteExit = $LASTEXITCODE
           if ($suiteExit -ne 0) {
+            Write-Output "::error::Compiler suite exit code: $suiteExit"
+            Get-Content $suiteLog -Tail 25 | ForEach-Object {
+              $message = $_.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Output "::error::suite tail: $message"
+            }
             Get-Content $suiteLog | Select-String -Pattern '\[FAIL\]|\[ERROR\]|Failed:' |
               Select-Object -Last 30 | ForEach-Object {
                 $message = $_.Line.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')

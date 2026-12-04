@@ -113,6 +113,8 @@ namespace oscc::frontend {
 
         _macros.clear();
         _once_files.clear();
+        _active_versions.clear();
+        _macro_revision = 0;
         _conditionals.clear();
         _conditional_bases.clear();
         _line_maps.clear();
@@ -134,9 +136,20 @@ namespace oscc::frontend {
             return true;
         }
 
-        // Guarded recursive includes are legal. Unguarded cycles terminate at
-        // the nesting limit instead of rejecting a header before its guard runs.
-        if (_include_depth >= 128) {
+        // An active file can be re-entered after a guard macro is defined.
+        // Re-entering it with unchanged macro state cannot make progress.
+        for (const auto& active : _active_versions) {
+            if (active.second != _macro_revision) {
+                continue;
+            }
+            std::error_code error;
+            if (active.first == normalized_path ||
+                (std::filesystem::equivalent(active.first, normalized_path, error) && !error)) {
+                add_error("cyclic include detected", normalized_path, 0, 0);
+                return false;
+            }
+        }
+        if (_include_depth >= 64) {
             add_error("cyclic include or maximum include depth exceeded", normalized_path, 0, 0);
             return false;
         }
@@ -148,6 +161,7 @@ namespace oscc::frontend {
         }
 
         ++_include_depth;
+        _active_versions.emplace_back(normalized_path, _macro_revision);
         _conditional_bases.push_back(_conditionals.size());
         bool success = process_source(source, normalized_path);
         const size_t base = _conditional_bases.back();
@@ -157,6 +171,7 @@ namespace oscc::frontend {
             success = false;
         }
         _conditional_bases.pop_back();
+        _active_versions.pop_back();
         --_include_depth;
 
         if (success) {
@@ -520,7 +535,9 @@ namespace oscc::frontend {
             if (name == "__FILE__" || name == "__LINE__" || name == "__has_include") {
                 return bad("cannot undefine predefined macro " + name);
             }
-            _macros.erase(name);
+            if (_macros.erase(name) != 0) {
+                ++_macro_revision;
+            }
             return true;
         }
         if (directive == "error") {
@@ -770,10 +787,11 @@ namespace oscc::frontend {
             }
             if (!same) {
                 add_error("incompatible macro redefinition: " + name, file_path, line_number, 1);
-                return true;
             }
+            return true;
         }
         _macros[name] = std::move(macro);
+        ++_macro_revision;
         return true;
     }
 

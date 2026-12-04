@@ -124,6 +124,8 @@ namespace oscc::frontend {
 
         std::unordered_map<std::string, Macro> _macros;
         std::unordered_set<std::string> _once_files;
+        std::vector<std::pair<std::string, uint64_t>> _active_versions;
+        uint64_t _macro_revision = 0;
         std::vector<Conditional> _conditionals;
         std::vector<size_t> _conditional_bases;
         using LineSegments = std::vector<std::vector<std::pair<uint32_t, uint32_t>>>;
