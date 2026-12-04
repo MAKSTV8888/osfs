@@ -237,9 +237,8 @@ int run_struct_tests() {
             RunStatus::SemanticError
     );
     check(
-        "qualified pointer array field explicitly rejected",
-        compile_and_run("struct S { const int* a[2]; }; int main() { return 0; }").status ==
-            RunStatus::SemanticError
+        "qualified pointer array field is accepted",
+        compile_and_run("struct S { const int* a[2]; }; int main() { return 0; }") == 0
     );
 
     check(
@@ -1034,6 +1033,216 @@ int run_struct_tests() {
                 return buf[0] + buf[1] + buf[2] + buf[3];
             }
         )") == 100);
+
+    check("volatile aggregate and pointer fields preserve reads and writes",
+        compile_and_run(R"(
+            struct S { volatile int value; volatile int *p[1]; unsigned int flag:3; };
+            int main() {
+                volatile int x = 38;
+                volatile struct S s;
+                s.value = 3;
+                s.p[0] = &x;
+                s.flag = 1;
+                return *s.p[0] + s.value + s.flag;
+            }
+        )") == 42);
+
+    check("dropping volatile from a pointer is rejected",
+        compile_and_run(R"(
+            int main() { volatile int x = 1; int *p = &x; return 0; }
+        )").status == RunStatus::SemanticError);
+
+    check("unsafe deep volatile conversion is rejected",
+        compile_and_run(R"(
+            int main() { int x = 1; int *p = &x; volatile int **q = &p; return 0; }
+        )").status == RunStatus::SemanticError);
+
+    check("qualified pointer array fields retain pointee qualifiers",
+        compile_and_run(R"(
+            struct S { const int *p[2]; };
+            int main() {
+                const int x = 40;
+                const int y = 2;
+                struct S s;
+                s.p[0] = &x;
+                s.p[1] = &y;
+                return *s.p[0] + *s.p[1];
+            }
+        )") == 42);
+
+    check("const aggregate makes pointer array elements non-modifiable",
+        compile_and_run(R"(
+            struct S { int *p[2]; };
+            int main() {
+                int x = 1;
+                struct S s = { { &x, &x } };
+                const struct S *p = &s;
+                p->p[0] = &x;
+                return 0;
+            }
+        )").status == RunStatus::SemanticError);
+
+    check("const pointer array element cannot be reassigned",
+        compile_and_run(R"(
+            struct S { int *const p[2]; };
+            int main() {
+                int x = 1;
+                struct S s = { { &x, &x } };
+                s.p[0] = &x;
+                return 0;
+            }
+        )").status == RunStatus::SemanticError);
+
+    check("unsafe nested pointer qualification is rejected",
+        compile_and_run(R"(
+            int main() {
+                int x = 1;
+                int *p = &x;
+                const int **q = &p;
+                return 0;
+            }
+        )").status == RunStatus::SemanticError);
+
+    check("bit-field width constant expressions and enum constants",
+        compile_and_run(R"(
+            enum Width { W = 3 };
+            struct Bits { unsigned int a:(W + 1); unsigned int b:(1 << 2); };
+            int main() { struct Bits s = { 7, 9 }; return s.a + s.b + 26; }
+        )") == 42);
+
+    check("invalid bit-field width expression is rejected",
+        compile_and_run(R"(
+            struct Bits { unsigned int a:(1 / 0); };
+            int main() { return 0; }
+        )").status == RunStatus::ParseError);
+
+    check("enum bit-field stores and retrieves its underlying integer",
+        compile_and_run(R"(
+            enum E { TWO = 2, THREE = 3 };
+            struct Bits { enum E value:4; };
+            int main() { struct Bits s = { TWO }; s.value = THREE; return s.value + 39; }
+        )") == 42);
+
+    check("bit-fields share storage and preserve adjacent values",
+        compile_and_run(R"(
+            struct Bits { unsigned int a:3, b:5; signed int c:6; };
+            int main() {
+                struct Bits s = { 3, 10, -2 };
+                s.b = 12;
+                return s.a + s.b + s.c + 29;
+            }
+        )") == 42);
+
+    check("bit-field zero separator and distinct storage units",
+        compile_and_run(R"(
+            struct Bits { unsigned char a:4; unsigned int :0; unsigned int b:4; char end; };
+            int main() {
+                struct Bits s = { 5, 6, 31 };
+                return s.a + s.b + s.end + (sizeof(s) != 12);
+            }
+        )") == 42);
+
+    check("bit-field compound assignments and updates",
+        compile_and_run(R"(
+            struct Bits { unsigned int a:4; unsigned int b:4; };
+            int main() {
+                struct Bits s = { 3, 2 };
+                int old = s.a++;
+                s.a += 3;
+                s.b |= 4;
+                return old + s.a + s.b + 26;
+            }
+        )") == 42);
+
+    check("unsigned narrow bit-field is promoted to int",
+        compile_and_run(R"(
+            struct Bits { unsigned int a:3; };
+            int main() { struct Bits s = { 1 }; return (s.a - 2 < 0) ? 42 : 0; }
+        )") == 42);
+
+    check("bit-field designators and unnamed fields",
+        compile_and_run(R"(
+            struct Bits { unsigned int :2; unsigned int a:3; unsigned int :0; unsigned int b:5; };
+            int main() { struct Bits s = { .b = 22, .a = 20 }; return s.a + s.b + 16; }
+        )") == 42);
+
+    check("union bit-fields and global initializer",
+        compile_and_run(R"(
+            union Bits { unsigned int a:4; unsigned char byte; };
+            union Bits bits = { .a = 10 };
+            int main() { return bits.byte + 32; }
+        )") == 42);
+
+    check("signed bit-field assignment yields truncated value",
+        compile_and_run(R"(
+            struct Bits { signed int a:4; unsigned int b:4; };
+            int main() {
+                struct Bits s = { 0, 9 };
+                int value = (s.a = 15);
+                return value + s.a + s.b + 35;
+            }
+        )") == 42);
+
+    check("address of bit-field is rejected",
+        compile_and_run(R"(
+            struct Bits { unsigned int a:3; };
+            int main() { struct Bits s; return &s.a != nullptr; }
+        )").status == RunStatus::SemanticError);
+
+    check("sizeof bit-field is rejected",
+        compile_and_run(R"(
+            struct Bits { unsigned int a:3; };
+            int main() { struct Bits s; return sizeof(s.a); }
+        )").status == RunStatus::SemanticError);
+
+    check("named zero width bit-field is rejected",
+        compile_and_run(R"(
+            struct Bits { int a:0; };
+            int main() { return 0; }
+        )").status == RunStatus::ParseError);
+
+    check("oversized bit-field is rejected",
+        compile_and_run(R"(
+            struct Bits { unsigned char a:9; };
+            int main() { return 0; }
+        )").status == RunStatus::SemanticError);
+
+    write_test_file("packed.cp", R"(
+        #pragma pack(push, 1)
+        struct Packed { char a; int b; };
+        #pragma pack(push, 2)
+        struct Two { char a; int b; };
+        #pragma pack(pop)
+        struct Again { char a; int b; };
+        #pragma pack(pop)
+        struct Normal { char a; int b; };
+        int main() {
+            struct Packed x = { 2, 40 };
+            return x.a + x.b + (sizeof(struct Packed) != 5) +
+                (sizeof(struct Two) != 6) + (sizeof(struct Again) != 5) +
+                (sizeof(struct Normal) != 8);
+        }
+    )");
+    check("pragma pack push and pop affect aggregate layout", compile_file_and_run("packed.cp") == 42);
+
+    write_test_file("packed_named.cp", R"(
+        #define PACK_SIZE 1
+        #pragma pack(push, outer, PACK_SIZE)
+        struct One { char c; int n; };
+        #pragma pack(push, inner, 2)
+        struct Two { char c; int n; };
+        #pragma pack(pop, outer, 4)
+        struct Four { char c; int n; };
+        #pragma pack()
+        struct Normal { char c; int n; };
+        int main() {
+            return sizeof(struct One) + sizeof(struct Two) + sizeof(struct Four) + sizeof(struct Normal) + 15;
+        }
+    )");
+    check("named pragma pack stack and macro expansion", compile_file_and_run("packed_named.cp") == 42);
+
+    write_test_file("packed_bad.cp", "#pragma pack(push, 3)\nint main() { return 0; }\n");
+    check("invalid pragma packing is diagnosed", preprocess_fails("packed_bad.cp", "invalid #pragma pack"));
 
     cleanup_test_dir();
 

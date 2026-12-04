@@ -32,14 +32,31 @@ namespace oscc::codegen {
                 number(extent);
             }
             number(t.is_unsigned ? 1 : 0);
+            number(t.is_const ? 1 : 0);
+            number(t.is_pointee_const ? 1 : 0);
+            number(t.is_volatile ? 1 : 0);
+            number(t.is_pointee_volatile ? 1 : 0);
+            for (uint32_t i = 0; i + 1 < t.pointer_depth; ++i) {
+                number(i < t.deeper_const.size() && t.deeper_const[i] ? 1 : 0);
+                number(i < t.deeper_volatile.size() && t.deeper_volatile[i] ? 1 : 0);
+            }
             number(t.struct_name.size());
             out += t.struct_name;
             if (t.kind == TypeKind::FUNCTION_POINTER) {
-                if (!t.fn_return_type || !abi_type(program, *t.fn_return_type, out, depth + 1)) {
+                if (!t.fn_return_type) {
                     return false;
                 }
+                frontend::Type return_type = *t.fn_return_type;
+                return_type.is_const = false;
+                return_type.is_volatile = false;
+                if (!abi_type(program, return_type, out, depth + 1)) {
+                    return false;
+                }
+                if (t.fn_is_variadic) out += 'V';
                 number(t.fn_param_types.size());
-                for (const auto& p : t.fn_param_types) {
+                for (auto p : t.fn_param_types) {
+                    p.is_const = false; // Top-level parameter qualifiers do not affect function type.
+                    p.is_volatile = false;
                     if (!abi_type(program, p, out, depth + 1)) {
                         return false;
                     }
@@ -47,10 +64,12 @@ namespace oscc::codegen {
             }
             if (!t.pointer_depth && (t.kind == TypeKind::STRUCT || t.kind == TypeKind::UNION)) {
                 const std::vector<frontend::StructField>* fields = nullptr;
+                uint8_t packing = 8;
                 if (t.kind == TypeKind::STRUCT) {
                     for (const auto& def : program.structs) {
                         if (def && def->name == t.struct_name) {
                             fields = &def->fields;
+                            packing = def->packing;
                             break;
                         }
                     }
@@ -59,6 +78,7 @@ namespace oscc::codegen {
                     for (const auto& def : program.unions) {
                         if (def && def->name == t.struct_name) {
                             fields = &def->fields;
+                            packing = def->packing;
                             break;
                         }
                     }
@@ -66,11 +86,19 @@ namespace oscc::codegen {
                 if (!fields) {
                     return false;
                 }
+                if (packing != 8) {
+                    out += 'P';
+                    number(packing);
+                }
                 number(fields->size());
                 for (const auto& field : *fields) {
                     number(field.name.size());
                     out += field.name;
                     number(field.array_size);
+                    if (field.bit_width >= 0) {
+                        out += 'B';
+                        number(static_cast<uint32_t>(field.bit_width));
+                    }
                     if (!abi_type(program, field.type, out, depth + 1)) {
                         return false;
                     }
@@ -79,13 +107,19 @@ namespace oscc::codegen {
             return out.size() <= 1024 * 1024;
         }
         bool abi_function(const frontend::Program& program, const frontend::Function& f, std::string& out) {
-            out = "F";
-            if (!abi_type(program, f.return_type, out)) {
+            out = f.is_variadic ? "FV" : "F";
+            frontend::Type return_type = f.return_type;
+            return_type.is_const = false;
+            return_type.is_volatile = false;
+            if (!abi_type(program, return_type, out)) {
                 return false;
             }
             out += std::to_string(f.parameters.size()) + ':';
             for (const auto& p : f.parameters) {
-                if (!abi_type(program, p.type, out)) {
+                frontend::Type parameter_type = p.type;
+                parameter_type.is_const = false;
+                parameter_type.is_volatile = false;
+                if (!abi_type(program, parameter_type, out)) {
                     return false;
                 }
             }
@@ -102,7 +136,7 @@ namespace oscc::codegen {
         const oscc::frontend::Program& program,
         const std::vector<std::string>& string_table
     ) {
-        // Current writer limits output to 4 GiB even though CPOB v11 fields are wider.
+        // Current writer limits output to 4 GiB even though CPOB fields are wider.
         // Reject oversized modules rather than silently truncating references.
         if (!module.valid || program.functions.size() > INVALID_SYMBOL_INDEX ||
             program.globals.size() > INVALID_SYMBOL_INDEX || module.functions.size() > INVALID_SYMBOL_INDEX ||
@@ -222,10 +256,11 @@ namespace oscc::codegen {
             }
         }
 
+        // Compiler-only builtins are checked declarations, not linkable imports.
         // Add function symbols
         for (size_t i = 0; i < program.functions.size(); ++i) {
             const auto& function = program.functions[i];
-            if (!function) {
+            if (!function || function->name == "__builtin_va_start") {
                 continue;
             }
 
@@ -242,7 +277,8 @@ namespace oscc::codegen {
                                           (function->return_type.kind == frontend::TypeKind::STRUCT ||
                                            function->return_type.kind == frontend::TypeKind::UNION);
             symbol.parameter_count =
-                static_cast<uint32_t>(function->parameters.size()) + (aggregate_return ? 1u : 0u);
+                static_cast<uint32_t>(function->parameters.size()) + (aggregate_return ? 1u : 0u) +
+                (function->is_variadic ? 1u : 0u);
             symbol.signature_offset = intern_name(function_signatures[i]);
             symbol.signature_length = function_signatures[i].size();
 

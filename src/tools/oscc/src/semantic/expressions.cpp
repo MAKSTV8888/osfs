@@ -31,7 +31,7 @@ namespace oscc::semantic {
             node.is_array_object = true;
             node.array_object_type = object_type;
             object_type.array_extents.erase(object_type.array_extents.begin());
-            ++object_type.pointer_depth;
+            add_pointer(object_type);
             if (!object_type.array_extents.empty()) {
                 ++object_type.array_pointer_depth;
             }
@@ -122,6 +122,27 @@ namespace oscc::semantic {
             Type value_type = analyze_expression(*node.value);
 
             if (node.is_compound) {
+                const bool arithmetic = node.compound_op == BinaryOp::ADD || node.compound_op == BinaryOp::SUB ||
+                    node.compound_op == BinaryOp::MUL || node.compound_op == BinaryOp::DIV ||
+                    node.compound_op == BinaryOp::MOD;
+                if (arithmetic) {
+                    if (!is_numeric_type(target_type) || !is_numeric_type(value_type) ||
+                        (node.compound_op == BinaryOp::MOD &&
+                         (target_type.kind == TypeKind::FLOAT || target_type.kind == TypeKind::DOUBLE ||
+                          value_type.kind == TypeKind::FLOAT || value_type.kind == TypeKind::DOUBLE))) {
+                        report_error("compound assignment requires numeric operands", node.line, node.column);
+                        return make_int_type();
+                    }
+                    Type operation = target::common_integer_type(target_type, value_type);
+                    if (target_type.kind == TypeKind::DOUBLE || value_type.kind == TypeKind::DOUBLE) {
+                        operation = Type{ TypeKind::DOUBLE, 0 };
+                    }
+                    else if (target_type.kind == TypeKind::FLOAT || value_type.kind == TypeKind::FLOAT) {
+                        operation = Type{ TypeKind::FLOAT, 0 };
+                    }
+                    const_cast<AssignmentExpr&>(node).operation_type = operation;
+                    return target_type;
+                }
                 const auto integer_operand = [&](const Type& type) {
                     return is_numeric_type(type) && type.kind != TypeKind::FLOAT &&
                            type.kind != TypeKind::DOUBLE;
@@ -170,6 +191,10 @@ namespace oscc::semantic {
 
             if (node.target_expr) {
                 const Type operand = analyze_expression(*node.target_expr);
+                if (node.target_expr->kind == ExprKind::MEMBER_ACCESS &&
+                    static_cast<const MemberAccessExpr&>(*node.target_expr).bit_width >= 0) {
+                    report_error("sizeof cannot be applied to a bit-field", node.line, node.column);
+                }
                 if ((operand.kind == TypeKind::VOID && operand.pointer_depth == 0) ||
                     (is_aggregate_type(operand) && !compute_type_size(operand))) {
                     report_error("sizeof requires a complete object type", node.line, node.column);
@@ -226,10 +251,15 @@ namespace oscc::semantic {
             }
 
             FunctionSymbol function_symbol{};
+            if (node.name == "__builtin_va_start") {
+                report_error("cannot take the address of __builtin_va_start", node.line, node.column);
+                return make_int_type();
+            }
             if (lookup_function(node.name, function_symbol)) {
                 Type function_pointer_type{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
                 function_pointer_type.fn_return_type = std::make_shared<Type>(function_symbol.return_type);
                 function_pointer_type.fn_param_types = function_symbol.parameter_types;
+                function_pointer_type.fn_is_variadic = function_symbol.is_variadic;
                 return function_pointer_type;
             }
 
@@ -435,6 +465,11 @@ namespace oscc::semantic {
                     return make_int_type();
                 }
 
+                if (node.operand->kind == ExprKind::MEMBER_ACCESS &&
+                    static_cast<const MemberAccessExpr&>(*node.operand).bit_width >= 0) {
+                    report_error("cannot take the address of a bit-field", node.line, node.column);
+                    return make_int_type();
+                }
                 if (node.operand->kind != ExprKind::IDENTIFIER &&
                     node.operand->kind != ExprKind::MEMBER_ACCESS && node.operand->kind != ExprKind::INDEX &&
                     !(node.operand->kind == ExprKind::UNARY &&
@@ -447,7 +482,7 @@ namespace oscc::semantic {
 
                 if (node.operand->is_array_object) {
                     operand_type = node.operand->array_object_type;
-                    ++operand_type.pointer_depth;
+                    add_pointer(operand_type);
                     ++operand_type.array_pointer_depth;
                     return operand_type;
                 }
@@ -461,11 +496,7 @@ namespace oscc::semantic {
                         }
                     }
                 }
-                if (operand_type.pointer_depth == 0) {
-                    operand_type.is_pointee_const = operand_type.is_const;
-                    operand_type.is_const = false;
-                }
-                ++operand_type.pointer_depth;
+                add_pointer(operand_type);
                 return operand_type;
 
             case UnaryOp::DEREFERENCE:
@@ -481,10 +512,6 @@ namespace oscc::semantic {
                 if (operand_type.kind == TypeKind::VOID && operand_type.pointer_depth == 0) {
                     report_error("cannot dereference void pointer", node.line, node.column);
                     return make_int_type();
-                }
-                if (operand_type.pointer_depth == 0) {
-                    operand_type.is_const = operand_type.is_pointee_const;
-                    operand_type.is_pointee_const = false;
                 }
                 return operand_type;
 
@@ -524,10 +551,6 @@ namespace oscc::semantic {
                 report_error("index requires a complete object type", node.line, node.column);
                 return make_int_type();
             }
-            if (base_type.pointer_depth == 0) {
-                base_type.is_const = base_type.is_pointee_const;
-                base_type.is_pointee_const = false;
-            }
             return base_type;
         }
 
@@ -545,6 +568,7 @@ namespace oscc::semantic {
             }
 
             std::vector<oscc::frontend::StructField> fields;
+            std::vector<uint32_t> bit_offsets;
 
             if (object_type.kind == TypeKind::STRUCT) {
                 StructSymbol symbol{};
@@ -554,6 +578,7 @@ namespace oscc::semantic {
                 }
 
                 fields = symbol.fields;
+                bit_offsets = symbol.bit_offsets;
             }
             else {
                 UnionSymbol symbol{};
@@ -563,32 +588,37 @@ namespace oscc::semantic {
                 }
 
                 fields = symbol.fields;
+                bit_offsets = symbol.bit_offsets;
             }
 
-            for (const auto& field : fields) {
-                if (field.name == node.member) {
+            for (size_t i = 0; i < fields.size(); ++i) {
+                const auto& field = fields[i];
+                if (field.name == node.member && !field.name.empty()) {
+                    if (field.bit_width >= 0 && i < bit_offsets.size()) {
+                        auto& result = const_cast<MemberAccessExpr&>(node);
+                        result.bit_width = field.bit_width;
+                        result.bit_offset = bit_offsets[i];
+                    }
                     if (!field.array_size) {
                         Type result = field.type;
                         result.is_const = result.is_const || object_type.is_const;
+                        result.is_volatile = result.is_volatile || object_type.is_volatile;
+                        result.bit_field_width = field.bit_width;
                         return result;
-                    }
-                    if (field.type.pointer_depth && object_type.is_const) {
-                        report_error(
-                            "const aggregate pointer array fields are not supported", node.line, node.column
-                        );
-                        return make_int_type();
                     }
                     const_cast<MemberAccessExpr&>(node).array_size = field.array_size;
                     auto& marked = const_cast<Expression&>(expression);
                     marked.is_array_object = true;
                     marked.array_object_type = field.type;
+                    marked.array_object_type.is_const = field.type.is_const || object_type.is_const;
+                    marked.array_object_type.is_volatile = field.type.is_volatile || object_type.is_volatile;
                     marked.array_object_type.array_extents.insert(
                         marked.array_object_type.array_extents.begin(), field.array_size
                     );
                     Type result = field.type;
-                    result.is_pointee_const = result.is_const || object_type.is_const;
-                    result.is_const = false;
-                    ++result.pointer_depth;
+                    result.is_const = result.is_const || object_type.is_const;
+                    result.is_volatile = result.is_volatile || object_type.is_volatile;
+                    add_pointer(result);
                     if (!result.array_extents.empty()) {
                         ++result.array_pointer_depth;
                     }
@@ -613,6 +643,16 @@ namespace oscc::semantic {
 
             Type target_type = analyze_expression(*node.target);
 
+            if (node.target->kind == ExprKind::MEMBER_ACCESS &&
+                static_cast<const MemberAccessExpr&>(*node.target).bit_width > 0) {
+                if (target_type.is_const) {
+                    report_error("cannot modify const bit-field", node.line, node.column);
+                }
+                if (!is_numeric_type(target_type)) {
+                    report_error("update operator requires numeric bit-field", node.line, node.column);
+                }
+                return target_type;
+            }
             if (node.target->kind != ExprKind::IDENTIFIER) {
                 report_error("update operator requires an assignable operand", node.line, node.column);
                 return make_int_type();
@@ -650,6 +690,63 @@ namespace oscc::semantic {
 
         case ExprKind::CALL: {
             const auto& node = static_cast<const CallExpr&>(expression);
+
+            if (!node.callee_expr && node.callee == "__builtin_va_start") {
+                FunctionSymbol builtin{};
+                VariableSymbol shadow{};
+                if (lookup_variable_symbol(node.callee, shadow)) {
+                    report_error("__builtin_va_start cannot be shadowed", node.line, node.column);
+                }
+                if (!lookup_function(node.callee, builtin)) {
+                    report_error("__builtin_va_start must be declared", node.line, node.column);
+                }
+                if (!_current_function || !_current_function->is_variadic ||
+                    _current_function->parameters.empty()) {
+                    report_error("__builtin_va_start requires a variadic function", node.line, node.column);
+                }
+                if (node.arguments.size() != 2 || !node.arguments[0] || !node.arguments[1]) {
+                    report_error("__builtin_va_start requires two arguments", node.line, node.column);
+                    return Type{ TypeKind::VOID, 0 };
+                }
+                const Expression& destination = *node.arguments[0];
+                const Type destination_type = analyze_expression(destination);
+                const bool lvalue = destination.kind == ExprKind::IDENTIFIER ||
+                    destination.kind == ExprKind::MEMBER_ACCESS || destination.kind == ExprKind::INDEX ||
+                    (destination.kind == ExprKind::UNARY &&
+                     static_cast<const UnaryExpr&>(destination).op == UnaryOp::DEREFERENCE);
+                bool through_const = false;
+                if (destination.kind == ExprKind::UNARY) {
+                    const auto& unary = static_cast<const UnaryExpr&>(destination);
+                    through_const = unary.operand && unary.operand->resolved_type.is_pointee_const;
+                }
+                else if (destination.kind == ExprKind::INDEX) {
+                    const auto& index = static_cast<const IndexExpr&>(destination);
+                    through_const = index.base && index.base->resolved_type.is_pointee_const;
+                }
+                if (!lvalue || through_const || destination.is_array_object || destination_type.is_const ||
+                    destination_type.kind != TypeKind::CHAR || destination_type.pointer_depth != 1 ||
+                    destination_type.is_pointee_const || destination_type.is_pointee_volatile) {
+                    report_error("__builtin_va_start requires a modifiable char pointer", node.line, node.column);
+                }
+                if (_current_function && _current_function->is_variadic &&
+                    !_current_function->parameters.empty() &&
+                    (node.arguments[1]->kind != ExprKind::IDENTIFIER ||
+                     static_cast<const IdentifierExpr&>(*node.arguments[1]).name !=
+                         _current_function->parameters.back().name)) {
+                    report_error("__builtin_va_start requires the last named parameter", node.line, node.column);
+                }
+                else if (_current_function && _current_function->is_variadic &&
+                         !_current_function->parameters.empty()) {
+                    const std::string& name = _current_function->parameters.back().name;
+                    for (size_t i = _scopes.size(); i > 1; --i) {
+                        if (_scopes[i - 1].find(name) != _scopes[i - 1].end()) {
+                            report_error("last named parameter is shadowed", node.line, node.column);
+                            break;
+                        }
+                    }
+                }
+                return Type{ TypeKind::VOID, 0 };
+            }
 
             if (!node.callee_expr && node.callee == "__syscall") {
                 if (node.arguments.empty()) {
@@ -697,7 +794,8 @@ namespace oscc::semantic {
                     }
                 }
 
-                if (node.arguments.size() != callee_type.fn_param_types.size()) {
+                if (node.arguments.size() < callee_type.fn_param_types.size() ||
+                    (!callee_type.fn_is_variadic && node.arguments.size() != callee_type.fn_param_types.size())) {
                     report_error(
                         "function pointer called with incorrect number of arguments", node.line, node.column
                     );
@@ -721,6 +819,15 @@ namespace oscc::semantic {
                             node.line,
                             node.column
                         );
+                    }
+                }
+
+                for (size_t i = count; i < node.arguments.size(); ++i) {
+                    if (node.arguments[i]) {
+                        const Type extra = analyze_expression(*node.arguments[i]);
+                        if (is_void_type(extra) || (is_aggregate_type(extra) && !compute_type_size(extra))) {
+                            report_error("invalid variadic argument type", node.line, node.column);
+                        }
                     }
                 }
 
@@ -754,7 +861,8 @@ namespace oscc::semantic {
                         }
                     }
 
-                    if (node.arguments.size() != callee_var_type.fn_param_types.size()) {
+                    if (node.arguments.size() < callee_var_type.fn_param_types.size() ||
+                    (!callee_var_type.fn_is_variadic && node.arguments.size() != callee_var_type.fn_param_types.size())) {
                         report_error(
                             "function pointer '" + node.callee +
                                 "' called with incorrect number of arguments",
@@ -785,6 +893,15 @@ namespace oscc::semantic {
                         }
                     }
 
+                    for (size_t i = count; i < node.arguments.size(); ++i) {
+                        if (node.arguments[i]) {
+                            const Type extra = analyze_expression(*node.arguments[i]);
+                            if (is_void_type(extra) || (is_aggregate_type(extra) && !compute_type_size(extra))) {
+                                report_error("invalid variadic argument type", node.line, node.column);
+                            }
+                        }
+                    }
+
                     return *callee_var_type.fn_return_type;
                 }
 
@@ -792,7 +909,8 @@ namespace oscc::semantic {
                 return make_int_type();
             }
 
-            if (node.arguments.size() != function_symbol.parameter_types.size()) {
+            if (node.arguments.size() < function_symbol.parameter_types.size() ||
+                (!function_symbol.is_variadic && node.arguments.size() != function_symbol.parameter_types.size())) {
                 report_error(
                     "function '" + node.callee + "' called with incorrect number of arguments",
                     node.line,
@@ -818,6 +936,15 @@ namespace oscc::semantic {
                         node.line,
                         node.column
                     );
+                }
+            }
+
+            for (size_t i = count; i < node.arguments.size(); ++i) {
+                if (node.arguments[i]) {
+                    const Type extra = analyze_expression(*node.arguments[i]);
+                    if (is_void_type(extra) || (is_aggregate_type(extra) && !compute_type_size(extra))) {
+                        report_error("invalid variadic argument type", node.line, node.column);
+                    }
                 }
             }
 
@@ -923,8 +1050,10 @@ namespace oscc::semantic {
                 if (else_null && then_pointer) {
                     return then_type;
                 }
-                if (then_pointer && else_pointer && is_same_type(then_type, else_type)) {
+                if (then_pointer && else_pointer && is_same_type(then_type, else_type) &&
+                    same_deeper_const(then_type, else_type) && same_deeper_volatile(then_type, else_type)) {
                     then_type.is_pointee_const = then_type.is_pointee_const || else_type.is_pointee_const;
+                    then_type.is_pointee_volatile = then_type.is_pointee_volatile || else_type.is_pointee_volatile;
                     then_type.is_const = false;
                     return then_type;
                 }
@@ -932,6 +1061,7 @@ namespace oscc::semantic {
                     (then_type.kind == TypeKind::VOID || else_type.kind == TypeKind::VOID)) {
                     Type result = then_type.kind == TypeKind::VOID ? then_type : else_type;
                     result.is_pointee_const = then_type.is_pointee_const || else_type.is_pointee_const;
+                    result.is_pointee_volatile = then_type.is_pointee_volatile || else_type.is_pointee_volatile;
                     result.is_const = false;
                     return result;
                 }

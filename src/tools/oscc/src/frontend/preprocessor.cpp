@@ -120,6 +120,8 @@ namespace oscc::frontend {
         _line_maps.clear();
         _include_depth = 0;
         _conditional_expansion = false;
+        _packing = 8;
+        _packing_stack.clear();
     }
 
     bool Preprocessor::process_file(const std::string& path, bool is_system_include) {
@@ -601,6 +603,78 @@ namespace oscc::frontend {
             return true;
         }
 
+        std::vector<Token> parts;
+        if (!tokenize(text, file_path, line_number, parts) || !expand_macros(parts)) {
+            return false;
+        }
+        if (!parts.empty() && parts[0].value == "pack") {
+            auto invalid = [&]() {
+                add_error("invalid #pragma pack", file_path, line_number, 1);
+                return false;
+            };
+            if (parts.size() < 3 || parts[1].type != TokenType::LPAREN ||
+                parts.back().type != TokenType::RPAREN) {
+                return invalid();
+            }
+            if (parts.size() == 3) {
+                _packing = 8;
+                return true;
+            }
+            const auto value = [](const Token& token) -> uint8_t {
+                if (token.value == "1") return 1;
+                if (token.value == "2") return 2;
+                if (token.value == "4") return 4;
+                if (token.value == "8") return 8;
+                if (token.value == "16") return 16;
+                return 0;
+            };
+            if (parts.size() == 4 && value(parts[2])) {
+                _packing = value(parts[2]);
+                return true;
+            }
+            if (parts[2].value == "push" || parts[2].value == "pop") {
+                const bool push = parts[2].value == "push";
+                std::string label;
+                uint8_t new_packing = 0;
+                size_t index = 3;
+                while (index + 1 < parts.size()) {
+                    if (parts[index].type != TokenType::COMMA || index + 2 >= parts.size()) return invalid();
+                    const Token& arg = parts[index + 1];
+                    if (arg.type == TokenType::IDENTIFIER && label.empty() && !new_packing) {
+                        label = arg.value;
+                    }
+                    else if (arg.type == TokenType::INT_LITERAL && !new_packing && value(arg)) {
+                        new_packing = value(arg);
+                    }
+                    else return invalid();
+                    index += 2;
+                }
+                if (index != parts.size() - 1) return invalid();
+                if (push) {
+                    _packing_stack.emplace_back(label, _packing);
+                }
+                else if (!label.empty()) {
+                    size_t found = _packing_stack.size();
+                    while (found && _packing_stack[found - 1].first != label) --found;
+                    if (found) {
+                        _packing = _packing_stack[found - 1].second;
+                        _packing_stack.resize(found - 1);
+                    }
+                }
+                else {
+                    if (_packing_stack.empty()) {
+                        add_error("#pragma pack(pop) without push", file_path, line_number, 1);
+                        return false;
+                    }
+                    _packing = _packing_stack.back().second;
+                    _packing_stack.pop_back();
+                }
+                if (new_packing) _packing = new_packing;
+                return true;
+            }
+            return invalid();
+        }
+
         add_error("unsupported pragma", file_path, line_number, 1);
         return true;
     }
@@ -802,6 +876,9 @@ namespace oscc::frontend {
         tokenize(text, file_path, line_number, tokens, true);
         if (!expand_macros(tokens)) {
             return false;
+        }
+        for (auto& token : tokens) {
+            token.packing = _packing;
         }
         _tokens.insert(
             _tokens.end(), std::make_move_iterator(tokens.begin()), std::make_move_iterator(tokens.end())

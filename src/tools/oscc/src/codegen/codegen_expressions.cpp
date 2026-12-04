@@ -40,6 +40,9 @@ namespace oscc::codegen {
             }
 
             const oscc::frontend::Type target_type = node.target->resolved_type;
+            const auto* bit_field = node.target->kind == ExprKind::MEMBER_ACCESS
+                ? &static_cast<const MemberAccessExpr&>(*node.target) : nullptr;
+            if (bit_field && bit_field->bit_width < 0) bit_field = nullptr;
             if (node.is_compound) {
                 const uint32_t address_slot = reserve_frame(8, 8);
                 if (!generate_address(*node.target)) {
@@ -51,7 +54,12 @@ namespace oscc::codegen {
                 emit(shared::vm::Opcode::STORE_64);
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, address_slot);
                 emit(shared::vm::Opcode::LOAD_64);
-                emit(get_load_opcode(target_type));
+                if (bit_field) {
+                    emit_bit_field_read(target_type, static_cast<uint32_t>(bit_field->bit_width), bit_field->bit_offset);
+                }
+                else {
+                    emit(get_load_opcode(target_type));
+                }
                 emit_implicit_conversion(target_type, node.operation_type);
                 const bool shift =
                     node.compound_op == BinaryOp::SHIFT_LEFT || node.compound_op == BinaryOp::SHIFT_RIGHT;
@@ -59,17 +67,53 @@ namespace oscc::codegen {
                     *node.value,
                     shift ? target::promote_integer(node.value->resolved_type) : node.operation_type
                 );
-                emit(bitwise_opcode(
-                    node.compound_op,
-                    node.operation_type.kind == TypeKind::LONG_LONG,
-                    node.operation_type.is_unsigned
-                ));
+                using shared::vm::Opcode;
+                const bool wide = node.operation_type.kind == TypeKind::LONG_LONG;
+                const bool single = node.operation_type.kind == TypeKind::FLOAT;
+                const bool fp64 = node.operation_type.kind == TypeKind::DOUBLE;
+                const bool uns = node.operation_type.is_unsigned;
+                switch (node.compound_op) {
+                case BinaryOp::ADD:
+                    emit(fp64 ? Opcode::F64_ADD : single ? Opcode::FADD : wide ? Opcode::ADD_I64 : Opcode::ADD);
+                    break;
+                case BinaryOp::SUB:
+                    emit(fp64 ? Opcode::F64_SUB : single ? Opcode::FSUB : wide ? Opcode::SUB_I64 : Opcode::SUB);
+                    break;
+                case BinaryOp::MUL:
+                    emit(fp64 ? Opcode::F64_MUL : single ? Opcode::FMUL : wide ? Opcode::MUL_I64 : Opcode::MUL);
+                    break;
+                case BinaryOp::DIV:
+                    emit(fp64 ? Opcode::F64_DIV : single ? Opcode::FDIV :
+                         wide ? (uns ? Opcode::UDIV_I64 : Opcode::DIV_I64) : (uns ? Opcode::UDIV : Opcode::DIV));
+                    break;
+                case BinaryOp::MOD:
+                    emit(wide ? (uns ? Opcode::UMOD_I64 : Opcode::MOD_I64) : (uns ? Opcode::UMOD : Opcode::MOD));
+                    break;
+                default:
+                    emit(bitwise_opcode(node.compound_op, wide, uns));
+                    break;
+                }
                 emit_implicit_conversion(node.operation_type, target_type);
-                emit(shared::vm::Opcode::DUP);
+                if (!bit_field) emit(shared::vm::Opcode::DUP);
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, address_slot);
                 emit(shared::vm::Opcode::LOAD_64);
                 emit(shared::vm::Opcode::SWAP);
-                emit(get_store_opcode(target_type));
+                if (bit_field) {
+                    emit_bit_field_write(target_type, static_cast<uint32_t>(bit_field->bit_width), bit_field->bit_offset);
+                }
+                else {
+                    emit(get_store_opcode(target_type));
+                }
+                break;
+            }
+            if (bit_field) {
+                if (!generate_address(*node.target)) {
+                    _module.valid = false;
+                    emit(shared::vm::Opcode::PUSH_CONST, 0);
+                    break;
+                }
+                generate_expression_as(*node.value, target_type);
+                emit_bit_field_write(target_type, static_cast<uint32_t>(bit_field->bit_width), bit_field->bit_offset);
                 break;
             }
             if (is_aggregate_type(target_type)) {
@@ -304,7 +348,12 @@ namespace oscc::codegen {
                 break;
             }
 
-            emit(get_load_opcode(expression.resolved_type));
+            if (node.bit_width > 0) {
+                emit_bit_field_read(expression.resolved_type, static_cast<uint32_t>(node.bit_width), node.bit_offset);
+            }
+            else {
+                emit(get_load_opcode(expression.resolved_type));
+            }
 
             break;
         }
@@ -657,6 +706,38 @@ namespace oscc::codegen {
         case ExprKind::UPDATE: {
             const auto& node = static_cast<const UpdateExpr&>(expression);
 
+            if (node.target && node.target->kind == ExprKind::MEMBER_ACCESS) {
+                const auto& field = static_cast<const MemberAccessExpr&>(*node.target);
+                if (field.bit_width > 0) {
+                    using shared::vm::Opcode;
+                    const uint32_t address_slot = reserve_frame(8, 8);
+                    if (!generate_address(field)) {
+                        _module.valid = false;
+                        emit(Opcode::PUSH_CONST, 0);
+                        break;
+                    }
+                    emit(Opcode::LOAD_LOCAL_ADDR, address_slot);
+                    emit(Opcode::SWAP);
+                    emit(Opcode::STORE_64);
+                    emit(Opcode::LOAD_LOCAL_ADDR, address_slot);
+                    emit(Opcode::LOAD_64);
+                    emit_bit_field_read(field.resolved_type, static_cast<uint32_t>(field.bit_width), field.bit_offset);
+                    const bool prefix = node.op == UpdateOp::PRE_INCREMENT || node.op == UpdateOp::PRE_DECREMENT;
+                    const bool increment = node.op == UpdateOp::PRE_INCREMENT || node.op == UpdateOp::POST_INCREMENT;
+                    if (!prefix) emit(Opcode::DUP);
+                    emit(Opcode::PUSH_CONST, 1);
+                    const bool wide = field.resolved_type.kind == TypeKind::LONG_LONG;
+                    emit(increment ? (wide ? Opcode::ADD_I64 : Opcode::ADD)
+                                   : (wide ? Opcode::SUB_I64 : Opcode::SUB));
+                    emit_implicit_conversion(target::promote_integer(field.resolved_type), field.resolved_type);
+                    emit(Opcode::LOAD_LOCAL_ADDR, address_slot);
+                    emit(Opcode::LOAD_64);
+                    emit(Opcode::SWAP);
+                    emit_bit_field_write(field.resolved_type, static_cast<uint32_t>(field.bit_width), field.bit_offset);
+                    if (!prefix) emit(Opcode::POP);
+                    break;
+                }
+            }
             if (!node.target || node.target->kind != ExprKind::IDENTIFIER) {
                 emit(shared::vm::Opcode::PUSH_CONST, 0);
                 break;
@@ -848,6 +929,21 @@ namespace oscc::codegen {
         case ExprKind::CALL: {
             const auto& node = static_cast<const CallExpr&>(expression);
 
+            if (!node.callee_expr && node.callee == "__builtin_va_start") {
+                if (node.arguments.size() != 2 || !node.arguments[0] ||
+                    _current_variadic_slot == UINT32_MAX || !generate_address(*node.arguments[0])) {
+                    _module.valid = false;
+                    emit(shared::vm::Opcode::PUSH_CONST, 0);
+                    break;
+                }
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, _current_variadic_slot);
+                emit(shared::vm::Opcode::LOAD_64);
+                emit(shared::vm::Opcode::STORE_64);
+                // Expressions, including void-valued calls, leave one stack value.
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+                break;
+            }
+
             if (node.callee == "__syscall") {
                 if (node.arguments.empty()) {
                     emit(shared::vm::Opcode::PUSH_CONST, 0);
@@ -881,6 +977,7 @@ namespace oscc::codegen {
             int32_t function_index = -1;
             const frontend::Type* function_pointer = nullptr;
             std::vector<frontend::Type> direct_parameters;
+            bool direct_variadic = false;
             LocalVar local_fp{};
             auto global_fp = _global_vars.end();
             bool has_local_fp = false;
@@ -890,11 +987,17 @@ namespace oscc::codegen {
             const bool direct =
                 !node.callee_expr && !name_is_variable && lookup_function_index(node.callee, function_index);
             if (direct) {
-                if (_program && function_index >= 0 &&
-                    static_cast<size_t>(function_index) < _program->functions.size() &&
-                    _program->functions[function_index]) {
-                    for (const auto& p : _program->functions[function_index]->parameters) {
-                        direct_parameters.push_back(p.type);
+                // Bytecode indices are reordered (definitions before imports),
+                // so resolve the source signature by name, not by bytecode index.
+                if (_program) {
+                    for (const auto& function : _program->functions) {
+                        if (function && function->name == node.callee) {
+                            direct_variadic = function->is_variadic;
+                            for (const auto& p : function->parameters) {
+                                direct_parameters.push_back(p.type);
+                            }
+                            break;
+                        }
                     }
                 }
             }
@@ -920,7 +1023,9 @@ namespace oscc::codegen {
                 );
                 emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, result);
             }
-            for (size_t i = 0; i < node.arguments.size(); ++i) {
+            const bool variadic = direct ? direct_variadic : (function_pointer && function_pointer->fn_is_variadic);
+            const size_t fixed_count = variadic ? params.size() : node.arguments.size();
+            for (size_t i = 0; i < fixed_count; ++i) {
                 if (!node.arguments[i]) {
                     emit(shared::vm::Opcode::PUSH_CONST, 0);
                     continue;
@@ -939,6 +1044,39 @@ namespace oscc::codegen {
                 else {
                     generate_expression(*node.arguments[i]);
                 }
+            }
+            if (variadic) {
+                using shared::vm::Opcode;
+                const size_t extra_count = node.arguments.size() - fixed_count;
+                const uint32_t area = reserve_frame((extra_count ? uint64_t{ extra_count } : 1) * 8, 8);
+                for (size_t i = 0; i < extra_count; ++i) {
+                    const Expression& argument = *node.arguments[fixed_count + i];
+                    const Type type = argument.resolved_type;
+                    emit(Opcode::LOAD_LOCAL_ADDR, area + static_cast<uint32_t>(i * 8));
+                    if (is_aggregate_type(type)) {
+                        const uint32_t bytes = get_type_size(type);
+                        const uint32_t temp = reserve_frame(bytes, get_type_alignment(type));
+                        generate_expression(argument);
+                        emit(Opcode::LOAD_LOCAL_ADDR, temp);
+                        emit_aggregate_copy(bytes);
+                        // Small aggregates reside directly in the slot. All
+                        // others are represented by an address to a snapshot.
+                        if (bytes == 1) emit(Opcode::LOAD_U8);
+                        else if (bytes == 2) emit(Opcode::LOAD_U16);
+                        else if (bytes == 4) emit(Opcode::LOAD_32);
+                        else if (bytes == 8) emit(Opcode::LOAD_64);
+                    }
+                    else {
+                        Type promoted = type;
+                        if (!type.pointer_depth && type.kind != TypeKind::FUNCTION_POINTER) {
+                            if (type.kind == TypeKind::FLOAT) promoted = Type{ TypeKind::DOUBLE, 0 };
+                            else if (type.kind != TypeKind::DOUBLE) promoted = target::promote_integer(type);
+                        }
+                        generate_expression_as(argument, promoted);
+                    }
+                    emit(Opcode::STORE_64);
+                }
+                emit(Opcode::LOAD_LOCAL_ADDR, area);
             }
             if (direct) {
                 emit(shared::vm::Opcode::CALL, function_index);

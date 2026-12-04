@@ -122,7 +122,7 @@ namespace oscc::frontend {
 
             if (check(TokenType::LBRACKET)) {
                 fp_type = type;
-                ++fp_type.pointer_depth;
+                add_pointer(fp_type);
                 ++fp_type.array_pointer_depth;
                 if (!parse_array_extents(fp_type)) {
                     return nullptr;

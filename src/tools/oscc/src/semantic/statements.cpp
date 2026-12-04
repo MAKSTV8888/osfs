@@ -47,6 +47,7 @@ namespace oscc::semantic {
         }
         std::vector<StructField> fields;
         std::vector<uint32_t> offsets;
+        std::vector<uint32_t> bit_offsets;
         const bool aggregate = !count && is_aggregate_type(type);
         if (aggregate) {
             if (type.kind == TypeKind::STRUCT) {
@@ -57,6 +58,7 @@ namespace oscc::semantic {
                 }
                 fields = symbol.fields;
                 offsets = symbol.offsets;
+                bit_offsets = symbol.bit_offsets;
             }
             else {
                 UnionSymbol symbol{};
@@ -66,6 +68,7 @@ namespace oscc::semantic {
                 }
                 fields = symbol.fields;
                 offsets = symbol.offsets;
+                bit_offsets = symbol.bit_offsets;
             }
         }
         uint64_t next = 0;
@@ -118,6 +121,9 @@ namespace oscc::semantic {
                     }
                     next = found;
                 }
+                while (next < fields.size() && fields[next].name.empty()) {
+                    ++next;
+                }
                 if (next >= fields.size() || next >= offsets.size()) {
                     report_error("too many aggregate initializers", initializer.line, initializer.column);
                     continue;
@@ -125,6 +131,8 @@ namespace oscc::semantic {
                 entry.offset = base_offset + offsets[next];
                 entry.target_type = fields[next].type;
                 entry.target_count = fields[next].array_size;
+                entry.bit_width = fields[next].bit_width;
+                entry.bit_offset = next < bit_offsets.size() ? bit_offsets[next] : 0;
             }
             else {
                 if (next || entry.index >= 0 || !entry.member.empty()) {
@@ -148,6 +156,7 @@ namespace oscc::semantic {
     void SemanticAnalyzer::analyze_function(const oscc::frontend::Function& function) {
         _current_return_type = function.return_type;
         _has_current_function = true;
+        _current_function = &function;
 
         push_scope();
 
@@ -177,6 +186,7 @@ namespace oscc::semantic {
         pop_scope();
 
         _has_current_function = false;
+        _current_function = nullptr;
     }
 
     void SemanticAnalyzer::analyze_block(const oscc::frontend::BlockStmt& block) {

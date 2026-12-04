@@ -81,6 +81,8 @@ namespace oscc::frontend {
 
         // Parses an optional, fixed positive array bound on a field.
         bool parse_field_array_bound(uint32_t& size);
+        bool parse_aggregate_field(const Type& base_type, StructField& field);
+        bool evaluate_integer_constant(const Expression& expression, int64_t& value) const;
         bool parse_array_extents(Type& type);
 
         // Parses a struct definition
@@ -104,7 +106,7 @@ namespace oscc::frontend {
         );
 
         // Parses a function parameter list
-        std::vector<Parameter> parse_parameter_list();
+        std::vector<Parameter> parse_parameter_list(bool& is_variadic);
 
         // ==================== STATEMENTS ====================
 
@@ -210,6 +212,7 @@ namespace oscc::frontend {
         std::unordered_set<std::string> _enum_names;
         std::unordered_set<std::string> _union_names;
         std::unordered_map<std::string, Type> _type_aliases;
+        std::unordered_map<std::string, int64_t> _enum_constants;
     };
 
 } // namespace oscc::frontend

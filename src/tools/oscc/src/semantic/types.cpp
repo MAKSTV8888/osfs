@@ -53,16 +53,25 @@ namespace oscc::semantic {
                 return false;
             }
 
-            if (!is_same_type(*left.fn_return_type, *right.fn_return_type)) {
+            if (!is_same_type(*left.fn_return_type, *right.fn_return_type) ||
+                left.fn_return_type->is_pointee_const != right.fn_return_type->is_pointee_const ||
+                left.fn_return_type->is_pointee_volatile != right.fn_return_type->is_pointee_volatile ||
+                !oscc::frontend::same_deeper_volatile(*left.fn_return_type, *right.fn_return_type) ||
+                !oscc::frontend::same_deeper_const(*left.fn_return_type, *right.fn_return_type)) {
                 return false;
             }
 
-            if (left.fn_param_types.size() != right.fn_param_types.size()) {
+            if (left.fn_is_variadic != right.fn_is_variadic ||
+                left.fn_param_types.size() != right.fn_param_types.size()) {
                 return false;
             }
 
             for (size_t i = 0; i < left.fn_param_types.size(); ++i) {
-                if (!is_same_type(left.fn_param_types[i], right.fn_param_types[i])) {
+                if (!is_same_type(left.fn_param_types[i], right.fn_param_types[i]) ||
+                    left.fn_param_types[i].is_pointee_const != right.fn_param_types[i].is_pointee_const ||
+                    left.fn_param_types[i].is_pointee_volatile != right.fn_param_types[i].is_pointee_volatile ||
+                    !oscc::frontend::same_deeper_volatile(left.fn_param_types[i], right.fn_param_types[i]) ||
+                    !oscc::frontend::same_deeper_const(left.fn_param_types[i], right.fn_param_types[i])) {
                     return false;
                 }
             }
@@ -86,6 +95,15 @@ namespace oscc::semantic {
     bool SemanticAnalyzer::is_assignable(oscc::frontend::Type target, oscc::frontend::Type value) const {
         if (target.pointer_depth > 0 && value.pointer_depth > 0 &&
             value.is_pointee_const && !target.is_pointee_const) {
+            return false;
+        }
+        if (target.pointer_depth > 0 && value.pointer_depth > 0 &&
+            value.is_pointee_volatile && !target.is_pointee_volatile) {
+            return false;
+        }
+        if (target.pointer_depth > 1 && target.pointer_depth == value.pointer_depth &&
+            (!oscc::frontend::same_deeper_const(target, value) ||
+             !oscc::frontend::same_deeper_volatile(target, value))) {
             return false;
         }
         if (is_same_type(target, value)) {

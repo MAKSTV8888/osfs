@@ -110,6 +110,11 @@ namespace oscc::codegen {
         uint32_t reserve_frame(uint64_t bytes, uint32_t alignment);
         void emit_aggregate_copy(uint32_t bytes);
 
+        // Read consumes an address; write consumes [address, value]. Both
+        // leave the normalized bit-field value on the operand stack.
+        void emit_bit_field_read(oscc::frontend::Type type, uint32_t width, uint32_t bit_offset);
+        void emit_bit_field_write(oscc::frontend::Type type, uint32_t width, uint32_t bit_offset);
+
         // Emits an implicit scalar conversion between compatible types
         void emit_implicit_conversion(
             oscc::frontend::Type source_type,
@@ -183,6 +188,7 @@ namespace oscc::codegen {
         oscc::vm::BytecodeModule _module;
         oscc::vm::BytecodeFunction* _current_function;
         oscc::frontend::Type _current_return_type;
+        uint32_t _current_variadic_slot = UINT32_MAX;
 
         std::unordered_map<std::string, int32_t> _function_indices;
         std::unordered_map<std::string, GlobalVarInfo> _global_vars;

@@ -133,6 +133,7 @@ namespace oscc::frontend {
 
             // Type qualifiers and storage
             { "const",    TokenType::CONST },
+            { "volatile", TokenType::VOLATILE },
             { "static",   TokenType::STATIC },
             { "extern",   TokenType::EXTERN },
             { "typedef",  TokenType::TYPEDEF },
@@ -460,6 +461,12 @@ namespace oscc::frontend {
             return make_token(TokenType::COMMA, ",", start_line, start_column);
 
         case '.':
+            if (peek(1) == '.' && peek(2) == '.') {
+                advance();
+                advance();
+                advance();
+                return make_token(TokenType::ELLIPSIS, "...", start_line, start_column);
+            }
             advance();
             return make_token(TokenType::DOT, ".", start_line, start_column);
 

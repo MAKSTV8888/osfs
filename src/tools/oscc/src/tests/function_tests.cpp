@@ -51,6 +51,189 @@ int run_function_tests() {
             int main() { return fact(5); }
         )") == 120);
 
+    // Internal ABI fixtures use a char cursor directly; no stdarg header is
+    // provided until the library milestone.
+    check("variadic arguments use eight byte slots",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int sum(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                int a = *(int*)p;
+                p = p + 8;
+                int b = *(int*)p;
+                p = p + 8;
+                int c = *(int*)p;
+                return a + b + c;
+            }
+            int main() { return sum(3, 1, 2, 39); }
+        )") == 42);
+
+    check("variadic float and narrow integer promotions",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int check(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                double a = *(double*)p;
+                p = p + 8;
+                int b = *(int*)p;
+                return (int)a + b;
+            }
+            int main() { float f = 2.5f; unsigned char c = 40; return check(2, f, c); }
+        )") == 42);
+
+    check("copied variadic cursors advance independently",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int check(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                char *q = p;
+                p = p + 8;
+                return *(int*)p + *(int*)q;
+            }
+            int main() { return check(2, 20, 22); }
+        )") == 42);
+
+    check("variadic indirect call",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int read(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                return *(int*)p;
+            }
+            int main() { int (*f)(int, ...) = read; return f(1, 42); }
+        )") == 42);
+
+    check("variadic aggregate values and snapshots",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            struct Small { short a; short b; };
+            struct Big { int a; int b; int c; };
+            int read(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                struct Small *small = (struct Small*)p;
+                p = p + 8;
+                struct Big *big = *(struct Big**)p;
+                int value = small->a + small->b + big->a + big->b + big->c;
+                big->a = 100;
+                return value;
+            }
+            int main() {
+                struct Small s = { 1, 2 };
+                struct Big b = { 3, 4, 32 };
+                return read(2, s, b) + b.a - 3;
+            }
+        )") == 42);
+
+    check("variadic nested and recursive calls retain their lists",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int read(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                int value = *(int*)p;
+                if (n == 0) return value;
+                return value + read(n - 1, 1);
+            }
+            int main() { return read(2, read(0, 40)); }
+        )") == 42);
+
+    check("variadic empty list",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int read(int n, ...) { char *p = nullptr; __builtin_va_start(p, n); return n; }
+            int main() { return read(42); }
+        )") == 42);
+
+    check("variadic builtin requires a declaration",
+        compile_and_run(R"(
+            int f(int n, ...) { char *p = nullptr; __builtin_va_start(p, n); return 0; }
+            int main() { return f(1); }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic builtin rejects incompatible declaration",
+        compile_and_run(R"(
+            int __builtin_va_start(int x);
+            int main() { return 0; }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic function pointer types include ellipsis",
+        compile_and_run(R"(
+            int f(int n, ...) { return n; }
+            int main() { int (*p)(int) = f; return p(1); }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic builtin rejects shadowed final parameter",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int f(int n, ...) { char *p = nullptr; { int n = 1; __builtin_va_start(p, n); } return 0; }
+            int main() { return f(1); }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic builtin rejected in fixed function",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int f(int n) { char *p = nullptr; __builtin_va_start(p, n); return 0; }
+            int main() { return f(1); }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic builtin rejects wrong final parameter",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int f(int a, int b, ...) { char *p = nullptr; __builtin_va_start(p, a); return 0; }
+            int main() { return f(1, 2); }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic call rejects too few fixed arguments",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int f(int a, int b, ...) { return 0; }
+            int main() { return f(1); }
+        )").status == RunStatus::SemanticError);
+
+    check("variadic extra expressions are analyzed",
+        compile_and_run(R"(
+            int f(int n, ...) { return n; }
+            int main() { return f(1, missing); }
+        )").status == RunStatus::SemanticError);
+
+    check("ellipsis requires an ordinary parameter",
+        compile_and_run(R"(
+            int f(...) { return 0; }
+            int main() { return f(); }
+        )").status == RunStatus::ParseError);
+
+    check("ellipsis must be the final parameter",
+        compile_and_run(R"(
+            int f(int a, ..., int b) { return 0; }
+            int main() { return 0; }
+        )").status == RunStatus::ParseError);
+
+    check("variadic callee may return an aggregate",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            struct S { int a; int b; };
+            struct S f(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                struct S result = { *(int*)p, n };
+                return result;
+            }
+            int main() { struct S s = f(2, 40); return s.a + s.b; }
+        )") == 42);
+
+    check("variadic and fixed prototypes conflict",
+        compile_and_run(R"(
+            void __builtin_va_start(char *p, ...);
+            int f(int, ...);
+            int f(int x) { return x; }
+            int main() { return f(1); }
+        )").status == RunStatus::ParseError);
+
     cleanup_test_dir();
 
     return 0;

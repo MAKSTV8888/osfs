@@ -53,11 +53,63 @@ namespace oscc::frontend {
         // before these layers are tracked separately from pointers to elements.
         std::vector<uint32_t> array_extents;
         uint32_t array_pointer_depth = 0;
+
+        // Part of a function pointer signature; false for fixed-arity functions.
+        bool fn_is_variadic = false;
+        // Expression-only width for integer promotion of a bit-field.
+        int32_t bit_field_width = -1;
+
+        // Qualifiers below the immediate pointee, ordered innermost first.
+        std::vector<bool> deeper_const;
+        bool is_volatile = false;
+        bool is_pointee_volatile = false;
+        std::vector<bool> deeper_volatile;
     };
 
+    inline void add_pointer(Type& type) {
+        if (type.pointer_depth) {
+            type.deeper_const.resize(type.pointer_depth - 1, false);
+            type.deeper_const.push_back(type.is_pointee_const);
+            type.deeper_volatile.resize(type.pointer_depth - 1, false);
+            type.deeper_volatile.push_back(type.is_pointee_volatile);
+        }
+        type.is_pointee_const = type.is_const;
+        type.is_const = false;
+        type.is_pointee_volatile = type.is_volatile;
+        type.is_volatile = false;
+        ++type.pointer_depth;
+    }
+
     inline void remove_pointer(Type& type) {
-        if (type.pointer_depth) --type.pointer_depth;
+        if (!type.pointer_depth) return;
+        type.is_const = type.is_pointee_const;
+        type.is_pointee_const = !type.deeper_const.empty() && type.deeper_const.back();
+        if (!type.deeper_const.empty()) type.deeper_const.pop_back();
+        type.is_volatile = type.is_pointee_volatile;
+        type.is_pointee_volatile = !type.deeper_volatile.empty() && type.deeper_volatile.back();
+        if (!type.deeper_volatile.empty()) type.deeper_volatile.pop_back();
+        --type.pointer_depth;
         if (type.array_pointer_depth) --type.array_pointer_depth;
+    }
+
+    inline bool same_deeper_const(const Type& left, const Type& right) {
+        if (left.pointer_depth != right.pointer_depth) return false;
+        for (uint32_t i = 0; i + 1 < left.pointer_depth; ++i) {
+            const bool a = i < left.deeper_const.size() && left.deeper_const[i];
+            const bool b = i < right.deeper_const.size() && right.deeper_const[i];
+            if (a != b) return false;
+        }
+        return true;
+    }
+
+    inline bool same_deeper_volatile(const Type& left, const Type& right) {
+        if (left.pointer_depth != right.pointer_depth) return false;
+        for (uint32_t i = 0; i + 1 < left.pointer_depth; ++i) {
+            const bool a = i < left.deeper_volatile.size() && left.deeper_volatile[i];
+            const bool b = i < right.deeper_volatile.size() && right.deeper_volatile[i];
+            if (a != b) return false;
+        }
+        return true;
     }
 
     // ==================== EXPRESSIONS ====================
@@ -109,6 +161,8 @@ namespace oscc::frontend {
         uint32_t offset = 0;
         Type target_type{};
         uint32_t target_count = 0;
+        int32_t bit_width = -1;
+        uint32_t bit_offset = 0;
     };
 
     struct InitializerListExpr : Expression {
@@ -272,6 +326,9 @@ namespace oscc::frontend {
         std::string member;
         // Populated by semantic analysis for an array member, before decay.
         uint32_t array_size = 0;
+        // Resolved storage-unit bit position; -1 means an ordinary member.
+        int32_t bit_width = -1;
+        uint32_t bit_offset = 0;
 
         MemberAccessExpr(ExprPtr obj, std::string m, uint32_t ln, uint32_t col)
             : Expression(ExprKind::MEMBER_ACCESS, ln, col),
@@ -564,6 +621,7 @@ namespace oscc::frontend {
         bool is_static = false;
         uint32_t line;
         uint32_t column;
+        bool is_variadic = false;
     };
 
     // Global variable definition or extern declaration
@@ -583,6 +641,7 @@ namespace oscc::frontend {
         Type type;
         std::string name;
         uint32_t array_size = 0;
+        int32_t bit_width = -1;
     };
 
     // Struct type definition
@@ -591,6 +650,7 @@ namespace oscc::frontend {
         std::vector<StructField> fields;
         uint32_t line;
         uint32_t column;
+        uint8_t packing = 8;
     };
 
     // Enum value definition
@@ -614,6 +674,7 @@ namespace oscc::frontend {
         std::vector<StructField> fields;
         uint32_t line;
         uint32_t column;
+        uint8_t packing = 8;
     };
 
     // Entire program (translation unit)

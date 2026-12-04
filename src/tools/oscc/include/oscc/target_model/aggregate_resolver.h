@@ -116,16 +116,19 @@ namespace oscc::target {
                 }
 
                 const std::vector<StructField>* fields = nullptr;
+                uint8_t packing = 8;
                 if (kind == TypeKind::STRUCT) {
                     const auto found = _structs.find(name);
                     if (found != _structs.end()) {
                         fields = &found->second->fields;
+                        packing = found->second->packing;
                     }
                 }
                 else {
                     const auto found = _unions.find(name);
                     if (found != _unions.end()) {
                         fields = &found->second->fields;
+                        packing = found->second->packing;
                     }
                 }
                 if (!fields) {
@@ -135,10 +138,10 @@ namespace oscc::target {
                 std::vector<AggregateMemberLayout> members;
                 members.reserve(fields->size());
                 size_t result_depth = 1;
+                std::unordered_set<std::string> member_names;
                 for (const auto& field : *fields) {
-                    if (field.array_size && field.type.pointer_depth > 0 &&
-                        (field.type.is_const || field.type.is_pointee_const)) {
-                        return fail(error, "qualified pointer array fields are not supported");
+                    if (!field.name.empty() && !member_names.insert(field.name).second) {
+                        return fail(error, "duplicate aggregate member: " + field.name);
                     }
                     ScalarKind scalar{};
                     AggregateMemberLayout member{};
@@ -166,6 +169,29 @@ namespace oscc::target {
                     else {
                         return fail(error, "unsupported aggregate member type");
                     }
+                    if (field.bit_width >= 0) {
+                        const TypeKind kind = field.type.kind;
+                        const bool integer = kind == TypeKind::BOOL || kind == TypeKind::CHAR ||
+                            kind == TypeKind::SHORT || kind == TypeKind::INT || kind == TypeKind::LONG ||
+                            kind == TypeKind::LONG_LONG || kind == TypeKind::ENUM;
+                        bool known_enum = kind != TypeKind::ENUM;
+                        if (kind == TypeKind::ENUM) {
+                            for (const auto& definition : _program.enums) {
+                                if (definition && definition->name == field.type.struct_name) {
+                                    known_enum = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!integer || !known_enum || field.type.pointer_depth || field.array_size ||
+                            !field.type.array_extents.empty() ||
+                            static_cast<uint64_t>(field.bit_width) > member.size * 8 ||
+                            (kind == TypeKind::BOOL && field.bit_width > 1) ||
+                            (field.bit_width == 0 && !field.name.empty())) {
+                            return fail(error, "invalid bit-field type or width");
+                        }
+                        member.bit_width = field.bit_width;
+                    }
                     if (field.type.array_pointer_depth == 0) {
                         for (uint32_t extent : field.type.array_extents) {
                             if (!extent || member.size > UINT64_MAX / extent) {
@@ -185,7 +211,7 @@ namespace oscc::target {
                 AggregateLayout result;
                 const AggregateKind aggregate_kind =
                     kind == TypeKind::STRUCT ? AggregateKind::Structure : AggregateKind::Union;
-                if (!layout_aggregate(members, aggregate_kind, result)) {
+                if (!layout_aggregate(members, aggregate_kind, result, packing)) {
                     return fail(error, "invalid or overflowing aggregate layout");
                 }
                 _active.erase(key);

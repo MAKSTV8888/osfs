@@ -21,6 +21,7 @@ namespace oscc::frontend {
 
         // Type qualifiers and storage
         CONST,
+        VOLATILE,
         STATIC,
         EXTERN,
         TYPEDEF,
@@ -99,6 +100,7 @@ namespace oscc::frontend {
         SEMICOLON,
         COMMA,
         DOT,
+        ELLIPSIS,
         ARROW,
         COLON_COLON,
         COLON,
@@ -133,6 +135,9 @@ namespace oscc::frontend {
 
         // Whitespace preceding this token, used by macro stringification.
         bool leading_space = false;
+
+        // Active aggregate packing at this token's expansion site.
+        uint8_t packing = 8;
     };
 
 } // namespace oscc::frontend

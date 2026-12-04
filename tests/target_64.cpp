@@ -3,6 +3,7 @@
 #include <runtime/linear_memory.h>
 
 #include <cstddef>
+#include <cstring>
 #include <cstdint>
 #include <array>
 #include <iostream>
@@ -63,6 +64,19 @@ static_assert(alignof(double) == msvc_x64_scalar_layout(ScalarKind::DOUBLE).alig
 #endif
 
 #ifdef _MSC_VER
+union NativeBitFieldUnion {
+    unsigned int a : 4;
+};
+
+struct NativeBitFieldLayout {
+    unsigned int a : 3;
+    unsigned int b : 5;
+    unsigned int : 0;
+    unsigned int c : 4;
+    unsigned short d : 6;
+    char end;
+};
+
 struct NativeDefaultLayout {
     char a;
     int b;
@@ -220,6 +234,59 @@ int main() {
     if (!layout_aggregate(union_members, AggregateKind::Union, layout, 1) || layout.size != 8 ||
         layout.alignment != 1 || layout.offsets != std::vector<uint64_t>{ 0, 0, 0 }) {
         std::cerr << "packed union layout mismatch\n";
+        return 1;
+    }
+    const std::array<AggregateMemberLayout, 6> bitfields = {{
+        { 4, 4, 3 }, { 4, 4, 5 }, { 4, 4, 0 }, { 4, 4, 4 }, { 2, 2, 6 }, { 1, 1 }
+    }};
+    if (!layout_aggregate(bitfields, AggregateKind::Structure, layout) || layout.size != 12 ||
+        layout.alignment != 4 || layout.offsets != std::vector<uint64_t>{ 0, 0, 4, 4, 8, 10 } ||
+        layout.bit_offsets != std::vector<uint32_t>{ 0, 3, 0, 0, 0, 0 }) {
+        std::cerr << "bit-field storage-unit layout mismatch\n";
+        return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativeBitFieldLayout) ||
+        layout.alignment != alignof(NativeBitFieldLayout) ||
+        layout.offsets.back() != offsetof(NativeBitFieldLayout, end)) {
+        std::cerr << "MSVC bit-field structure oracle mismatch\n";
+        return 1;
+    }
+    NativeBitFieldLayout native_bits{};
+    native_bits.a = 5;
+    native_bits.b = 17;
+    uint8_t native_bytes[sizeof(native_bits)]{};
+    std::memcpy(native_bytes, &native_bits, sizeof(native_bits));
+    if (native_bytes[0] != (5 | (17 << 3))) {
+        std::cerr << "MSVC bit-field bit order oracle mismatch\n";
+        return 1;
+    }
+#endif
+    const std::array<AggregateMemberLayout, 1> bit_union = {{ { 4, 4, 4 } }};
+    if (!layout_aggregate(bit_union, AggregateKind::Union, layout) || layout.size != 4 ||
+        layout.alignment != 1 || layout.offsets != std::vector<uint64_t>{ 0 } ||
+        layout.bit_offsets != std::vector<uint32_t>{ 0 }) {
+        std::cerr << "union bit-field layout mismatch\n";
+        return 1;
+    }
+#ifdef _MSC_VER
+    if (layout.size != sizeof(NativeBitFieldUnion) || layout.alignment != alignof(NativeBitFieldUnion)) {
+        std::cerr << "MSVC bit-field union oracle mismatch\n";
+        return 1;
+    }
+#endif
+    const std::array<AggregateMemberLayout, 3> zero_separator = {{
+        { 4, 4, 0 }, { 1, 1 }, { 4, 4, 0 }
+    }};
+    if (!layout_aggregate(zero_separator, AggregateKind::Structure, layout) || layout.size != 1 ||
+        layout.alignment != 1) {
+        std::cerr << "ignored zero-width separator mismatch\n";
+        return 1;
+    }
+    const std::array<AggregateMemberLayout, 1> bad_width = {{ { 1, 1, 9 } }};
+    AggregateLayout invalid_width;
+    if (layout_aggregate(bad_width, AggregateKind::Structure, invalid_width)) {
+        std::cerr << "oversized bit-field accepted\n";
         return 1;
     }
     AggregateLayout sentinel{ 77, 2, { 13 } };

@@ -30,6 +30,7 @@ namespace oscc::semantic {
         struct FunctionSymbol {
             oscc::frontend::Type return_type;
             std::vector<oscc::frontend::Type> parameter_types;
+            bool is_variadic = false;
         };
 
         // Stores variable type information
@@ -46,6 +47,7 @@ namespace oscc::semantic {
             std::vector<oscc::frontend::StructField> fields;
             uint32_t total_size;
             std::vector<uint32_t> offsets;
+            std::vector<uint32_t> bit_offsets;
         };
 
         // Stores enum type information
@@ -61,6 +63,7 @@ namespace oscc::semantic {
             std::vector<oscc::frontend::StructField> fields;
             uint32_t total_size;
             std::vector<uint32_t> offsets;
+            std::vector<uint32_t> bit_offsets;
         };
 
         // ==================== COLLECTION ====================
@@ -179,6 +182,7 @@ namespace oscc::semantic {
 
         oscc::frontend::Type _current_return_type;
         bool _has_current_function;
+        const oscc::frontend::Function* _current_function = nullptr;
         uint32_t _loop_depth;
 
         std::unordered_map<std::string, FunctionSymbol> _functions;

@@ -206,7 +206,7 @@ int main(void) { return answer_from_module(); }
                link_fails({ write_object(a), write_object(b) }, "undefined symbol: hidden");
     }());
 
-    check("old v10 objects require recompilation", [&]() {
+    check("old v11 objects require recompilation", [&]() {
         auto compiled = compile_module("int main(void) { return 0; }");
         if (!compiled.success) {
             return false;
@@ -217,9 +217,83 @@ int main(void) { return answer_from_module(); }
         }
         oscc::codegen::ObjectHeader header{};
         std::memcpy(&header, object.data(), sizeof(header));
-        header.version = 10;
+        header.version = 11;
         std::memcpy(object.data(), &header, sizeof(header));
         return link_fails({ object }, "unsupported object file version");
+    }());
+
+    check("variadic call across modules", [&]() {
+        auto a = compile_module(R"(
+            void __builtin_va_start(char *p, ...);
+            int read(int n, ...) {
+                char *p = nullptr;
+                __builtin_va_start(p, n);
+                return *(int*)p;
+            }
+        )");
+        auto b = compile_module(R"(
+            int read(int n, ...);
+            int main() { return read(1, 42); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+
+    check("indirect variadic function across modules", [&]() {
+        auto a = compile_module(R"(
+            void __builtin_va_start(char *p, ...);
+            int read(int n, ...) { char *p = nullptr; __builtin_va_start(p, n); return *(int*)p + n; }
+        )");
+        auto b = compile_module(R"(
+            int read(int n, ...);
+            int main() { int (*p)(int, ...) = read; return p(2, 40); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+
+    check("variadic and fixed cross-module signatures conflict", [&]() {
+        auto a = compile_module("int read(int n, ...) { return n; }");
+        auto b = compile_module("int read(int n); int main() { return read(42); }");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "mismatch");
+    }());
+
+    check("nested pointer qualification mismatch across modules", [&]() {
+        auto a = compile_module("int read(const int **p) { return 0; }");
+        auto b = compile_module("int read(int **p); int main() { return read(nullptr); }");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
+    }());
+
+    check("bit-field aggregate ABI mismatch across modules", [&]() {
+        auto a = compile_module(R"(
+            struct Bits { unsigned int value:3; };
+            int read(struct Bits b) { return b.value; }
+        )");
+        auto b = compile_module(R"(
+            struct Bits { unsigned int value:4; };
+            int read(struct Bits b);
+            int main() { struct Bits b = { 1 }; return read(b); }
+        )");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
+    }());
+
+    write_test_file("packed_export.cp", R"(
+        #pragma pack(push, 1)
+        struct S { char c; int n; };
+        #pragma pack(pop)
+        int read(struct S s) { return s.c + s.n; }
+    )");
+    write_test_file("packed_import.cp", R"(
+        struct S { char c; int n; };
+        int read(struct S s);
+        int main() { struct S s = { 2, 40 }; return read(s); }
+    )");
+    check("different packing rejected across modules", [&]() {
+        auto a = compile_preprocessed_file("packed_export.cp");
+        auto b = compile_preprocessed_file("packed_import.cp");
+        return a.success && b.success &&
+               link_fails({ write_object(a), write_object(b) }, "ABI signature mismatch");
     }());
 
     check("linked initialized global and static arrays", [&]() {

@@ -132,6 +132,8 @@ namespace oscc::frontend {
         std::vector<LineSegments> _line_maps;
         unsigned _include_depth = 0;
         bool _conditional_expansion = false;
+        uint8_t _packing = 8;
+        std::vector<std::pair<std::string, uint8_t>> _packing_stack;
     };
 
 } // namespace oscc::frontend

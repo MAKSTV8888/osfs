@@ -10,7 +10,8 @@ namespace oscc::frontend {
     std::unique_ptr<Function> Parser::parse_function(
         Type return_type, std::string name, uint32_t line, uint32_t column
     ) {
-        std::vector<Parameter> parameters = parse_parameter_list();
+        bool is_variadic = false;
+        std::vector<Parameter> parameters = parse_parameter_list(is_variadic);
 
         if (!expect(TokenType::RPAREN)) {
             return nullptr;
@@ -25,6 +26,7 @@ namespace oscc::frontend {
         function->return_type = return_type;
         function->name = std::move(name);
         function->parameters = std::move(parameters);
+        function->is_variadic = is_variadic;
         function->body = std::move(body);
         function->line = line;
         function->column = column;
@@ -32,7 +34,8 @@ namespace oscc::frontend {
         return function;
     }
 
-    std::vector<Parameter> Parser::parse_parameter_list() {
+    std::vector<Parameter> Parser::parse_parameter_list(bool& is_variadic) {
+        is_variadic = false;
         std::vector<Parameter> parameters;
         if (check(TokenType::RPAREN)) {
             return parameters;
@@ -44,6 +47,16 @@ namespace oscc::frontend {
             return parameters;
         }
         while (true) {
+            if (match(TokenType::ELLIPSIS)) {
+                if (parameters.empty()) {
+                    add_error("variadic function requires a named parameter", _current_token.line, _current_token.column);
+                }
+                is_variadic = true;
+                if (!check(TokenType::RPAREN)) {
+                    add_error("ellipsis must be the last parameter", _current_token.line, _current_token.column);
+                }
+                break;
+            }
             if (!is_current_type_start()) {
                 add_error("expected parameter type", _current_token.line, _current_token.column);
                 parameters.clear();
@@ -70,7 +83,7 @@ namespace oscc::frontend {
                     parameters.clear();
                     return parameters;
                 }
-                ++type.pointer_depth;
+                add_pointer(type);
                 ++type.array_pointer_depth;
                 if (!parse_array_extents(type)) {
                     parameters.clear();
@@ -109,11 +122,7 @@ namespace oscc::frontend {
                     parameters.clear();
                     return parameters;
                 }
-                if (type.is_const && type.pointer_depth == 0) {
-                    type.is_pointee_const = true;
-                    type.is_const = false;
-                }
-                ++type.pointer_depth;
+                add_pointer(type);
                 if (!type.array_extents.empty()) {
                     ++type.array_pointer_depth;
                 }
@@ -269,7 +278,134 @@ namespace oscc::frontend {
         return expect(TokenType::RBRACKET);
     }
 
+    bool Parser::evaluate_integer_constant(const Expression& expression, int64_t& value) const {
+        const auto eval = [&](const auto& self, const Expression& node, int64_t& out) -> bool {
+            const int64_t min = (std::numeric_limits<int64_t>::min)();
+            const int64_t max = (std::numeric_limits<int64_t>::max)();
+            if (node.kind == ExprKind::INT_LITERAL) {
+                const auto& literal = static_cast<const IntLiteralExpr&>(node);
+                if (literal.literal_type.is_unsigned && literal.value < 0) return false;
+                out = literal.value;
+                return true;
+            }
+            if (node.kind == ExprKind::CHAR_LITERAL) {
+                out = static_cast<const CharLiteralExpr&>(node).value;
+                return true;
+            }
+            if (node.kind == ExprKind::BOOL_LITERAL) {
+                out = static_cast<const BoolLiteralExpr&>(node).value ? 1 : 0;
+                return true;
+            }
+            if (node.kind == ExprKind::IDENTIFIER || node.kind == ExprKind::SCOPE_ACCESS) {
+                std::string name;
+                if (node.kind == ExprKind::IDENTIFIER) {
+                    name = static_cast<const IdentifierExpr&>(node).name;
+                }
+                else {
+                    const auto& scoped = static_cast<const ScopeAccessExpr&>(node);
+                    name = scoped.scope_name + "::" + scoped.member_name;
+                }
+                const auto found = _enum_constants.find(name);
+                if (found == _enum_constants.end()) return false;
+                out = found->second;
+                return true;
+            }
+            if (node.kind == ExprKind::UNARY) {
+                const auto& unary = static_cast<const UnaryExpr&>(node);
+                if (!unary.operand || !self(self, *unary.operand, out)) return false;
+                switch (unary.op) {
+                case UnaryOp::POSITIVE: return true;
+                case UnaryOp::NEGATE:
+                    if (out == min) return false;
+                    out = -out;
+                    return true;
+                case UnaryOp::NOT: out = !out; return true;
+                case UnaryOp::BIT_NOT: out = ~out; return true;
+                default: return false;
+                }
+            }
+            if (node.kind == ExprKind::TERNARY) {
+                const auto& ternary = static_cast<const TernaryExpr&>(node);
+                int64_t condition = 0;
+                if (!ternary.condition || !ternary.then_expr || !ternary.else_expr ||
+                    !self(self, *ternary.condition, condition)) return false;
+                return self(self, condition ? *ternary.then_expr : *ternary.else_expr, out);
+            }
+            if (node.kind != ExprKind::BINARY) return false;
+            const auto& binary = static_cast<const BinaryExpr&>(node);
+            int64_t a = 0, b = 0;
+            if (!binary.left || !binary.right || !self(self, *binary.left, a)) return false;
+            if (binary.op == BinaryOp::AND && !a) { out = 0; return true; }
+            if (binary.op == BinaryOp::OR && a) { out = 1; return true; }
+            if (!self(self, *binary.right, b)) return false;
+            switch (binary.op) {
+            case BinaryOp::ADD:
+                if ((b > 0 && a > max - b) || (b < 0 && a < min - b)) return false;
+                out = a + b; return true;
+            case BinaryOp::SUB:
+                if ((b < 0 && a > max + b) || (b > 0 && a < min + b)) return false;
+                out = a - b; return true;
+            case BinaryOp::MUL:
+                if ((a > 0 && b > 0 && a > max / b) || (a > 0 && b < 0 && b < min / a) ||
+                    (a < 0 && b > 0 && a < min / b) || (a < 0 && b < 0 && a < max / b)) return false;
+                out = a * b; return true;
+            case BinaryOp::DIV:
+            case BinaryOp::MOD:
+                if (!b || (a == min && b == -1)) return false;
+                out = binary.op == BinaryOp::DIV ? a / b : a % b; return true;
+            case BinaryOp::SHIFT_LEFT:
+                if (a < 0 || b < 0 || b >= 63 || a > (max >> b)) return false;
+                out = a << b; return true;
+            case BinaryOp::SHIFT_RIGHT:
+                if (a < 0 || b < 0 || b >= 64) return false;
+                out = a >> b; return true;
+            case BinaryOp::BIT_AND: out = a & b; return true;
+            case BinaryOp::BIT_OR: out = a | b; return true;
+            case BinaryOp::BIT_XOR: out = a ^ b; return true;
+            case BinaryOp::EQ: out = a == b; return true;
+            case BinaryOp::NEQ: out = a != b; return true;
+            case BinaryOp::LT: out = a < b; return true;
+            case BinaryOp::GT: out = a > b; return true;
+            case BinaryOp::LTE: out = a <= b; return true;
+            case BinaryOp::GTE: out = a >= b; return true;
+            case BinaryOp::AND: out = a && b; return true;
+            case BinaryOp::OR: out = a || b; return true;
+            default: return false;
+            }
+        };
+        return eval(eval, expression, value);
+    }
+
+    bool Parser::parse_aggregate_field(const Type& base_type, StructField& field) {
+        field.type = base_type;
+        parse_pointer_declarator(field.type);
+        if (check(TokenType::IDENTIFIER)) {
+            field.name = _current_token.value;
+            advance();
+        }
+        if (match(TokenType::COLON)) {
+            int64_t bits = 0;
+            ExprPtr width = parse_ternary();
+            if (!width || !evaluate_integer_constant(*width, bits) || bits < 0 || bits > 64) {
+                add_error("bit-field width must be an integer constant in range", _current_token.line, _current_token.column);
+                return false;
+            }
+            field.bit_width = static_cast<int32_t>(bits);
+            if (field.bit_width == 0 && !field.name.empty()) {
+                add_error("zero-width bit-field must be unnamed", _current_token.line, _current_token.column);
+                return false;
+            }
+            return true;
+        }
+        if (field.name.empty()) {
+            add_error("expected field name or unnamed bit-field", _current_token.line, _current_token.column);
+            return false;
+        }
+        return parse_field_array_bound(field.array_size) && parse_array_extents(field.type);
+    }
+
     std::unique_ptr<StructDef> Parser::parse_struct_definition() {
+        const uint8_t packing = _current_token.packing;
         const uint32_t line = _current_token.line;
         const uint32_t column = _current_token.column;
 
@@ -294,19 +430,11 @@ namespace oscc::frontend {
         while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
             const Type base_type = parse_type(false);
             do {
-                Type field_type = base_type;
-                parse_pointer_declarator(field_type);
-                if (!check(TokenType::IDENTIFIER)) {
-                    add_error("expected field name", _current_token.line, _current_token.column);
+                StructField field{};
+                if (!parse_aggregate_field(base_type, field)) {
                     return nullptr;
                 }
-                std::string field_name = _current_token.value;
-                advance();
-                uint32_t array_size = 0;
-                if (!parse_field_array_bound(array_size) || !parse_array_extents(field_type)) {
-                    return nullptr;
-                }
-                fields.push_back(StructField{ field_type, std::move(field_name), array_size });
+                fields.push_back(std::move(field));
             } while (match(TokenType::COMMA));
             if (!expect(TokenType::SEMICOLON)) {
                 return nullptr;
@@ -326,6 +454,7 @@ namespace oscc::frontend {
         struct_def->fields = std::move(fields);
         struct_def->line = line;
         struct_def->column = column;
+        struct_def->packing = packing;
 
         return struct_def;
     }
@@ -404,6 +533,8 @@ namespace oscc::frontend {
                 advance();
             }
 
+            _enum_constants[name + "::" + value_name] = value;
+            if (!is_class) _enum_constants[value_name] = value;
             values.push_back(EnumValue{ std::move(value_name), value });
             const bool at_limit = value == (std::numeric_limits<int64_t>::max)();
             next_value = at_limit ? value : value + 1;
@@ -446,6 +577,7 @@ namespace oscc::frontend {
     }
 
     std::unique_ptr<UnionDef> Parser::parse_union_definition() {
+        const uint8_t packing = _current_token.packing;
         const uint32_t line = _current_token.line;
         const uint32_t column = _current_token.column;
 
@@ -470,19 +602,11 @@ namespace oscc::frontend {
         while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
             const Type base_type = parse_type(false);
             do {
-                Type field_type = base_type;
-                parse_pointer_declarator(field_type);
-                if (!check(TokenType::IDENTIFIER)) {
-                    add_error("expected field name", _current_token.line, _current_token.column);
+                StructField field{};
+                if (!parse_aggregate_field(base_type, field)) {
                     return nullptr;
                 }
-                std::string field_name = _current_token.value;
-                advance();
-                uint32_t array_size = 0;
-                if (!parse_field_array_bound(array_size) || !parse_array_extents(field_type)) {
-                    return nullptr;
-                }
-                fields.push_back(StructField{ field_type, std::move(field_name), array_size });
+                fields.push_back(std::move(field));
             } while (match(TokenType::COMMA));
             if (!expect(TokenType::SEMICOLON)) {
                 return nullptr;
@@ -502,6 +626,7 @@ namespace oscc::frontend {
         union_def->fields = std::move(fields);
         union_def->line = line;
         union_def->column = column;
+        union_def->packing = packing;
 
         return union_def;
     }

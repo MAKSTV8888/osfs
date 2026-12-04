@@ -26,6 +26,7 @@ namespace oscc::semantic {
 
             FunctionSymbol symbol;
             symbol.return_type = function->return_type;
+            symbol.is_variadic = function->is_variadic;
 
             for (const auto& parameter : function->parameters) {
                 symbol.parameter_types.push_back(parameter.type);
@@ -65,6 +66,7 @@ namespace oscc::semantic {
             } else {
                 symbol.total_size = static_cast<uint32_t>(layout.size);
                 for (const auto offset : layout.offsets) symbol.offsets.push_back(static_cast<uint32_t>(offset));
+                symbol.bit_offsets = layout.bit_offsets;
             }
 
             _structs.emplace(struct_def->name, std::move(symbol));
@@ -147,6 +149,7 @@ namespace oscc::semantic {
             } else {
                 symbol.total_size = static_cast<uint32_t>(layout.size);
                 for (const auto offset : layout.offsets) symbol.offsets.push_back(static_cast<uint32_t>(offset));
+                symbol.bit_offsets = layout.bit_offsets;
             }
 
             _unions.emplace(union_def->name, std::move(symbol));
@@ -203,11 +206,7 @@ namespace oscc::semantic {
         out_type = symbol.type;
 
         if (symbol.is_array) {
-            if (out_type.pointer_depth == 0) {
-                out_type.is_pointee_const = out_type.is_const;
-                out_type.is_const = false;
-            }
-            ++out_type.pointer_depth;
+            oscc::frontend::add_pointer(out_type);
             if (!out_type.array_extents.empty()) ++out_type.array_pointer_depth;
         }
 

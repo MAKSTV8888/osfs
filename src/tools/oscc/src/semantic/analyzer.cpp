@@ -89,6 +89,18 @@ namespace oscc::semantic {
             if (!function) {
                 continue;
             }
+            if (function->name == "__builtin_va_start") {
+                const bool valid = function->is_extern && !function->is_static && function->is_variadic &&
+                    function->return_type.kind == oscc::frontend::TypeKind::VOID &&
+                    function->return_type.pointer_depth == 0 && function->parameters.size() == 1 &&
+                    function->parameters[0].type.kind == oscc::frontend::TypeKind::CHAR &&
+                    function->parameters[0].type.pointer_depth == 1 &&
+                    !function->parameters[0].type.is_pointee_const &&
+                    !function->parameters[0].type.is_pointee_volatile;
+                if (!valid) {
+                    report_error("invalid __builtin_va_start declaration", function->line, function->column);
+                }
+            }
             if (function->is_static && function->is_extern) {
                 report_error("static function declared but not defined", function->line, function->column);
             }
@@ -107,6 +119,9 @@ namespace oscc::semantic {
                         function->column
                     );
                 }
+            }
+            if (function->name == "main" && function->is_variadic) {
+                report_error("main cannot be variadic", function->line, function->column);
             }
             if (function->name == "main" && is_aggregate_type(function->return_type)) {
                 report_error("main cannot return an aggregate", function->line, function->column);
@@ -129,6 +144,7 @@ namespace oscc::semantic {
 
         _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID };
         _has_current_function = false;
+        _current_function = nullptr;
         _loop_depth = 0;
 
         _functions.clear();

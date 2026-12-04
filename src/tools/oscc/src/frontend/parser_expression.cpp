@@ -44,6 +44,19 @@ namespace oscc::frontend {
             return nullptr;
         }
 
+        if (left->kind == ExprKind::MEMBER_ACCESS &&
+            (type == TokenType::PLUS_ASSIGN || type == TokenType::MINUS_ASSIGN ||
+             type == TokenType::STAR_ASSIGN || type == TokenType::SLASH_ASSIGN ||
+             type == TokenType::PERCENT_ASSIGN)) {
+            auto result = std::make_unique<AssignmentExpr>(std::move(left), std::move(right), line, column);
+            result->is_compound = true;
+            result->compound_op = type == TokenType::PLUS_ASSIGN ? BinaryOp::ADD
+                                : type == TokenType::MINUS_ASSIGN ? BinaryOp::SUB
+                                : type == TokenType::STAR_ASSIGN ? BinaryOp::MUL
+                                : type == TokenType::SLASH_ASSIGN ? BinaryOp::DIV : BinaryOp::MOD;
+            return result;
+        }
+
         if (type == TokenType::AMP_ASSIGN || type == TokenType::PIPE_ASSIGN ||
             type == TokenType::CARET_ASSIGN || type == TokenType::SHIFT_LEFT_ASSIGN ||
             type == TokenType::SHIFT_RIGHT_ASSIGN) {

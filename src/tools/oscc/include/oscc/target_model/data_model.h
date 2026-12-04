@@ -96,7 +96,8 @@ namespace oscc::target {
     inline frontend::Type promote_integer(frontend::Type type) {
         using frontend::TypeKind;
         if (type.kind == TypeKind::BOOL || type.kind == TypeKind::CHAR || type.kind == TypeKind::SHORT ||
-            type.kind == TypeKind::ENUM) {
+            type.kind == TypeKind::ENUM ||
+            (type.kind == TypeKind::INT && type.bit_field_width > 0 && type.bit_field_width < 32)) {
             return frontend::Type{ TypeKind::INT, 0 };
         }
         return type;

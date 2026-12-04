@@ -131,10 +131,12 @@ namespace oscc::frontend {
         Type type{ TypeKind::INT, 0, "", false };
 
         bool has_const = false;
+        bool has_volatile = false;
         bool is_alias = false;
 
-        if (match(TokenType::CONST)) {
-            has_const = true;
+        while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+            if (match(TokenType::CONST)) has_const = true;
+            else if (match(TokenType::VOLATILE)) has_volatile = true;
         }
 
         bool has_unsigned = false;
@@ -268,9 +270,12 @@ namespace oscc::frontend {
         if (!is_alias) {
             type.is_unsigned = has_unsigned;
         }
-        if (has_const) {
-            type.is_const = true;
+        while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+            if (match(TokenType::CONST)) has_const = true;
+            else if (match(TokenType::VOLATILE)) has_volatile = true;
         }
+        if (has_const) type.is_const = true;
+        if (has_volatile) type.is_volatile = true;
 
         if (include_pointers) {
             parse_pointer_declarator(type);
@@ -280,13 +285,10 @@ namespace oscc::frontend {
 
     void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
-            if (type.is_const) {
-                type.is_pointee_const = true;
-                type.is_const = false;
-            }
-            ++type.pointer_depth;
-            if (match(TokenType::CONST)) {
-                type.is_const = true;
+            add_pointer(type);
+            while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+                if (match(TokenType::CONST)) type.is_const = true;
+                else if (match(TokenType::VOLATILE)) type.is_volatile = true;
             }
         }
     }
@@ -301,7 +303,8 @@ namespace oscc::frontend {
         }
 
         std::vector<Type> param_types;
-        const auto parameters = parse_parameter_list();
+        bool is_variadic = false;
+        const auto parameters = parse_parameter_list(is_variadic);
         for (const auto& parameter : parameters) {
             param_types.push_back(parameter.type);
         }
@@ -310,6 +313,7 @@ namespace oscc::frontend {
         }
 
         out_type.fn_param_types = std::move(param_types);
+        out_type.fn_is_variadic = is_variadic;
         return true;
     }
 
@@ -443,7 +447,7 @@ namespace oscc::frontend {
 
                 if (check(TokenType::LBRACKET)) {
                     fp_type = type;
-                    ++fp_type.pointer_depth;
+                    add_pointer(fp_type);
                     ++fp_type.array_pointer_depth;
                     if (!parse_array_extents(fp_type)) {
                         recover_top_level();
@@ -500,7 +504,8 @@ namespace oscc::frontend {
 
             if (check(TokenType::LPAREN)) {
                 advance();
-                auto parameters = parse_parameter_list();
+                bool is_variadic = false;
+                auto parameters = parse_parameter_list(is_variadic);
                 if (!expect(TokenType::RPAREN)) {
                     recover_top_level();
                     continue;
@@ -510,6 +515,7 @@ namespace oscc::frontend {
                 function->is_static = is_static;
                 function->name = std::move(name);
                 function->parameters = std::move(parameters);
+                function->is_variadic = is_variadic;
                 function->line = name_line;
                 function->column = name_column;
                 if (match(TokenType::SEMICOLON)) {
@@ -621,14 +627,15 @@ namespace oscc::frontend {
         const auto same_type = [&](const auto& self, const Type& a, const Type& b) -> bool {
             if (a.kind != b.kind || a.pointer_depth != b.pointer_depth || a.struct_name != b.struct_name ||
                 a.is_unsigned != b.is_unsigned || a.is_pointee_const != b.is_pointee_const ||
-                a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth) {
+                a.is_pointee_volatile != b.is_pointee_volatile ||
+                !same_deeper_const(a, b) || !same_deeper_volatile(a, b) || a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth) {
                 return false;
             }
             if (a.kind != TypeKind::FUNCTION_POINTER) {
                 return true;
             }
             if (!a.fn_return_type || !b.fn_return_type || !self(self, *a.fn_return_type, *b.fn_return_type) ||
-                a.fn_param_types.size() != b.fn_param_types.size()) {
+                a.fn_is_variadic != b.fn_is_variadic || a.fn_param_types.size() != b.fn_param_types.size()) {
                 return false;
             }
             for (size_t i = 0; i < a.fn_param_types.size(); ++i) {
@@ -649,7 +656,8 @@ namespace oscc::frontend {
             }
             auto& first = canonical[found->second];
             bool compatible = same_type(same_type, first->return_type, function->return_type) &&
-                              first->parameters.size() == function->parameters.size();
+                              first->parameters.size() == function->parameters.size() &&
+                              first->is_variadic == function->is_variadic;
             if (compatible) {
                 for (size_t i = 0; i < first->parameters.size(); ++i) {
                     if (!same_type(same_type, first->parameters[i].type, function->parameters[i].type)) {
@@ -693,7 +701,7 @@ namespace oscc::frontend {
     }
 
     bool Parser::is_type_qualifier_token(TokenType type) const {
-        return type == TokenType::CONST;
+        return type == TokenType::CONST || type == TokenType::VOLATILE;
     }
 
     bool Parser::is_storage_class_token(TokenType type) const {

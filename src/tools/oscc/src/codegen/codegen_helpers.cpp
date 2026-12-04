@@ -1,6 +1,7 @@
 #include <oscc/codegen/bytecode_generator.h>
 #include <oscc/target_model/data_model.h>
 
+#include <bit>
 #include <cstring>
 #include <climits>
 
@@ -303,6 +304,78 @@ namespace oscc::codegen {
         load(dst);
     }
 
+    void BytecodeGenerator::emit_bit_field_read(
+        oscc::frontend::Type type, uint32_t width, uint32_t bit_offset
+    ) {
+        using oscc::frontend::TypeKind;
+        using shared::vm::Opcode;
+        const uint32_t bytes = get_type_size(type);
+        if (bytes == 1) emit(Opcode::LOAD_U8);
+        else if (bytes == 2) emit(Opcode::LOAD_U16);
+        else if (bytes == 4) {
+            emit(Opcode::LOAD_32);
+            emit(Opcode::U32_TO_I64);
+        }
+        else emit(Opcode::LOAD_64);
+        if (bit_offset) {
+            emit(Opcode::PUSH_CONST, bit_offset);
+            emit(Opcode::SHR_U64);
+        }
+        if (width < 64) {
+            emit(Opcode::PUSH_CONST, std::bit_cast<int64_t>((uint64_t{ 1 } << width) - 1));
+            emit(Opcode::BIT_AND_64);
+            if (!type.is_unsigned && type.kind != TypeKind::BOOL) {
+                emit(Opcode::PUSH_CONST, 64 - width);
+                emit(Opcode::SHL_64);
+                emit(Opcode::PUSH_CONST, 64 - width);
+                emit(Opcode::SHR_I64);
+            }
+        }
+    }
+
+    void BytecodeGenerator::emit_bit_field_write(
+        oscc::frontend::Type type, uint32_t width, uint32_t bit_offset
+    ) {
+        using shared::vm::Opcode;
+        const uint64_t mask = width == 64 ? UINT64_MAX : (uint64_t{ 1 } << width) - 1;
+        const uint32_t value_slot = reserve_frame(8, 8);
+        const uint32_t address_slot = reserve_frame(8, 8);
+        auto store_slot = [&](uint32_t slot) {
+            emit(Opcode::LOAD_LOCAL_ADDR, slot);
+            emit(Opcode::SWAP);
+            emit(Opcode::STORE_64);
+        };
+        auto load_slot = [&](uint32_t slot) {
+            emit(Opcode::LOAD_LOCAL_ADDR, slot);
+            emit(Opcode::LOAD_64);
+        };
+        store_slot(value_slot);
+        store_slot(address_slot);
+        load_slot(address_slot);
+        emit(Opcode::DUP);
+        const uint32_t bytes = get_type_size(type);
+        if (bytes == 1) emit(Opcode::LOAD_U8);
+        else if (bytes == 2) emit(Opcode::LOAD_U16);
+        else if (bytes == 4) {
+            emit(Opcode::LOAD_32);
+            emit(Opcode::U32_TO_I64);
+        }
+        else emit(Opcode::LOAD_64);
+        emit(Opcode::PUSH_CONST, std::bit_cast<int64_t>(~(mask << bit_offset)));
+        emit(Opcode::BIT_AND_64);
+        load_slot(value_slot);
+        emit(Opcode::PUSH_CONST, std::bit_cast<int64_t>(mask));
+        emit(Opcode::BIT_AND_64);
+        if (bit_offset) {
+            emit(Opcode::PUSH_CONST, bit_offset);
+            emit(Opcode::SHL_64);
+        }
+        emit(Opcode::BIT_OR_64);
+        emit(get_store_opcode(type));
+        load_slot(address_slot);
+        emit_bit_field_read(type, width, bit_offset);
+    }
+
     void BytecodeGenerator::generate_initializer(
         const oscc::frontend::Expression& initializer, oscc::frontend::Type type, uint32_t count
     ) {
@@ -362,7 +435,29 @@ namespace oscc::codegen {
         if (initializer.kind == ExprKind::INITIALIZER_LIST) {
             const auto& list = static_cast<const InitializerListExpr&>(initializer);
             for (const auto& entry : list.entries) {
-                if (entry.value) {
+                if (entry.value && entry.bit_width > 0) {
+                    const Expression* value = entry.value.get();
+                    while (value->kind == ExprKind::INITIALIZER_LIST) {
+                        const auto& nested = static_cast<const InitializerListExpr&>(*value);
+                        if (nested.entries.empty() || !nested.entries[0].value) {
+                            value = nullptr;
+                            break;
+                        }
+                        value = nested.entries[0].value.get();
+                    }
+                    if (value) {
+                        emit(Opcode::LOAD_LOCAL_ADDR, base_slot);
+                        emit(Opcode::LOAD_64);
+                        if (entry.offset) {
+                            emit(Opcode::PUSH_CONST, entry.offset);
+                            emit(Opcode::ADD_I64);
+                        }
+                        generate_expression_as(*value, entry.target_type);
+                        emit_bit_field_write(entry.target_type, static_cast<uint32_t>(entry.bit_width), entry.bit_offset);
+                        emit(Opcode::POP);
+                    }
+                }
+                else if (entry.value) {
                     generate_initializer_entries(
                         *entry.value, entry.target_type, entry.target_count, entry.offset, base_slot
                     );

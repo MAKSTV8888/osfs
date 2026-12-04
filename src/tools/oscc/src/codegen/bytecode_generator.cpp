@@ -8,6 +8,7 @@ namespace oscc::codegen {
         _module = {};
         _current_function = nullptr;
         _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID, 0 };
+        _current_variadic_slot = UINT32_MAX;
         _function_indices.clear();
         _scopes.clear();
         _local_memory_top = 0;
@@ -133,11 +134,15 @@ namespace oscc::codegen {
         bytecode_function.name = function.name;
         const bool returns_aggregate = is_aggregate_type(function.return_type);
         bytecode_function.parameter_count =
-            static_cast<uint32_t>(function.parameters.size()) + (returns_aggregate ? 1u : 0u);
+            static_cast<uint32_t>(function.parameters.size()) + (returns_aggregate ? 1u : 0u) +
+            (function.is_variadic ? 1u : 0u);
 
         _module.functions.push_back(std::move(bytecode_function));
         _current_function = &_module.functions.back();
         _current_return_type = function.return_type;
+        _current_variadic_slot = function.is_variadic
+            ? static_cast<uint32_t>((function.parameters.size() + (returns_aggregate ? 1u : 0u)) * 8)
+            : UINT32_MAX;
 
         _scopes.clear();
         _local_memory_top = 0;
@@ -190,6 +195,7 @@ namespace oscc::codegen {
         pop_scope();
         _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID, 0 };
         _current_function = nullptr;
+        _current_variadic_slot = UINT32_MAX;
     }
 
 } // namespace oscc::codegen
