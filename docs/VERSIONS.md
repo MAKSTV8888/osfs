@@ -378,8 +378,10 @@ flexible array members, частичные brace elision, вложенные des
 
 **Проверка:** Linux Debug и ASan/UBSan CTest 10/10, compiler suite 994/0
 на рабочем дереве с ранее существовавшими пользовательскими правками;
-детерминированные проверки LLP64 ICE и отдельные примеры switch/initializers
-сверены с GCC. Windows/MSVC/MASM для этого блока ещё не проверены.
+чистый `771082f` также прошёл Linux Debug CTest 10/10 и compiler suite 994/0.
+Детерминированные проверки LLP64 ICE и отдельные примеры switch/initializers
+сверены с GCC. [CI на `771082f`](https://github.com/MAKSTV8888/osfs/actions/runs/47343982614)
+успешен на Linux/reference и Windows/MSVC/MASM без этих пользовательских правок.
 
 **Границы:** это не полная C-совместимость. `sizeof(expr)` в constant
 expressions поддерживает ограниченное подмножество выражений; inferred arrays

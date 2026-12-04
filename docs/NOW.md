@@ -19,8 +19,9 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > неверный размер. Полные области типов/declarators, остальные случаи
 > инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> Windows/MASM для этого блока ещё не проверены. Старое описание ниже относится
-> к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
+> чистый коммит `771082f` прошёл Linux/reference и Windows/MSVC/MASM в
+> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47343982614).
+> Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
 
 v0.9.8: расширены проверенные правила типов и преобразований; подробности и
