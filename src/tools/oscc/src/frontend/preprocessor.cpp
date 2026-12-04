@@ -10,7 +10,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <iostream>
 #include <utility>
 
 namespace oscc::frontend {
@@ -341,13 +340,9 @@ namespace oscc::frontend {
                     pending_start_line = 0;
                 }
 
-                const bool trace = file_path.find("macro96.cp") != std::string::npos ||
-                                   file_path.find("guard.hp") != std::string::npos;
-                if (trace) std::cout << "  [TRACE] directive " << trimmed << "\n";
                 if (!process_directive(trimmed.substr(1), file_path, physical_line(line_number))) {
                     return false;
                 }
-                if (trace) std::cout << "  [TRACE] directive done\n";
             }
             else if (active()) {
                 if (pending_text.empty()) {
@@ -804,14 +799,10 @@ namespace oscc::frontend {
         std::string_view text, const std::string& file_path, uint32_t line_number
     ) {
         std::vector<Token> tokens;
-        const bool trace = file_path.find("macro96.cp") != std::string::npos;
-        if (trace) std::cout << "  [TRACE] tokenize text\n";
         tokenize(text, file_path, line_number, tokens, true);
-        if (trace) std::cout << "  [TRACE] expand text\n";
         if (!expand_macros(tokens)) {
             return false;
         }
-        if (trace) std::cout << "  [TRACE] expand done\n";
         _tokens.insert(
             _tokens.end(), std::make_move_iterator(tokens.begin()), std::make_move_iterator(tokens.end())
         );
@@ -857,11 +848,6 @@ namespace oscc::frontend {
             }
             const ExpansionToken invocation = tokens[i];
             const std::string name = invocation.token.value;
-            const bool trace = invocation.token.file.find("macro96.cp") != std::string::npos;
-            if (trace && (steps < 100 || steps % 100000 == 0)) {
-                std::cout << "  [TRACE] expand depth=" << depth << " step=" << steps << " i=" << i
-                          << " size=" << tokens.size() << " token=" << name << "\n";
-            }
             if (name.empty() || !is_identifier_start(name.front()) ||
                 !std::all_of(name.begin(), name.end(), is_identifier_char) || invocation.hidden.count(name)) {
                 ++i;
@@ -979,7 +965,6 @@ namespace oscc::frontend {
                     return false;
                 }
             }
-            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I arguments parsed\n";
             std::unordered_map<std::string, std::vector<ExpansionToken>> raw;
             std::unordered_map<std::string, std::vector<ExpansionToken>> prescanned;
             for (size_t n = 0; n < macro.parameters.size(); ++n) {
@@ -1011,7 +996,6 @@ namespace oscc::frontend {
                 prescanned.emplace(parameter, std::move(expanded));
                 return true;
             };
-            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I arguments bound\n";
             std::vector<Token> replacement;
             // Expand __VA_OPT__ structurally before substituting parameters.
             for (size_t n = 0; n < macro.replacement.size(); ++n) {
@@ -1086,7 +1070,6 @@ namespace oscc::frontend {
                 }
                 n = cursor - 1;
             }
-            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I replacement ready\n";
             std::vector<ExpansionToken> substituted;
             for (size_t n = 0; n < replacement.size(); ++n) {
                 Token t = replacement[n];
@@ -1152,9 +1135,7 @@ namespace oscc::frontend {
                     substituted.push_back(ExpansionToken{ std::move(t), {}, paste_operator });
                 }
             }
-            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I substitution ready\n";
             for (size_t n = 0; n < substituted.size();) {
-                if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I paste position " << n << "\n";
                 if (!substituted[n].paste_operator) {
                     ++n;
                     continue;
@@ -1180,9 +1161,7 @@ namespace oscc::frontend {
                     Lexer lexer(
                         spelling, invocation.token.file, invocation.token.line, invocation.token.column
                     );
-                    if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I lexer begin " << spelling << "\n";
                     Token combined = lexer.get_next_token();
-                    if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I lexer first done\n";
                     if (combined.type == TokenType::ERROR_TOKEN ||
                         lexer.get_next_token().type != TokenType::END_OF_FILE || combined.value != spelling) {
                         add_error(
@@ -1193,7 +1172,6 @@ namespace oscc::frontend {
                         );
                         return false;
                     }
-                    if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I lexer end\n";
                     combined.leading_space = left.token.leading_space;
                     left.token = std::move(combined);
                     for (auto it = left.hidden.begin(); it != left.hidden.end();) {
@@ -1205,7 +1183,8 @@ namespace oscc::frontend {
                         }
                     }
                 }
-                if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I rebuilding paste\n";
+                // Rebuild instead of mutating a vector of hide sets in place:
+                // the latter stalled with MSVC Debug iterator checks.
                 std::vector<ExpansionToken> pasted;
                 pasted.reserve(substituted.size() - 2);
                 for (size_t part = 0; part < n - 1; ++part) {
@@ -1219,7 +1198,6 @@ namespace oscc::frontend {
                 // The newly pasted token is data, even if its spelling is ##.
                 // Continue at the next original paste operator.
             }
-            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I paste done\n";
             substituted.erase(
                 std::remove_if(
                     substituted.begin(),
