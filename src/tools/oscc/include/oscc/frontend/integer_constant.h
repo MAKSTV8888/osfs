@@ -198,7 +198,7 @@ namespace oscc::frontend {
                         addressable = static_cast<const UnaryExpr&>(*unary.operand).op == UnaryOp::DEREFERENCE;
                     }
                     if (!addressable) return false;
-                    if (!operand.array_extents.empty() && !operand.array_pointer_depth) ++operand.array_pointer_depth;
+                    if (!operand.array_extents.empty()) ++operand.array_pointer_depth;
                     add_pointer(operand);
                     type = operand; return true;
                 }

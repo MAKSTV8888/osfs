@@ -628,7 +628,11 @@ namespace oscc::semantic {
                         return make_int_type();
                     }
                 }
-                add_pointer(operand_type);
+                {
+                    const bool points_to_array_layer = operand_type.array_pointer_depth != 0;
+                    add_pointer(operand_type);
+                    if (points_to_array_layer) ++operand_type.array_pointer_depth;
+                }
                 return operand_type;
 
             case UnaryOp::DEREFERENCE:

@@ -126,6 +126,91 @@ int run_pointer_tests() {
         int f(int n) { return n + 1; }
         int main(void) { int (*p)(int) = f; return (*(int (**)(int))&p)(41); }
     )") == 42);
+    check("typedef cannot bypass array-of-pointers-to-arrays diagnostic", [] {
+        for (const std::string& code : {
+            "typedef int (*Row)[3]; int main(void) { Row rows[2]; return 0; }",
+            "typedef int (*Row)[3]; Row rows[2]; int main(void) { return 0; }",
+            "typedef int (*Row)[3]; struct S { Row rows[2]; }; int main(void) { return 0; }",
+            "int main(void) { int (*rows[2])[3]; return 0; }"}) {
+            if (compile_and_run(code).status != RunStatus::ParseError) return false;
+        }
+        return true;
+    }());
+    check("parameter array of pointer-to-array typedef adjusts correctly", compile_and_run(R"(
+        typedef int (*Row)[3]; int value(Row p[]) { return (*p)[1][0] + (*p)[1][1] + (*p)[1][2]; }
+        int main(void) { int a[2][3] = {{1,2,3},{10,20,12}}; Row r = a; return value(&r); }
+    )") == 42);
+    check("mixed local grouped declarators preserve per-declarator type", compile_and_run(R"(
+        int add(int n) { return n + 1; }
+        int main(void) { int a[3] = {10,20,12};
+            int (*r)[3] = &a, (**p)[3] = &r, n = 0, (*f)(int) = add;
+            return (**p)[0] + (**p)[1] + (**p)[2] + f(n) - 1; }
+    )") == 42);
+    check("mixed local grouped declarators ordinary first", compile_and_run(R"(
+        int add(int n) { return n + 1; }
+        int main(void) { int a[3] = {10,20,12}; int n = 0, (*r)[3] = &a, (*f)(int) = add;
+            return (*r)[0] + (*r)[1] + (*r)[2] + f(n) - 1; }
+    )") == 42);
+    check("mixed global grouped declarators", compile_and_run(R"(
+        int add(int n) { return n + 1; }
+        int n = 1, (*f)(int) = add, a[3] = {10,20,12}, (*r)[3] = &a;
+        int main(void) { return (*r)[0] + (*r)[1] + (*r)[2] + f(n) - 2; }
+    )") == 42);
+    check("global grouped declarator can be first", compile_and_run(R"(
+        int add(int n) { return n + 1; } int (*f)(int) = add, n = 41;
+        int main(void) { return f(n); }
+    )") == 42);
+    check("mixed fields pointer-to-array and callback", compile_and_run(R"(
+        int add(int n) { return n + 1; } struct S { int n, (*r)[3], (*f)(int); };
+        int main(void) { int a[3] = {10,20,12}; struct S s = {0, &a, add};
+            return (*s.r)[0] + (*s.r)[1] + (*s.r)[2] + s.f(s.n) - 1; }
+    )") == 42);
+    check("mixed declarators preserve lexical shadowing", compile_and_run(R"(
+        typedef int T; int f(int n) { return n + 1; }
+        int main(void) { int T = 41, (*p)(int) = f; return p(T); }
+    )") == 42);
+    check("const nested pointer to array cannot be reassigned", compile_and_run(R"(
+        int main(void) { int a[3]; int (*r)[3] = &a; int (**const p)[3] = &r;
+            p = &r; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("const pointee pointer to array cannot be reassigned", compile_and_run(R"(
+        int main(void) { int a[3]; int (*r)[3] = &a; int (*const *p)[3] = &r;
+            *p = &a; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("nested pointer to array unevaluated sizes", compile_and_run(R"(
+        int main(void) { int a[3] = {10,20,12}; int (*r)[3] = &a; int (**p)[3] = &r;
+            static_assert(sizeof(*(&r)) == 8); static_assert(sizeof(**(&r)) == 12);
+            return sizeof(*p) == 8 && sizeof(**p) == 12 ? (**p)[0]+(**p)[1]+(**p)[2] : 0; }
+    )") == 42);
+    check("named multi-level pointer to array preserves stride", compile_and_run(R"(
+        int main(void) { int a[2][3] = {{1,2,3},{10,20,12}};
+            int (*row)[3] = a; int (**p)[3] = &row;
+            return (*p)[1][0] + (*p)[1][1] + (*p)[1][2]; }
+    )") == 42);
+    check("parenthesized nested pointer declarator groups", compile_and_run(R"(
+        int main(void) { int a[2][3] = {{1,2,3},{10,20,12}};
+            int (*row)[3] = a; int (((**p)))[3] = &row; return (*p)[1][2] + 30; }
+    )") == 42);
+    check("pointer to array typedef and pointer to typedef", compile_and_run(R"(
+        typedef int (*Row)[3]; int main(void) { int a[2][3] = {{1,2,3},{10,20,12}};
+            Row r = a; Row *p = &r; return (*p)[1][0] + (*p)[1][1] + (*p)[1][2]; }
+    )") == 42);
+    check("nested pointer to array typedef supports scoped shadow", compile_and_run(R"(
+        typedef int (*Row)[3]; int main(void) { int a[3] = {10,20,12}; Row r = &a;
+            { typedef int (*Row)[2]; int b[2]; Row p = &b; (*p)[1] = 5; }
+            return (*r)[0] + (*r)[1] + (*r)[2]; }
+    )") == 42);
+    check("qualified pointer to array typedef remains const", compile_and_run(R"(
+        typedef int (*Row)[3]; int main(void) { int a[3]; Row const r = &a; r = &a; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("pointer to array fields preserve pointer depth and indexing", compile_and_run(R"(
+        struct S { int (**p)[3]; }; int main(void) { int a[2][3] = {{1,2,3},{10,20,12}};
+            int (*r)[3] = a; struct S s = {&r}; return (*s.p)[1][0] + (*s.p)[1][1] + (*s.p)[1][2]; }
+    )") == 42);
+    check("pointer to array parameter preserves pointer depth", compile_and_run(R"(
+        int sum(int (**p)[3]) { return (*p)[1][0] + (*p)[1][1] + (*p)[1][2]; }
+        int main(void) { int a[2][3] = {{1,2,3},{10,20,12}}; int (*r)[3] = a; return sum(&r); }
+    )") == 42);
     check("abstract pointer-to-array type size and alignment", compile_and_run(R"(
         static_assert(sizeof(int (*)[3]) == 8); static_assert(alignof(int (*)[3]) == 8);
         int main(void) { return sizeof(int (*)[3]) == 8 ? 42 : 0; }

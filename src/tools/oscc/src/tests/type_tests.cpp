@@ -1292,6 +1292,24 @@ int run_type_tests() {
         return true;
     }());
 
+    check("group typedefs mix pointer and function declarators", compile_and_run(R"(
+        typedef int Int, *Ptr, (*Fn)(int), (*Row)[3];
+        int f(int n) { return n + 1; }
+        int main(void) { Int a[3] = {10,20,12}; Ptr p = &a[0]; Fn fn = f; Row r = &a;
+            return p[0] + (*r)[1] + (*r)[2] + fn(0) - 1; }
+    )") == 42);
+    check("group typedefs preserve pointer to array alias depth", compile_and_run(R"(
+        typedef int (*Row)[3]; typedef Row Row2, *RowRef;
+        int main(void) { int a[3] = {10,20,12}; Row2 r = &a; RowRef p = &r;
+            return (**p)[0] + (**p)[1] + (**p)[2]; }
+    )") == 42);
+    check("block group typedef shadow is restored", compile_and_run(R"(
+        typedef int I; int main(void) { { typedef long I, *P; I n = 1; P p = &n; *p = 2; }
+            I x = 42; return sizeof(x) == 4 ? x : 0; }
+    )") == 42);
+    check("group typedef rejects array alias rather than guessing", compile_and_run(R"(
+        typedef int I, (*F[2])(int); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
 

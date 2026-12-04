@@ -52,6 +52,47 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_complex_named_declarators_all_modes(self):
+        self.source.write_text(
+            'typedef int Int, (*Row)[3], *Ptr, (*Fn)(int);\n'
+            'int f(int x) { return x + 1; }\n'
+            'int a[3] = {10, 20, 12}, (*p)[3] = &a;\n'
+            'int main(void) { Row r = p; Row *q = &r; Fn cb = f; '
+            'return (**q)[0] + (**q)[1] + (**q)[2] + cb(0) - 1; }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'typedef int (*Row)[3]; int main(void) { Row a[2]; return 0; }',
+            'array of pointers to arrays is not supported')
+
+    def test_nested_named_declarator_sizes(self):
+        rng = random.Random(41473)
+        programs = []
+        for i in range(90):
+            groups, pointers = rng.randrange(1, 6), rng.randrange(1, 5)
+            declarator = '(' * groups + '*' * pointers + 'p' + ')' * groups
+            sizes = ''.join(f'static_assert(sizeof({"*" * j}p) == {12 if j == pointers else 8}); '
+                            for j in range(pointers + 1))
+            programs.append(f'int f{i}(void) {{ int {declarator}[3]; {sizes} return 0; }}\n')
+        programs.append('int main(void) { return 0; }\n')
+        self.source.write_text(''.join(programs), encoding="utf-8")
+        result = self.run_compiler('--check', self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_named_declarator_nesting_is_bounded(self):
+        name = '(' * 65 + '*p' + ')' * 65
+        self.assert_rejected_in_all_modes(
+            f'int main(void) {{ int {name}[2]; return 0; }}',
+            'declarator nesting exceeds 64')
+        name = '(' + '*' * 65 + 'p)'
+        self.assert_rejected_in_all_modes(
+            f'int main(void) {{ int {name}[2]; return 0; }}',
+            'declarator pointer nesting exceeds 64')
+
     def test_function_array_and_abstract_types_all_modes(self):
         self.source.write_text(
             'int f(int n) { return n + 1; } int (*a[])(int) = {f};\n'

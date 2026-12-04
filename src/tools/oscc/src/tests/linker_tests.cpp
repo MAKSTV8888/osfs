@@ -201,6 +201,25 @@ int run_linker_tests() {
         auto b = compile_module("extern int (*callbacks[2])(long); int main(void) { return 0; }");
         return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
     }());
+    check("linked grouped pointer and function declarators", [] {
+        auto a = compile_module(R"(
+            int add(int n) { return n + 1; } int (*fn)(int) = add, value = 41;
+        )");
+        auto b = compile_module(R"(
+            extern int value, (*fn)(int); int main(void) { return fn(value); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked pointer-to-array typedef and parameter", [] {
+        auto a = compile_module(R"(
+            typedef int (*Row)[3]; int sum(Row *p) { return (*p)[1][0]+(*p)[1][1]+(*p)[1][2]; }
+        )");
+        auto b = compile_module(R"(
+            int sum(int (**p)[3]); int main(void) { int a[2][3] = {{1,2,3},{10,20,12}};
+                int (*row)[3] = a; return sum(&row); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
     check("linked function pointer array carries relocations", [] {
         auto a = compile_module(R"(
             int add(int x) { return x + 1; } int (*callbacks[2])(int) = {add, add};

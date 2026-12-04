@@ -270,7 +270,9 @@ namespace oscc::frontend {
 
     void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
+            const bool points_to_array_layer = type.array_pointer_depth != 0;
             add_pointer(type);
+            if (points_to_array_layer) ++type.array_pointer_depth;
             while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
                 if (match(TokenType::CONST)) type.is_const = true;
                 else if (match(TokenType::VOLATILE)) type.is_volatile = true;
@@ -407,138 +409,28 @@ namespace oscc::frontend {
             Type type = base_type;
             parse_pointer_declarator(type);
 
-            const bool is_function_pointer_decl = check(TokenType::LPAREN) && _token_index < _tokens.size() &&
-                                                  _tokens[_token_index].type == TokenType::STAR;
-
-            // Check for function pointer declaration: type (*name)(params)
-            if (is_function_pointer_decl) {
-                const uint32_t fp_line = _current_token.line;
-                const uint32_t fp_col = _current_token.column;
-
-                Type fp_type{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
-                fp_type.fn_return_type = std::make_shared<Type>(type);
-
-                if (!expect(TokenType::LPAREN)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                if (!expect(TokenType::STAR)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                bool pointer_const = false, pointer_volatile = false;
-                while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
-                    if (match(TokenType::CONST)) pointer_const = true;
-                    else if (match(TokenType::VOLATILE)) pointer_volatile = true;
-                }
-                fp_type.is_const = pointer_const;
-                fp_type.is_volatile = pointer_volatile;
-                if (!check(TokenType::IDENTIFIER)) {
-                    add_error(
-                        "expected name in function pointer declaration",
-                        _current_token.line,
-                        _current_token.column
-                    );
-                    recover_top_level();
-                    continue;
-                }
-
-                std::string fp_name = _current_token.value;
-                const uint32_t fp_name_line = _current_token.line;
-                const uint32_t fp_name_col = _current_token.column;
-                advance(); // consume name
-                uint32_t array_size = 0;
-                bool inferred_array = false;
-                if (!parse_function_pointer_array_suffix(fp_type, array_size, inferred_array)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                if (!expect(TokenType::RPAREN)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                if (check(TokenType::LBRACKET)) {
-                    if (array_size || inferred_array) {
-                        add_error("array of pointers to arrays is not supported", fp_name_line, fp_name_col);
-                        recover_top_level();
-                        continue;
-                    }
-                    fp_type = type;
-                    add_pointer(fp_type);
-                    fp_type.is_const = pointer_const;
-                    fp_type.is_volatile = pointer_volatile;
-                    ++fp_type.array_pointer_depth;
-                    if (!parse_array_extents(fp_type)) {
-                        recover_top_level();
-                        continue;
-                    }
-                }
-                else if (!try_parse_function_pointer_type(fp_type)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                Type object = fp_type;
-                if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
-                _constant_global_objects[fp_name] = object;
-                ExprPtr initializer;
-
-                if (match(TokenType::ASSIGN)) {
-                    initializer = parse_initializer();
-                    if (!initializer) {
-                        recover_top_level();
-                        continue;
-                    }
-                }
-
-                if (inferred_array) {
-                    array_size = initializer ? infer_array_bound(*initializer, fp_type) : 0;
-                    if (!array_size) {
-                        add_error("array requires an inferable bound", fp_name_line, fp_name_col);
-                        recover_top_level();
-                        continue;
-                    }
-                    _constant_global_objects[fp_name].array_extents.front() = array_size;
-                }
-                if (!expect(TokenType::SEMICOLON)) {
-                    recover_top_level();
-                    continue;
-                }
-
-                if (is_extern && initializer) {
-                    add_error("extern variable cannot have an initializer", fp_name_line, fp_name_col);
-                }
-
-                auto global = std::make_unique<GlobalVar>();
-                global->type = fp_type;
-                global->array_size = array_size;
-                global->name = std::move(fp_name);
-                global->initializer = std::move(initializer);
-                global->is_extern = is_extern;
-                global->is_static = is_static;
-                global->line = fp_name_line;
-                global->column = fp_name_col;
-
-                program->globals.push_back(std::move(global));
-                continue;
-            }
-
-            if (!check(TokenType::IDENTIFIER)) {
-                add_error("expected identifier", _current_token.line, _current_token.column);
-                recover_top_level();
-                continue;
-            }
-
-            std::string name = _current_token.value;
             uint32_t name_line = _current_token.line;
             uint32_t name_column = _current_token.column;
-            advance();
+            std::string name;
+            uint32_t array_size = 0;
+            bool inferred_array = false;
+            bool parenthesized = is_parenthesized_pointer_declarator();
+            if (parenthesized) {
+                if (!parse_parenthesized_pointer_declarator(type, name, array_size, inferred_array, false)) {
+                    recover_top_level();
+                    continue;
+                }
+            } else {
+                if (!check(TokenType::IDENTIFIER)) {
+                    add_error("expected identifier", _current_token.line, _current_token.column);
+                    recover_top_level();
+                    continue;
+                }
+                name = _current_token.value;
+                advance();
+            }
 
-            if (check(TokenType::LPAREN)) {
+            if (!parenthesized && check(TokenType::LPAREN)) {
                 advance();
                 bool is_variadic = false;
                 auto parameters = parse_parameter_list(is_variadic);
@@ -582,9 +474,7 @@ namespace oscc::frontend {
             else {
                 bool valid = true;
                 while (true) {
-                    uint32_t array_size = 0;
-                    bool inferred_array = false;
-                    if (match(TokenType::LBRACKET)) {
+                    if (!parenthesized && match(TokenType::LBRACKET)) {
                         if (check(TokenType::RBRACKET)) {
                             inferred_array = true;
                         }
@@ -602,6 +492,11 @@ namespace oscc::frontend {
                             valid = false;
                             break;
                         }
+                    }
+                    if ((array_size || inferred_array) && type.array_pointer_depth) {
+                        add_error("array of pointers to arrays is not supported", name_line, name_column);
+                        valid = false;
+                        break;
                     }
                     Type object = type;
                     if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
@@ -641,15 +536,26 @@ namespace oscc::frontend {
                     }
                     type = base_type;
                     parse_pointer_declarator(type);
-                    if (!check(TokenType::IDENTIFIER)) {
-                        add_error("expected identifier", _current_token.line, _current_token.column);
-                        valid = false;
-                        break;
-                    }
-                    name = _current_token.value;
                     name_line = _current_token.line;
                     name_column = _current_token.column;
-                    advance();
+                    name.clear();
+                    array_size = 0;
+                    inferred_array = false;
+                    parenthesized = is_parenthesized_pointer_declarator();
+                    if (parenthesized) {
+                        if (!parse_parenthesized_pointer_declarator(type, name, array_size, inferred_array, false)) {
+                            valid = false;
+                            break;
+                        }
+                    } else {
+                        if (!check(TokenType::IDENTIFIER)) {
+                            add_error("expected identifier", _current_token.line, _current_token.column);
+                            valid = false;
+                            break;
+                        }
+                        name = _current_token.value;
+                        advance();
+                    }
                 }
                 if (!valid || !expect(TokenType::SEMICOLON)) {
                     recover_top_level();

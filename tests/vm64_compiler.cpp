@@ -441,6 +441,11 @@ int main() {
         42
     );
     rejected(
+        "named nested pointer to array remains outside VM64 subset",
+        "int main(void) { int a[3]; int (*r)[3] = &a; int (**p)[3] = &r; return 0; }",
+        Stage::Unsupported
+    );
+    rejected(
         "function pointer array remains outside VM64 subset",
         "int f(int x) { return x + 1; } int main() { int (*a[1])(int) = {f}; return a[0](41); }",
         Stage::Unsupported

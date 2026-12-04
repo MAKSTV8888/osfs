@@ -172,6 +172,37 @@ int run_function_pointer_tests() {
         int add(int x) { return x + 1; } int (*a[])(int) = {add, add};
         static_assert(sizeof(a) == 16); int main(void) { return a[1](41); }
     )") == 42);
+    check("array of pointers to function pointers", compile_and_run(R"(
+        int f(int n) { return n + 1; } int main(void) { int (*fn)(int) = f;
+            int (**table[2])(int) = {&fn, &fn}; return (*table[1])(41); }
+    )") == 42);
+    check("multidimensional array of pointers to function pointers", compile_and_run(R"(
+        int f(int n) { return n + 1; } int main(void) { int (*fn)(int) = f;
+            int (**table[2][2])(int) = {{&fn,&fn},{&fn,&fn}}; return (*table[1][1])(41); }
+    )") == 42);
+    check("const array of pointers to function pointers cannot change element", compile_and_run(R"(
+        int f(int n) { return n + 1; } int main(void) { int (*fn)(int) = f;
+            int (**const table[1])(int) = {&fn}; table[0] = &fn; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("multi-level named function pointer declaration and call", compile_and_run(R"(
+        int f(int n) { return n + 1; }
+        int main(void) { int (*fn)(int) = f; int (**pp)(int) = &fn; return (*pp)(41); }
+    )") == 42);
+    check("function pointer typedef to pointer type", compile_and_run(R"(
+        typedef int (**FnRef)(int); int f(int n) { return n + 1; }
+        int main(void) { int (*fn)(int) = f; FnRef pp = &fn; return (*pp)(41); }
+    )") == 42);
+    check("function pointer reference parameter and field", compile_and_run(R"(
+        int f(int n) { return n + 1; } struct S { int (**pp)(int); };
+        int apply(int (**pp)(int)) { return (*pp)(41); }
+        int main(void) { int (*fn)(int) = f; struct S s = {&fn}; return apply(s.pp); }
+    )") == 42);
+    check("grouped function pointer declarator", compile_and_run(R"(
+        int f(int n) { return n + 1; } int main(void) { int (((*fn)))(int) = f; return fn(41); }
+    )") == 42);
+    check("incompatible named pointer to array is rejected", compile_and_run(R"(
+        int main(void) { int a[2]; int (*p)[3] = &a; return 0; }
+    )").status == RunStatus::SemanticError);
     // ---- Function Pointer ----
     std::cout << "\n-- Function Pointer --\n";
 

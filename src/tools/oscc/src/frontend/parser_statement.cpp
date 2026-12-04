@@ -149,110 +149,27 @@ namespace oscc::frontend {
         }
 
         const Type base_type = parse_type(false);
-        Type type = base_type;
-        parse_pointer_declarator(type);
-
-        const bool is_function_pointer_decl = check(TokenType::LPAREN) && _token_index < _tokens.size() &&
-                                              _tokens[_token_index].type == TokenType::STAR;
-
-        if (is_function_pointer_decl) {
-            Type fp_type{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
-            fp_type.fn_return_type = std::make_shared<Type>(type);
-
-            if (!expect(TokenType::LPAREN)) {
-                return nullptr;
-            }
-
-            if (!expect(TokenType::STAR)) {
-                return nullptr;
-            }
-
-            bool pointer_const = false, pointer_volatile = false;
-            while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
-                if (match(TokenType::CONST)) pointer_const = true;
-                else if (match(TokenType::VOLATILE)) pointer_volatile = true;
-            }
-            fp_type.is_const = pointer_const;
-            fp_type.is_volatile = pointer_volatile;
-            if (!check(TokenType::IDENTIFIER)) {
-                add_error("expected variable name", _current_token.line, _current_token.column);
-                return nullptr;
-            }
-
-            std::string name = _current_token.value;
-            advance();
-            uint32_t array_size = 0;
-            bool inferred_array = false;
-            if (!parse_function_pointer_array_suffix(fp_type, array_size, inferred_array)) return nullptr;
-
-            if (!expect(TokenType::RPAREN)) {
-                return nullptr;
-            }
-
-            if (check(TokenType::LBRACKET)) {
-                if (array_size || inferred_array) {
-                    add_error("array of pointers to arrays is not supported", line, column);
-                    return nullptr;
-                }
-                fp_type = type;
-                add_pointer(fp_type);
-                fp_type.is_const = pointer_const;
-                fp_type.is_volatile = pointer_volatile;
-                ++fp_type.array_pointer_depth;
-                if (!parse_array_extents(fp_type)) {
-                    return nullptr;
-                }
-            }
-            else if (!try_parse_function_pointer_type(fp_type)) {
-                return nullptr;
-            }
-
-            if (!_constant_shadow_scopes.empty()) {
-                if (_local_type_scopes.back().count(name))
-                    add_error("variable conflicts with typedef in this scope", line, column);
-                _constant_shadow_scopes.back().insert(name);
-                Type object = fp_type;
-                if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
-                _constant_object_scopes.back()[name] = object;
-            }
-            ExprPtr initializer;
-
-            if (match(TokenType::ASSIGN)) {
-                initializer = parse_initializer();
-                if (!initializer) {
-                    return nullptr;
-                }
-            }
-
-            if (inferred_array) {
-                array_size = initializer ? infer_array_bound(*initializer, fp_type) : 0;
-                if (!array_size) {
-                    add_error("array requires an inferable bound", line, column);
-                    return nullptr;
-                }
-                if (!_constant_object_scopes.empty()) _constant_object_scopes.back()[name].array_extents.front() = array_size;
-            }
-            if (!expect(TokenType::SEMICOLON)) {
-                return nullptr;
-            }
-
-            return std::make_unique<VarDeclStmt>(
-                fp_type, std::move(name), array_size, is_static, std::move(initializer), line, column
-            );
-        }
-
         std::vector<StmtPtr> declarations;
         while (true) {
-            if (!check(TokenType::IDENTIFIER)) {
-                add_error("expected variable name", _current_token.line, _current_token.column);
-                return nullptr;
-            }
-            std::string name = _current_token.value;
+            Type type = base_type;
+            parse_pointer_declarator(type);
             const uint32_t name_line = _current_token.line, name_column = _current_token.column;
-            advance();
+            std::string name;
             uint32_t array_size = 0;
             bool inferred_array = false;
-            if (match(TokenType::LBRACKET)) {
+            const bool parenthesized = is_parenthesized_pointer_declarator();
+            if (parenthesized) {
+                if (!parse_parenthesized_pointer_declarator(type, name, array_size, inferred_array, false)) return nullptr;
+            }
+            else {
+                if (!check(TokenType::IDENTIFIER)) {
+                    add_error("expected variable name", _current_token.line, _current_token.column);
+                    return nullptr;
+                }
+                name = _current_token.value;
+                advance();
+            }
+            if (!parenthesized && match(TokenType::LBRACKET)) {
                 if (check(TokenType::RBRACKET)) {
                     inferred_array = true;
                 }
@@ -265,6 +182,10 @@ namespace oscc::frontend {
                 if (!parse_array_extents(type)) {
                     return nullptr;
                 }
+            }
+            if ((array_size || inferred_array) && type.array_pointer_depth) {
+                add_error("array of pointers to arrays is not supported", name_line, name_column);
+                return nullptr;
             }
             if (!_constant_shadow_scopes.empty()) {
                 if (_local_type_scopes.back().count(name))
@@ -304,8 +225,6 @@ namespace oscc::frontend {
             if (!match(TokenType::COMMA)) {
                 break;
             }
-            type = base_type;
-            parse_pointer_declarator(type);
         }
         if (!expect(TokenType::SEMICOLON)) {
             return nullptr;

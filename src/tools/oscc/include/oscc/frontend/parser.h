@@ -87,6 +87,10 @@ namespace oscc::frontend {
         bool evaluate_integer_constant(const Expression& expression, int64_t& value) const;
         bool parse_array_extents(Type& type);
         bool parse_function_pointer_array_suffix(Type& type, uint32_t& size, bool& inferred);
+        bool is_parenthesized_pointer_declarator() const;
+        bool parse_parenthesized_pointer_declarator(
+            Type& type, std::string& name, uint32_t& size, bool& inferred, bool allow_unnamed
+        );
 
         // Parses a struct definition
         std::unique_ptr<StructDef> parse_struct_definition();
