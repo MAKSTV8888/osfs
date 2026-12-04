@@ -1092,7 +1092,7 @@ namespace oscc::frontend {
             if (found == _constant_global_objects.end()) return false;
             out = found->second; return true;
         };
-        if (!oscc::frontend::evaluate_integer_constant(expression, names, layout, result, objects, _constant_shadow_scopes.empty())) return false;
+        if (!oscc::frontend::evaluate_integer_constant(expression, names, layout, result, objects, _constant_shadow_scopes.empty(), _active_program)) return false;
         Type wide{ TypeKind::LONG_LONG, 0 };
         value = std::bit_cast<int64_t>(constant_convert(result.bits, result.type, wide));
         return true;

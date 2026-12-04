@@ -89,7 +89,7 @@ namespace oscc::frontend {
     inline bool evaluate_integer_constant(
         const Expression& expression, const ConstantNameLookup& names,
         const ConstantLayoutLookup& layout, IntegerConstant& output,
-        const ConstantObjectLookup& objects, bool file_scope
+        const ConstantObjectLookup& objects, bool file_scope, const Program* program
     );
 
     // Type-only subset used for sizeof operands before semantic analysis.
@@ -99,7 +99,7 @@ namespace oscc::frontend {
     inline bool constant_unevaluated_type(
         const Expression& expression, const ConstantNameLookup& names,
         const ConstantObjectLookup& objects, const ConstantLayoutLookup& layout, Type& output,
-        bool file_scope = false
+        bool file_scope = false, const Program* program = nullptr
     ) {
         const auto infer = [&](const auto& self, const Expression& node, Type& type) -> bool {
             if (node.kind == ExprKind::STRING_LITERAL) {
@@ -166,7 +166,7 @@ namespace oscc::frontend {
                 if (!self(self, *list.entries[0].value, value) || !numeric(value)) return false;
                 if (file_scope && list.entries[0].value->kind != ExprKind::FLOAT_LITERAL) {
                     IntegerConstant constant;
-                    if (!evaluate_integer_constant(*list.entries[0].value, names, layout, constant, objects, true))
+                    if (!evaluate_integer_constant(*list.entries[0].value, names, layout, constant, objects, true, program))
                         return false;
                 }
                 type = object; return true;
@@ -175,11 +175,19 @@ namespace oscc::frontend {
                 const auto& cast = static_cast<const CastExpr&>(node);
                 Type operand{};
                 if (!cast.operand || !self(self, *cast.operand, operand)) return false;
-                if (!constant_integer_type(cast.target_type) &&
-                    !(cast.target_type.pointer_depth == 0 &&
-                      (cast.target_type.kind == TypeKind::FLOAT || cast.target_type.kind == TypeKind::DOUBLE))) return false;
-                if (!constant_integer_type(operand) && !(operand.pointer_depth == 0 &&
-                    (operand.kind == TypeKind::FLOAT || operand.kind == TypeKind::DOUBLE))) return false;
+                const auto numeric = [](const Type& t) {
+                    return constant_integer_type(t) || (!t.pointer_depth && t.array_extents.empty() &&
+                        (t.kind == TypeKind::FLOAT || t.kind == TypeKind::DOUBLE));
+                };
+                const auto object_pointer = [](const Type& t) {
+                    return t.pointer_depth && t.kind != TypeKind::FUNCTION_POINTER &&
+                        (t.array_extents.empty() || t.array_pointer_depth);
+                };
+                const bool target_numeric = numeric(cast.target_type), source_numeric = numeric(operand);
+                const bool target_pointer = object_pointer(cast.target_type), source_pointer = object_pointer(operand);
+                if (!((target_numeric && source_numeric) ||
+                      (target_pointer && (source_pointer || constant_integer_type(operand))) ||
+                      (source_pointer && constant_integer_type(cast.target_type)))) return false;
                 type = cast.target_type; return true;
             }
             case ExprKind::UNARY: {
@@ -187,16 +195,24 @@ namespace oscc::frontend {
                 Type operand{};
                 if (!unary.operand || !self(self, *unary.operand, operand)) return false;
                 if (unary.op == UnaryOp::ADDRESS_OF) {
-                    bool addressable = unary.operand->kind == ExprKind::INDEX ||
-                        unary.operand->kind == ExprKind::STRING_LITERAL ||
-                        unary.operand->kind == ExprKind::COMPOUND_LITERAL;
-                    if (unary.operand->kind == ExprKind::IDENTIFIER) {
-                        Type object{};
-                        addressable = objects && objects(static_cast<const IdentifierExpr&>(*unary.operand).name, object);
-                    } else if (unary.operand->kind == ExprKind::UNARY) {
-                        addressable = static_cast<const UnaryExpr&>(*unary.operand).op == UnaryOp::DEREFERENCE;
-                    }
-                    if (!addressable) return false;
+                    const auto lvalue = [&](const auto& self_lvalue, const Expression& e) -> bool {
+                        switch (e.kind) {
+                        case ExprKind::INDEX: case ExprKind::STRING_LITERAL: case ExprKind::COMPOUND_LITERAL:
+                            return true;
+                        case ExprKind::IDENTIFIER: {
+                            Type object{};
+                            return objects && objects(static_cast<const IdentifierExpr&>(e).name, object);
+                        }
+                        case ExprKind::UNARY:
+                            return static_cast<const UnaryExpr&>(e).op == UnaryOp::DEREFERENCE;
+                        case ExprKind::MEMBER_ACCESS: {
+                            const auto& member = static_cast<const MemberAccessExpr&>(e);
+                            return member.object && self_lvalue(self_lvalue, *member.object);
+                        }
+                        default: return false;
+                        }
+                    };
+                    if (!lvalue(lvalue, *unary.operand) || operand.bit_field_width >= 0) return false;
                     if (!operand.array_extents.empty()) ++operand.array_pointer_depth;
                     add_pointer(operand);
                     type = operand; return true;
@@ -216,6 +232,32 @@ namespace oscc::frontend {
                 }
                 if (!operand.pointer_depth && (operand.kind == TypeKind::FLOAT || operand.kind == TypeKind::DOUBLE) &&
                     (unary.op == UnaryOp::POSITIVE || unary.op == UnaryOp::NEGATE)) { type = operand; return true; }
+                return false;
+            }
+            case ExprKind::MEMBER_ACCESS: {
+                if (!program) return false;
+                const auto& member = static_cast<const MemberAccessExpr&>(node);
+                Type object{};
+                if (!member.object || !self(self, *member.object, object) || object.pointer_depth ||
+                    !object.array_extents.empty()) return false;
+                const std::vector<StructField>* fields = nullptr;
+                if (object.kind == TypeKind::STRUCT) {
+                    for (const auto& def : program->structs)
+                        if (def && def->name == object.struct_name) { fields = &def->fields; break; }
+                } else if (object.kind == TypeKind::UNION) {
+                    for (const auto& def : program->unions)
+                        if (def && def->name == object.struct_name) { fields = &def->fields; break; }
+                }
+                if (!fields) return false;
+                for (const auto& field : *fields) {
+                    if (field.name.empty() || field.name != member.member) continue;
+                    type = field.type;
+                    type.is_const = type.is_const || object.is_const;
+                    type.is_volatile = type.is_volatile || object.is_volatile;
+                    type.bit_field_width = field.bit_width;
+                    if (field.array_size || field.is_flexible_array) prepend_array(type, field.array_size);
+                    return true;
+                }
                 return false;
             }
             case ExprKind::INDEX: {
@@ -274,7 +316,7 @@ namespace oscc::frontend {
     inline bool evaluate_integer_constant(
         const Expression& expression, const ConstantNameLookup& names,
         const ConstantLayoutLookup& layout, IntegerConstant& output,
-        const ConstantObjectLookup& objects = {}, bool file_scope = false
+        const ConstantObjectLookup& objects = {}, bool file_scope = false, const Program* program = nullptr
     ) {
         const auto integer = Type{ TypeKind::INT, 0 };
         auto eval = [&](const auto& self, const Expression& node, bool active, IntegerConstant& out) -> bool {
@@ -311,8 +353,10 @@ namespace oscc::frontend {
                 if (node.kind == ExprKind::SIZEOF_EXPR) {
                     const auto& size = static_cast<const SizeofExpr&>(node);
                     if (size.target_expr) {
-                        if (!constant_unevaluated_type(*size.target_expr, names, objects, layout, type, file_scope)) return false;
+                        if (!constant_unevaluated_type(*size.target_expr, names, objects, layout, type, file_scope, program)) return false;
                     } else type = size.target_type;
+                    if (size.target_expr && size.target_expr->kind == ExprKind::MEMBER_ACCESS &&
+                        type.bit_field_width >= 0) return false;
                 } else type = static_cast<const AlignofExpr&>(node).target_type;
                 uint64_t value = 0;
                 if (!layout || !layout(type, node.kind == ExprKind::ALIGNOF_EXPR, value)) return false;

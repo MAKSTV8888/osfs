@@ -100,6 +100,24 @@ class CompilerFrontendTests(unittest.TestCase):
             'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
             'incompatible initializer type')
 
+    def test_sizeof_members_in_constant_expressions(self):
+        self.source.write_text(
+            'struct S { int x; short a[3]; }; struct S s; '
+            '_Static_assert(sizeof(s.x)==4, "x"); '
+            '_Static_assert(sizeof(s.a)==6, "a"); '
+            '_Static_assert(sizeof(((struct S *)0)->a[0])==2, "element"); '
+            'int main(void) { return 0; }', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'struct S { unsigned int b:3; }; struct S s; '
+            '_Static_assert(sizeof(s.b)>0, "bitfield"); int main(void) { return 0; }',
+            'static_assert requires an integer constant expression')
+
     def test_file_scope_declaration_composites(self):
         self.source.write_text(
             'extern int a[]; extern int a[3]; int a[]={10,20,12}; extern int a[]; '

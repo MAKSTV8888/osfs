@@ -1496,6 +1496,60 @@ int run_type_tests() {
     check("repeated incomplete global declarations merge", compile_and_run(R"(
         extern int a[]; extern int a[2]; int a[2]={20,22}; int main(void) { return a[0]+a[1]; }
     )") == 42);
+    check("sizeof structure member in file scope ICE", compile_and_run(R"(
+        struct S { int x; char c; }; struct S s;
+        static_assert(sizeof(s.x)==4); int a[sizeof(s.c)+1];
+        int main(void) { return sizeof(a)+34; }
+    )") == 42);
+    check("sizeof nested and multidimensional members in block ICE", compile_and_run(R"(
+        struct I { short n; }; struct S { struct I i; int a[2][3]; };
+        int main(void) { struct S s; static_assert(sizeof(s.i.n)==2);
+            static_assert(sizeof(s.a)==24); static_assert(sizeof(s.a[0])==12);
+            int a[sizeof(s.a[0])]; return sizeof(a)-6; }
+    )") == 42);
+    check("sizeof member through null pointer cast in ICE", compile_and_run(R"(
+        struct S { int x; int a[3]; };
+        static_assert(sizeof(((struct S *)0)->x)==4);
+        static_assert(sizeof(((struct S *)0)->a)==12);
+        static_assert(sizeof(((struct S *)0)->a[0])==4);
+        int main(void) { return 42; }
+    )") == 42);
+    check("sizeof member address in ICE", compile_and_run(R"(
+        struct S { int x; int a[3]; }; struct S s;
+        static_assert(sizeof(&s.x)==8); static_assert(sizeof(&s.a)==8);
+        int main(void) { return 42; }
+    )") == 42);
+    check("sizeof address of bitfield in ICE rejected", compile_and_run(R"(
+        struct S { unsigned int b:3; }; struct S s;
+        static_assert(sizeof(&s.b)>0); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof invalid float to pointer cast in ICE rejected", compile_and_run(R"(
+        static_assert(sizeof((int *)1.5)>0); int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof union and pointer member access in ICE", compile_and_run(R"(
+        union U { double d; char a[8]; }; struct S { union U u; };
+        int main(void) { struct S s; struct S *p=&s;
+            static_assert(sizeof(p->u.d)==8); static_assert(sizeof(p->u.a)==8); return 42; }
+    )") == 42);
+    check("sizeof flexible member element in ICE", compile_and_run(R"(
+        struct S { int n; char a[]; }; int main(void) { struct S *p=0;
+            static_assert(sizeof(p->a[0])==1); return 42; }
+    )") == 42);
+    check("sizeof flexible member in ICE rejected", compile_and_run(R"(
+        struct S { int n; char a[]; }; int main(void) { struct S *p=0;
+            static_assert(sizeof(p->a)>0); return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof bitfield in ICE rejected", compile_and_run(R"(
+        struct S { unsigned int b:3; }; int main(void) { struct S s;
+            static_assert(sizeof(s.b)>0); return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof promoted bitfield expression in ICE", compile_and_run(R"(
+        struct S { unsigned int b:3; }; int main(void) { struct S s;
+            static_assert(sizeof(s.b+0)==sizeof(int)); return 42; }
+    )") == 42);
+    check("unknown member in sizeof ICE rejected", compile_and_run(R"(
+        struct S { int x; }; int main(void) { struct S s; static_assert(sizeof(s.y)>0); return 0; }
+    )").status == RunStatus::ParseError);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
 
