@@ -583,3 +583,10 @@ type-names и block function declarations через typedef остаются о
 Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1255/0 с локальными
 пользовательскими правками. GCC C11 проверил 288 сгенерированных прямых
 комбинаций массивов, указателей и функций и отдельные исполняемые примеры.
+[CI на `04c96a9`](https://github.com/MAKSTV8888/osfs/actions/runs/47423187858):
+Linux прошёл, Windows MASM compiler suite переполнил стандартный стек MSVC
+(код `0xC00000FD`). В Visual Studio и CMake для компилятора и VM64 compiler
+suite задан резерв стека 8 МиБ; это увеличенный бюджет, а не доказанная
+защита от переполнения для произвольной глубины входа.
+[Повторный CI на `cc16952`](https://github.com/MAKSTV8888/osfs/actions/runs/47423629718)
+успешен на Linux/reference и Windows/MSVC/MASM без пользовательских правок.
