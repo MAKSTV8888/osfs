@@ -36,8 +36,19 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
           if (-not $msbuild) { throw 'MSBuild not found' }
-          & $msbuild osfs.sln /m:2 /p:Configuration=Debug /p:Platform=x64 /v:minimal
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildLog = Join-Path $env:RUNNER_TEMP "osfs-msbuild.log"
+          & $msbuild osfs.sln /m:2 /p:Configuration=Debug /p:Platform=x64 /v:minimal /fl "/flp:logfile=$buildLog;verbosity=normal"
+          $buildExit = $LASTEXITCODE
+          if ($buildExit -ne 0) {
+            if (Test-Path $buildLog) {
+              Get-Content $buildLog | Select-String -Pattern 'error (C[0-9]+|LNK[0-9]+|MSB[0-9]+)' |
+                Select-Object -Last 20 | ForEach-Object {
+                  $message = $_.Line.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+                  Write-Output "::error::$message"
+                }
+            }
+            exit $buildExit
+          }
       - name: Run compiler suite on MASM runtime
         env:
           OSCC_TEST_SYSROOT: ${{ github.workspace }}/src/sysroot
