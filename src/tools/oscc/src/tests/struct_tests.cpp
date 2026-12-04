@@ -303,6 +303,34 @@ int run_struct_tests() {
         struct S { int a[2]; }; int main() { struct S s = {1, 2, 3}; return 0; }
     )").status == RunStatus::SemanticError);
 
+    check("flexible function pointer array field layout and access", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        struct S { int n; int (*fn[])(int); };
+        int main(void) { long long storage[4]; struct S *p = (struct S*)storage;
+            p->n = 1; p->fn[0] = add; return sizeof(struct S) == 8 ? p->fn[0](41) : 0; }
+    )") == 42);
+    check("flexible function pointer array multidimensional member", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        struct S { int n; int (*fn[][2])(int); };
+        int main(void) { long long storage[6]; struct S *p = (struct S*)storage;
+            p->fn[1][1] = add; return p->fn[1][1](41); }
+    )") == 42);
+    check("flexible function pointer array must be last", compile_and_run(R"(
+        struct S { int n; int (*fn[])(int); int x; }; int main(void) { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("flexible function pointer array cannot be only field", compile_and_run(R"(
+        struct S { int (*fn[])(int); }; int main(void) { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("flexible function pointer array cannot be in union", compile_and_run(R"(
+        union U { int n; int (*fn[])(int); }; int main(void) { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("flexible function pointer array initializer is rejected", compile_and_run(R"(
+        int f(int n) { return n; } struct S { int n; int (*fn[])(int); };
+        int main(void) { struct S s = {1, {f}}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("flexible function pointer array sizeof is rejected", compile_and_run(R"(
+        struct S { int n; int (*fn[])(int); }; int main(void) { struct S s; return sizeof(s.fn); }
+    )").status == RunStatus::SemanticError);
     check("flexible array member layout and access", compile_and_run(R"(
         struct S { int n; int a[]; }; int main() { long long space[4];
             struct S* p = (struct S*)space; p->n = 2; p->a[0] = 20; p->a[1] = 22;

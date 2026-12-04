@@ -739,10 +739,7 @@ namespace oscc::frontend {
             bool inferred = false;
             if (!parse_function_pointer_array_suffix(fn_type, field.array_size, inferred) ||
                 !expect(TokenType::RPAREN) || !try_parse_function_pointer_type(fn_type)) return false;
-            if (inferred) {
-                add_error("flexible function pointer array field is not supported", _current_token.line, _current_token.column);
-                return false;
-            }
+            field.is_flexible_array = inferred;
             field.type = std::move(fn_type);
             return true;
         }

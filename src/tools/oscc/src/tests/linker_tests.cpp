@@ -252,6 +252,16 @@ int run_linker_tests() {
         auto a = compile_preprocessed_file("utf8.c");
         return a.success && link_and_run({ write_object(a) }) == 42 && get_output() == text;
     }());
+    check("linked flexible function pointer array field", [] {
+        auto a = compile_module(R"(
+            struct S { int n; int (*fn[])(int); }; int apply(struct S *p) { return p->fn[0](41); }
+        )");
+        auto b = compile_module(R"(
+            struct S { int n; int (*fn[])(int); }; int apply(struct S*); int f(int n) { return n + 1; }
+            int main(void) { long long buf[3]; struct S *p = (struct S*)buf; p->fn[0] = f; return apply(p); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
     check("linked flexible array aggregate signature and access", [] {
         auto a = compile_module(R"(
             struct S { int n; int a[]; }; int get(struct S* p) { return p->a[1]; }

@@ -22,8 +22,8 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > и доступ через указатели, в том числе при раздельной сборке. Параметры
 > функций поддерживают прямые declarators указателей на функцию и объявление
 > параметра как функции с преобразованием к указателю, включая вложенные
-> сигнатуры. Добавлены массивы указателей на функции (в том числе поля и
-> параметры), абстрактные типы указателей на массивы и функции для cast,
+> сигнатуры. Добавлены массивы указателей на функции (в том числе flexible
+> поля и параметры), абстрактные типы указателей на массивы и функции для cast,
 > `sizeof` и `alignof`; обычные строки поддерживают `\u`/`\U` как UTF-8.
 > `sizeof` в ICE
 > поддерживает не все выражения; неоднозначные случаи вывода границ, включая
@@ -33,7 +33,8 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > некоторые случаи инициализации, Unicode-идентификаторы и другие виды
 > Unicode literals ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> коммит `46c0a0f` прошёл Linux/reference и Windows/MSVC/MASM в
+> flexible callback-поля ожидают Windows CI; коммит `46c0a0f` прошёл
+> Linux/reference и Windows/MSVC/MASM в
 > [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47368937225).
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
