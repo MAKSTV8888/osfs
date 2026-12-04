@@ -196,6 +196,14 @@ int run_linker_tests() {
         auto b = compile_module("int total(void); int main() { return total(); }");
         return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
+    check("linked inferred nested struct array", [] {
+        auto a = compile_module(R"(
+            struct P { int x[2]; int y; }; struct P a[] = {[0].x[1] = 20, 22, 1};
+            int get(void) { return sizeof(a) == 24 ? a[0].x[1] + a[0].y : 0; }
+        )");
+        auto b = compile_module("int get(void); int main() { return get(); }");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
     check("linked flexible array by-value ABI", [] {
         auto a = compile_module(R"(
             struct S { int n; int a[]; }; int get(struct S p) { return p.n; }

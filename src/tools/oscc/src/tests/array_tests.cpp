@@ -154,8 +154,90 @@ int run_array_tests() {
     check("inferred struct array rejects unresolved expression type", compile_and_run(R"(
         struct P { int x; int y; }; int main() { struct P a[] = {missing(), 2}; return sizeof(a); }
     )").status == RunStatus::ParseError);
-    check("inferred complex struct array rejects unresolved elision", compile_and_run(R"(
-        struct P { int x[2]; int y; }; int main() { struct P a[] = {10, 20, 12}; return sizeof(a); }
+    check("inferred struct with array field supports brace elision", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P a[] = {10, 20, 12};
+            return sizeof(a) == 12 ? a[0].x[0] + a[0].x[1] + a[0].y : 0; }
+    )") == 42);
+    check("inferred aggregate field continuations cover each scalar position", [] {
+        for (int outer = 0; outer < 3; ++outer) {
+            for (int field = 0; field < 3; ++field) {
+                const int start = outer * 3 + field;
+                const int length = (start + 5) / 3;
+                const std::string target = field < 2 ? "x[" + std::to_string(field) + "]" : "y";
+                std::string code = "struct P { int x[2]; int y; }; int main() { struct P a[] = {[" +
+                    std::to_string(outer) + "]." + target + " = 10, 12, 20}; return sizeof(a) == " +
+                    std::to_string(length * 12);
+                for (int i = 0; i < 3; ++i) {
+                    const int position = start + i;
+                    code += " && a[" + std::to_string(position / 3) + "]." +
+                        (position % 3 == 2 ? "y" : "x[" + std::to_string(position % 3) + "]") +
+                        " == " + std::to_string(i == 0 ? 10 : i == 1 ? 12 : 20);
+                }
+                code += " ? 42 : 0; }";
+                if (compile_and_run(code) != 42) return false;
+            }
+        }
+        return true;
+    }());
+    check("inferred nested struct continues through field and outer boundaries", compile_and_run(R"(
+        struct Q { int x; int y; }; struct P { int a; struct Q q; int z; };
+        int main() { struct P p[] = {[0].q.y = 10, 20, 12};
+            return sizeof(p) == 32 ? p[0].q.y + p[0].z + p[1].a : 0; }
+    )") == 42);
+    check("inferred struct field array nested index continues into next field", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P a[] = {[0].x[1] = 20, 22, 1};
+            return sizeof(a) == 24 ? a[0].x[1] + a[0].y : 0; }
+    )") == 42);
+    check("inferred struct bounds preserve earlier high nested designator", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P a[] = {[3].x[1] = 1, [0].y = 20, 22};
+            return sizeof(a) == 48 && a[3].x[1] == 1 ? a[0].y + a[1].x[0] : 0; }
+    )") == 42);
+    check("inferred struct array mixes flat and braced member arrays", compile_and_run(R"(
+        struct P { int a; int x[2]; int y; }; int main() { struct P a[] = {10, {20, 12}, 0, 1};
+            return sizeof(a) == 32 ? a[0].a + a[0].x[0] + a[0].x[1] : 0; }
+    )") == 42);
+    check("inferred struct array accepts strings for character fields", compile_and_run(R"(
+        struct P { char text[4]; int x; }; int main() { struct P a[] = {"hi", 20, "ok", 22};
+            return sizeof(a) == 16 && a[0].text[1] == 'i' && a[1].text[1] == 'k' ? a[0].x + a[1].x : 0; }
+    )") == 42);
+    check("inferred struct field designated string continues", compile_and_run(R"(
+        struct P { char text[4]; int x; }; int main() { struct P a[] = {[0].text = "hi", 20, "ok", 22};
+            return sizeof(a) == 16 && a[1].text[1] == 'k' ? a[0].x + a[1].x : 0; }
+    )") == 42);
+    check("inferred array of nested aggregates accepts whole member expression", compile_and_run(R"(
+        struct Q { int x; int y; }; struct P { int a; struct Q q; int z; };
+        int main() { struct Q q = {20, 12}; struct P p[] = {10, q, 0};
+            return sizeof(p) == 16 ? p[0].a + p[0].q.x + p[0].q.y : 0; }
+    )") == 42);
+    check("inferred nested arrays consume aggregate expressions by object", compile_and_run(R"(
+        struct Q { int x; int y; }; struct P { struct Q q[2]; int z; };
+        int main() { struct Q q = {10, 20}; struct P p[] = {q, {12, 0}, 0};
+            return sizeof(p) == 20 ? p[0].q[0].x + p[0].q[0].y + p[0].q[1].x : 0; }
+    )") == 42);
+    check("inferred struct with scalar union supports alternate designator", compile_and_run(R"(
+        union U { int a; int b; }; struct P { union U u; int x[2]; };
+        int main() { struct P p[] = {[0].u.b = 20, 22, 0};
+            return sizeof(p) == 12 ? p[0].u.b + p[0].x[0] : 0; }
+    )") == 42);
+    check("nested braced designator advances past selected member", compile_and_run(R"(
+        struct Q { int x; int y; }; struct P { int a; struct Q q; int z; };
+        int main() { struct P p[] = {[0].q = {20, 12}, 10, 1};
+            return sizeof(p) == 32 ? p[0].q.x + p[0].q.y + p[0].z : 0; }
+    )") == 42);
+    check("inferred multidimensional aggregate array follows nested designator", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P a[][2] = {[0][1].x[1] = 20, 22, 1};
+            return sizeof(a) == 48 ? a[0][1].x[1] + a[0][1].y : 0; }
+    )") == 42);
+    check("compound array of nested structs infers boundary", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P *p = (struct P[]){[0].x[1] = 20, 22};
+            return p[0].x[1] + p[0].y; }
+    )") == 42);
+    check("invalid nested aggregate designator is rejected", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P a[] = {[0].x[2] = 1}; return 0; }
+    )").status == RunStatus::ParseError);
+    check("aggregate union with nested alternatives is diagnosed", compile_and_run(R"(
+        struct P { int x[2]; }; union U { struct P p; int v; };
+        int main() { union U a[] = {[0].p.x[1] = 1, 2}; return sizeof(a); }
     )").status == RunStatus::ParseError);
     check("nested designator continuation fills the current row", compile_and_run(R"(
         int main() { int a[2][2] = { [0][0] = 20, 22 }; return a[0][0] + a[0][1]; }

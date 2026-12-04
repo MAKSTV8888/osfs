@@ -113,6 +113,87 @@ class CompilerFrontendTests(unittest.TestCase):
         result = self.run_compiler("--check", self.source)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_inferred_nested_struct_array_bounds_cursor(self):
+        rng = random.Random(61814)
+        programs = ["struct P { int x[2]; int y; };\n"]
+        for case in range(150):
+            cursor = high = 0
+            entries = []
+            for _ in range(rng.randrange(2, 9)):
+                choice = rng.randrange(5)
+                value = rng.randrange(1, 50)
+                index = rng.randrange(5)
+                if choice == 0:
+                    field = rng.randrange(3)
+                    member = f"x[{field}]" if field < 2 else "y"
+                    entries.append(f"[{index}].{member} = {value}")
+                    cursor = index * 3 + field + 1
+                elif choice == 1:
+                    entries.append(f"[{index}].x = {{{value}}}")
+                    cursor = index * 3 + 2
+                elif choice == 2:
+                    entries.append(f"[{index}] = {{{{{value}}}, {value}}}")
+                    cursor = index * 3 + 3
+                elif choice == 3 and cursor % 3 == 0:
+                    entries.append(f"{{{{{value}}}, {value}}}")
+                    cursor += 3
+                else:
+                    entries.append(str(value))
+                    cursor += 1
+                high = max(high, (cursor + 2) // 3)
+            programs.append(f"int g{case}(void) {{ struct P a[] = {{ {', '.join(entries)} }}; "
+                            f"static_assert(sizeof(a) == {high * 12}); return 0; }}\n")
+        programs.append("int main(void) { return 0; }\n")
+        self.source.write_text("".join(programs), encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_inferred_heterogeneous_struct_bounds_cursor(self):
+        rng = random.Random(43212)
+        programs = ["struct Q { int x; int y; }; struct P { int a; struct Q q; int x[2]; };\n"]
+        for case in range(120):
+            cursor = high = 0
+            entries = []
+            for _ in range(rng.randrange(2, 9)):
+                choice, value, index = rng.randrange(6), rng.randrange(1, 50), rng.randrange(5)
+                if choice == 0:
+                    field = rng.randrange(5)
+                    member = ("a", "q.x", "q.y", "x[0]", "x[1]")[field]
+                    entries.append(f"[{index}].{member} = {value}")
+                    cursor = index * 5 + field + 1
+                elif choice == 1:
+                    entries.append(f"[{index}].q = {{{value}}}")
+                    cursor = index * 5 + 3
+                elif choice == 2:
+                    entries.append(f"[{index}].x = {{{value}}}")
+                    cursor = index * 5 + 5
+                elif choice == 3:
+                    entries.append(f"[{index}] = {{{value}, {{{value}}}, {{{value}}}}}")
+                    cursor = index * 5 + 5
+                elif choice == 4 and cursor % 5 == 0:
+                    entries.append(f"{{{value}, {{{value}}}, {{{value}}}}}")
+                    cursor += 5
+                else:
+                    entries.append(str(value))
+                    cursor += 1
+                high = max(high, (cursor + 4) // 5)
+            programs.append(f"int h{case}(void) {{ struct P a[] = {{ {', '.join(entries)} }}; "
+                            f"static_assert(sizeof(a) == {high * 20}); return 0; }}\n")
+        programs.append("int main(void) { return 0; }\n")
+        self.source.write_text("".join(programs), encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_inferred_nested_shape_complexity_is_bounded(self):
+        definitions = ["struct T0 { int x; };\n"]
+        for i in range(1, 17):
+            definitions.append(f"struct T{i} {{ struct T{i-1} a; struct T{i-1} b; }};\n")
+        definitions.append("int main(void) { struct T16 a[] = {1, 2}; return 0; }\n")
+        self.source.write_text("".join(definitions), encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("array requires an inferable bound", result.stdout)
+
     def test_integer_constant_arithmetic_llp64(self):
         rng = random.Random(6123)
         assertions = []

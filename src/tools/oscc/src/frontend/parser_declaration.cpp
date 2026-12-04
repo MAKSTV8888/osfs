@@ -1,6 +1,7 @@
 #include <oscc/frontend/parser.h>
 #include <oscc/frontend/integer_literal.h>
 #include <oscc/frontend/integer_constant.h>
+#include <oscc/frontend/initializer_shape.h>
 #include <oscc/target_model/aggregate_resolver.h>
 #include <algorithm>
 #include <charconv>
@@ -371,6 +372,59 @@ namespace oscc::frontend {
                     if (high > UINT32_MAX) return 0;
                 }
                 return static_cast<uint32_t>(high);
+            }
+        }
+        if (aggregate_element && _active_program) {
+            auto shape = detail::make_initializer_shape(*_active_program, element_type);
+            if (shape) {
+                auto names = [&](const std::string& name, int64_t& out) {
+                    if (name.find("::") == std::string::npos) {
+                        for (size_t i = _constant_shadow_scopes.size(); i > 0; --i)
+                            if (_constant_shadow_scopes[i - 1].count(name) || _local_type_scopes[i - 1].count(name))
+                                return false;
+                    }
+                    const auto found = _enum_constants.find(name);
+                    if (found == _enum_constants.end()) return false;
+                    out = found->second; return true;
+                };
+                auto objects = [&](const std::string& name, Type& out) {
+                    for (size_t i = _constant_shadow_scopes.size(); i > 0; --i) {
+                        if (_local_type_scopes[i - 1].count(name)) return false;
+                        const auto found = _constant_object_scopes[i - 1].find(name);
+                        if (found != _constant_object_scopes[i - 1].end()) { out = found->second; return true; }
+                        if (_constant_shadow_scopes[i - 1].count(name)) return false;
+                    }
+                    const auto found = _constant_global_objects.find(name);
+                    if (found == _constant_global_objects.end()) return false;
+                    out = found->second; return true;
+                };
+                auto layout = [&](Type type, bool alignment, uint64_t& out) {
+                    return constant_type_layout(*_active_program, type, alignment, out);
+                };
+                auto expression_type = [&](const Expression& value, Type& out) {
+                    if (constant_unevaluated_type(value, names, objects, layout, out)) return true;
+                    if (value.kind == ExprKind::COMPOUND_LITERAL) {
+                        out = static_cast<const CompoundLiteralExpr&>(value).object_type;
+                        return true;
+                    }
+                    if (value.kind == ExprKind::CALL) {
+                        const auto& call = static_cast<const CallExpr&>(value);
+                        if (!call.callee_expr && !call.callee.empty()) {
+                            Type object{};
+                            if (objects(call.callee, object)) {
+                                if (object.kind == TypeKind::FUNCTION_POINTER && object.fn_return_type) {
+                                    out = *object.fn_return_type; return true;
+                                }
+                            } else for (const auto& function : _active_program->functions) {
+                                if (function && function->name == call.callee) {
+                                    out = function->return_type; return true;
+                                }
+                            }
+                        }
+                    }
+                    return false;
+                };
+                return detail::infer_shaped_array_bound(list, *shape, expression_type);
             }
         }
         if (aggregate_element) {

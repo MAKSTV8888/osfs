@@ -12,22 +12,23 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > операторов, ограниченные forward declarations, block typedef и flexible
 > array members. Частично поддержаны `sizeof(expr)` в ICE, brace elision,
 > continuation после вложенных designators и вывод размеров многомерных
-> массивов, включая смешанные скобки и строки. Для одномерных массивов простых
-> структур/union вывод границы учитывает elision, designators и известные
-> aggregate expressions. При повторной инициализации вложенного объекта
+> массивов, включая смешанные скобки и строки. Вывод границы массивов структур
+> учитывает вложенные структуры, поля-массивы, elision, designators и известные
+> aggregate expressions; работает и для ряда многомерных массивов. При повторной инициализации вложенного объекта
 > списком пропущенные элементы обнуляются. Поддерживаются имена C11 `_Bool`,
 > `_Alignof`, `_Static_assert` и `sizeof` без скобок вокруг выражения.
 > Добавлены compound literals скаляров, агрегатов и массивов: lvalue,
 > автоматическое хранение в блоке, статическое на уровне файла, инициализация
 > и доступ через указатели, в том числе при раздельной сборке. `sizeof` в ICE
-> поддерживает не все выражения; для массивов сложных структур
-> часть elision и вложенных designators отклоняется, а не вычисляет неверный
-> размер. Compound literals в static local initializer пока отклоняются (кроме
+> поддерживает не все выражения; неоднозначные случаи вывода границ, включая
+> union с агрегатными альтернативами, отклоняются, а не вычисляют неверный
+> размер. Сложность дерева подобъектов ограничена 4096 узлами. Compound literals в static local initializer пока отклоняются (кроме
 > невычисляемого `sizeof`); сложные type-names/declarators, остальные случаи
 > инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
 > коммит `25f7870` прошёл Linux/reference и Windows/MSVC/MASM в
-> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47351539189).
+> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47351539189); расширенный
+> вывод границ ещё не проверен на Windows.
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
 
