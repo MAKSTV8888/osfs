@@ -80,14 +80,20 @@ namespace oscc::semantic {
                 continue;
             }
 
-            if (global->initializer) {
-                analyze_initializer(*global->initializer, global->type, global->array_size);
-            }
+        }
 
-            if (global->type.is_const && !global->initializer) {
-                report_error(
-                    "const variable '" + global->name + "' must be initialized", global->line, global->column
-                );
+        // Register every canonical global before analyzing initializers; source
+        // visibility is still checked against each declaration's recorded order.
+        for (const auto& global : program.globals) {
+            if (global && !global->is_extern && global->initializer) {
+                _global_initializer_order = global->source_order;
+                const oscc::frontend::GlobalDeclarationType* declared = nullptr;
+                for (const auto& entry : global->declarations) {
+                    if (entry.source_order == global->source_order) declared = &entry;
+                }
+                analyze_initializer(*global->initializer, declared ? declared->type : global->type,
+                                    declared ? declared->array_size : global->array_size);
+                _global_initializer_order = 0;
             }
         }
 
@@ -152,6 +158,7 @@ namespace oscc::semantic {
         _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID };
         _has_current_function = false;
         _current_function = nullptr;
+        _global_initializer_order = 0;
         _in_static_initializer = false;
         _in_unevaluated_operand = false;
         _loop_depth = 0;

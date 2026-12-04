@@ -638,6 +638,8 @@ int main() {
     value("literal global", "int x = 42; int main() { return x; }", 42);
     std::fill(memory.begin(), memory.end(), uint8_t{ 0xcd });
     value("zero initialized global", "int x; int main() { return x; }", 0);
+    value("merged global declarations", "extern int x; int x; int x=42; int main() { return x; }", 42);
+    value("extern function definition", "extern int main(void) { return 42; }", 42);
     value(
         "local assignment shadows global",
         "int x = 10; int f() { int x = 1; x = 2; return x; } int main() { return f() * 10 + x; }",

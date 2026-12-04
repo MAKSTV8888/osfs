@@ -195,6 +195,7 @@ namespace oscc::semantic {
         oscc::frontend::Type _current_return_type;
         bool _has_current_function;
         const oscc::frontend::Function* _current_function = nullptr;
+        std::size_t _global_initializer_order = 0;
         bool _in_static_initializer = false;
         bool _in_unevaluated_operand = false;
         uint32_t _loop_depth;

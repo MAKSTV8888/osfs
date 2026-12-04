@@ -1493,9 +1493,9 @@ int run_type_tests() {
     check("sizeof element of incomplete extern array accepted", compile_and_run(R"(
         extern int a[]; int main(void) { return sizeof(a[0]) + 38; }
     )") == 42);
-    check("repeated incomplete global declarations diagnosed", compile_and_run(R"(
-        extern int a[]; extern int a[2]; int main(void) { return 0; }
-    )").status == RunStatus::SemanticError);
+    check("repeated incomplete global declarations merge", compile_and_run(R"(
+        extern int a[]; extern int a[2]; int a[2]={20,22}; int main(void) { return a[0]+a[1]; }
+    )") == 42);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
 

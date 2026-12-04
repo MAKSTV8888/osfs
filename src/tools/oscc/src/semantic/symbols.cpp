@@ -191,6 +191,21 @@ namespace oscc::semantic {
         auto global_found = _globals.find(name);
         if (global_found != _globals.end()) {
             out_symbol = global_found->second;
+            const size_t visible_order = _current_function ? _current_function->source_order : _global_initializer_order;
+            if (visible_order && _program && !out_symbol.is_enum_constant) {
+                for (const auto& global : _program->globals) {
+                    if (!global || global->name != name || global->declarations.empty()) continue;
+                    const oscc::frontend::GlobalDeclarationType* visible = nullptr;
+                    for (const auto& declaration : global->declarations) {
+                        if (declaration.source_order <= visible_order) visible = &declaration;
+                    }
+                    if (!visible) return false;
+                    out_symbol.type = visible->type;
+                    out_symbol.is_array = visible->array_size || visible->is_incomplete_array;
+                    out_symbol.array_size = visible->array_size;
+                    break;
+                }
+            }
             return true;
         }
 

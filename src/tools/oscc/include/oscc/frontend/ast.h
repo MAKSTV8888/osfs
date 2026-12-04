@@ -712,6 +712,15 @@ namespace oscc::frontend {
         uint32_t line;
         uint32_t column;
         bool is_variadic = false;
+        std::size_t source_order = 0;
+    };
+
+    // Visible composite object type after a file-scope declaration.
+    struct GlobalDeclarationType {
+        Type type;
+        uint32_t array_size = 0;
+        bool is_incomplete_array = false;
+        std::size_t source_order = 0;
     };
 
     // Global variable definition or extern declaration
@@ -722,10 +731,13 @@ namespace oscc::frontend {
         ExprPtr initializer;
         bool is_extern;
         bool is_static = false;
+        bool has_extern_specifier = false;
         uint32_t line;
         uint32_t column;
-        // Only an extern declaration can retain an unknown outer array bound.
+        // An unresolved import can retain an unknown outer array bound.
         bool is_incomplete_array = false;
+        std::size_t source_order = 0;
+        std::vector<GlobalDeclarationType> declarations;
     };
 
     // Struct field definition

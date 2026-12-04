@@ -299,6 +299,36 @@ int run_linker_tests() {
         auto b = compile_module("int sum(int *p); int main(void) { int a[3]={10,20,12}; return sum(a); }");
         return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
     }());
+    check("merged global definition exports one complete array", [] {
+        auto a = compile_module("extern int a[]; int a[3]; int a[3]={10,20,12}; extern int a[];");
+        auto b = compile_module("extern int a[3]; int main(void) { return a[0]+a[1]+a[2]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("merged global imports preserve complete array bound", [] {
+        auto a = compile_module("int a[3]={10,20,12};");
+        auto b = compile_module("extern int a[]; extern int a[2]; int main(void) { return a[0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "global storage size mismatch");
+    }());
+    check("merged static and extern object remains private", [] {
+        auto a = compile_module("static int a=40; extern int a; int f(void) { return a; }");
+        auto b = compile_module("int a=2; int f(void); int main(void) { return a+f(); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("extern function definition exports normally", [] {
+        auto a = compile_module("extern int f(void) { return 42; }");
+        auto b = compile_module("extern int f(void); int main(void) { return f(); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("extern function definition inherits static prototype", [] {
+        auto a = compile_module("static int f(void); extern int f(void) { return 40; } int g(void) { return f(); }");
+        auto b = compile_module("int f(void) { return 2; } int g(void); int main(void) { return f()+g(); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("extern with initializer exports a definition", [] {
+        auto a = compile_module("extern int a; extern int a=42;");
+        auto b = compile_module("extern int a; int main(void) { return a; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
     check("linked extern incomplete array reads complete definition", [] {
         auto a = compile_module("int a[3]={10,20,12};");
         auto b = compile_module("extern int a[]; int main(void) { return a[0]+a[1]+a[2]; }");

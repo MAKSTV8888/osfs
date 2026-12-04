@@ -428,6 +428,7 @@ namespace oscc::frontend {
                 }
                 if (function_declarator) {
                     auto function = std::make_unique<Function>();
+                    function->source_order = iteration_start;
                     function->return_type = type;
                     function->is_static = is_static;
                     function->name = std::move(name);
@@ -438,11 +439,6 @@ namespace oscc::frontend {
                     if (match(TokenType::SEMICOLON)) {
                         function->is_extern = true;
                     } else {
-                        if (is_extern) {
-                            add_error("extern function definition is not supported", name_line, name_column);
-                            recover_top_level();
-                            continue;
-                        }
                         function->is_extern = false;
                         ConstantScope parameter_scope(*this);
                         for (const auto& parameter : function->parameters) {
@@ -470,6 +466,7 @@ namespace oscc::frontend {
                     continue;
                 }
                 auto function = std::make_unique<Function>();
+                function->source_order = iteration_start;
                 function->return_type = type;
                 function->is_static = is_static;
                 function->name = std::move(name);
@@ -480,11 +477,6 @@ namespace oscc::frontend {
                 if (match(TokenType::SEMICOLON)) {
                     function->is_extern = true;
                 } else {
-                    if (is_extern) {
-                        add_error("extern function definition is not supported", name_line, name_column);
-                        recover_top_level();
-                        continue;
-                    }
                     function->is_extern = false;
                     ConstantScope parameter_scope(*this);
                     for (const auto& parameter : function->parameters) {
@@ -520,6 +512,7 @@ namespace oscc::frontend {
 
             if (type.is_function_type && !check(TokenType::LPAREN) && !check(TokenType::LBRACKET)) {
                 auto function = std::make_unique<Function>();
+                function->source_order = iteration_start;
                 function->is_static = is_static;
                 function->return_type = *type.fn_return_type;
                 function->name = std::move(name);
@@ -550,6 +543,7 @@ namespace oscc::frontend {
                     continue;
                 }
                 auto function = std::make_unique<Function>();
+                function->source_order = iteration_start;
                 function->return_type = type;
                 function->is_static = is_static;
                 function->name = std::move(name);
@@ -561,11 +555,6 @@ namespace oscc::frontend {
                     function->is_extern = true; // declaration, resolved locally or by the linker
                 }
                 else {
-                    if (is_extern) {
-                        add_error("extern function definition is not supported", name_line, name_column);
-                        recover_top_level();
-                        continue;
-                    }
                     function->is_extern = false;
                     ConstantScope parameter_scope(*this);
                     for (const auto& parameter : function->parameters) {
@@ -621,7 +610,18 @@ namespace oscc::frontend {
                     }
                     Type object = type;
                     if (array_size || inferred_array) prepend_array(object, array_size);
+                    // An omitted bound does not discard a previously known one.
+                    const auto previous_object = _constant_global_objects.find(name);
+                    if (is_incomplete_array(object) && previous_object != _constant_global_objects.end() &&
+                        !is_incomplete_array(previous_object->second) &&
+                        !previous_object->second.array_extents.empty() &&
+                        !previous_object->second.array_pointer_depth) {
+                        object.array_extents.front() = previous_object->second.array_extents.front();
+                    }
+                    const uint32_t prior_bound = inferred_array && !object.array_extents.empty()
+                        ? object.array_extents.front() : 0;
                     _constant_global_objects[name] = object;
+                    const size_t declaration_order = _token_index;
                     ExprPtr initializer;
                     if (match(TokenType::ASSIGN)) {
                         initializer = parse_initializer();
@@ -630,28 +630,29 @@ namespace oscc::frontend {
                             break;
                         }
                     }
-                    const bool incomplete_extern = inferred_array && is_extern && !initializer;
-                    if (inferred_array && !incomplete_extern) {
-                        array_size = initializer ? infer_array_bound(*initializer, type) : 0;
+                    const bool incomplete_declaration = inferred_array && !initializer;
+                    if (inferred_array && initializer) {
+                        array_size = prior_bound ? prior_bound : infer_array_bound(*initializer, type);
                         if (!array_size) {
                             add_error("array requires an inferable bound", name_line, name_column);
                             valid = false;
                             break;
                         }
-                    }
-                    if (inferred_array && !incomplete_extern)
                         _constant_global_objects[name].array_extents.front() = array_size;
-                    if (is_extern && initializer) {
-                        add_error("extern variable cannot have an initializer", name_line, name_column);
+                    }
+                    if (is_static && incomplete_declaration && !prior_bound) {
+                        add_error("static tentative array must have a complete type", name_line, name_column);
                     }
                     auto global = std::make_unique<GlobalVar>();
                     global->type = type;
                     global->name = std::move(name);
                     global->array_size = array_size;
-                    global->is_incomplete_array = incomplete_extern;
+                    global->is_incomplete_array = incomplete_declaration;
+                    global->source_order = declaration_order;
                     global->initializer = std::move(initializer);
-                    global->is_extern = is_extern;
+                    global->is_extern = is_extern && !global->initializer;
                     global->is_static = is_static;
+                    global->has_extern_specifier = is_extern;
                     global->line = name_line;
                     global->column = name_column;
                     program->globals.push_back(std::move(global));
@@ -804,6 +805,68 @@ namespace oscc::frontend {
             }
         }
         program->functions = std::move(canonical);
+
+        // Merge file-scope declarations without losing their visible types at
+        // earlier points in the translation unit. Tentative definitions share
+        // one object; a single initializer is the actual definition.
+        std::vector<std::unique_ptr<GlobalVar>> globals;
+        std::unordered_map<std::string, size_t> global_indices;
+        for (auto& global : program->globals) {
+            const auto found = global_indices.find(global->name);
+            if (found == global_indices.end()) {
+                global->declarations.push_back({global->type, global->array_size,
+                                                global->is_incomplete_array, global->source_order});
+                global_indices.emplace(global->name, globals.size());
+                globals.push_back(std::move(global));
+                continue;
+            }
+            auto& first = globals[found->second];
+            const bool first_array = first->array_size || first->is_incomplete_array;
+            const bool next_array = global->array_size || global->is_incomplete_array;
+            const bool compatible = first_array == next_array &&
+                (!first->array_size || !global->array_size || first->array_size == global->array_size) &&
+                first->type.is_const == global->type.is_const &&
+                first->type.is_volatile == global->type.is_volatile &&
+                same_type(same_type, first->type, global->type) &&
+                !(!first->is_static && global->is_static) &&
+                !(first->is_static && !global->is_static && !global->has_extern_specifier);
+            if (!compatible) {
+                add_error("incompatible global declarations for '" + global->name + "'",
+                          global->line, global->column);
+                continue;
+            }
+            if (first->initializer && global->initializer) {
+                add_error("duplicate global definition '" + global->name + "'", global->line, global->column);
+                continue;
+            }
+            merge_type(merge_type, first->type, global->type);
+            if (!first->array_size && global->array_size) first->array_size = global->array_size;
+            first->is_incomplete_array = first_array && !first->array_size;
+            if (!global->is_extern) first->is_extern = false;
+            if (global->initializer) {
+                first->initializer = std::move(global->initializer);
+                first->line = global->line;
+                first->column = global->column;
+                first->source_order = global->source_order;
+            }
+            first->declarations.push_back({first->type, first->array_size,
+                                           first->is_incomplete_array, global->source_order});
+        }
+        for (auto& global : globals) {
+            if (indices.find(global->name) != indices.end()) {
+                add_error("global object conflicts with function '" + global->name + "'",
+                          global->line, global->column);
+            }
+            if (global->is_incomplete_array && !global->is_extern) {
+                if (global->is_static) {
+                    add_error("static tentative array must have a complete type", global->line, global->column);
+                } else {
+                    global->array_size = 1;
+                    global->is_incomplete_array = false;
+                }
+            }
+        }
+        program->globals = std::move(globals);
         return program;
     }
 

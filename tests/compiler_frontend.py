@@ -100,6 +100,24 @@ class CompilerFrontendTests(unittest.TestCase):
             'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
             'incompatible initializer type')
 
+    def test_file_scope_declaration_composites(self):
+        self.source.write_text(
+            'extern int a[]; extern int a[3]; int a[]={10,20,12}; extern int a[]; '
+            'extern int sum(void) { return a[0]+a[1]+a[2]; } '
+            'int main(void) { return sum(); }', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'extern int a[]; extern int a[2]; int a[3]; int main(void) { return 0; }',
+            'incompatible global declarations')
+        self.assert_rejected_in_all_modes(
+            'extern int a[]; int f(void) { return sizeof(a); } int a[3]; int main(void) { return 0; }',
+            'sizeof requires a complete array type')
+
     def test_incomplete_array_typedefs_all_modes(self):
         self.source.write_text(
             'typedef int A[]; typedef int Matrix[][2]; '

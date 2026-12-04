@@ -1,5 +1,6 @@
 #include <oscc/codegen/bytecode_generator.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace oscc::codegen {
@@ -99,7 +100,14 @@ namespace oscc::codegen {
 
             push_scope();
 
-            for (size_t i = 0; i < program.globals.size(); ++i) {
+            std::vector<size_t> initialization_order;
+            for (size_t i = 0; i < program.globals.size(); ++i) initialization_order.push_back(i);
+            std::stable_sort(initialization_order.begin(), initialization_order.end(), [&](size_t a, size_t b) {
+                if (!program.globals[a]) return static_cast<bool>(program.globals[b]);
+                if (!program.globals[b]) return false;
+                return program.globals[a]->source_order < program.globals[b]->source_order;
+            });
+            for (size_t i : initialization_order) {
                 const auto& global = program.globals[i];
                 if (!global || global->is_extern) {
                     continue;
