@@ -376,6 +376,13 @@ namespace oscc::frontend {
         }
 
         switch (current) {
+        case '#':
+            advance();
+            if (match('#')) {
+                return make_token(TokenType::PP_PASTE, "##", start_line, start_column);
+            }
+            return make_token(TokenType::PP_HASH, "#", start_line, start_column);
+
         case '+':
             advance();
             if (match('+')) {

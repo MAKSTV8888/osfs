@@ -20,47 +20,54 @@ namespace {
         bool success;
     };
 
-    CompiledModule compile_module(const std::string& code) {
+    CompiledModule compile_tokens(std::vector<oscc::frontend::Token> tokens, const std::string& file) {
         CompiledModule result{};
         result.success = false;
+        oscc::frontend::Parser parser(std::move(tokens));
+        result.program = parser.parse_program();
+        if (parser.has_errors()) {
+            for (const auto& error : parser.get_errors()) {
+                std::cout << "    [ERROR] parse: " << error.message << "\n";
+            }
+            return result;
+        }
+        oscc::semantic::SemanticAnalyzer semantic(false);
+        if (!semantic.analyze(*result.program, file)) {
+            for (const auto& error : semantic.get_errors()) {
+                std::cout << "    [ERROR] semantic: " << error.message << "\n";
+            }
+            return result;
+        }
+        oscc::codegen::BytecodeGenerator generator;
+        result.module = generator.generate(*result.program);
+        result.string_table = generator.get_string_table();
+        result.success = true;
+        return result;
+    }
 
+    CompiledModule compile_module(const std::string& code) {
         oscc::frontend::Lexer lexer(code, "<test>");
-
         std::vector<oscc::frontend::Token> tokens;
         while (true) {
-            oscc::frontend::Token token = lexer.get_next_token();
+            auto token = lexer.get_next_token();
             tokens.push_back(token);
             if (token.type == oscc::frontend::TokenType::END_OF_FILE) {
                 break;
             }
         }
+        return compile_tokens(std::move(tokens), "<test>");
+    }
 
-        oscc::frontend::Parser parser(std::move(tokens));
-        result.program = parser.parse_program();
-
-        if (parser.has_errors()) {
-            std::cout << "    [ERROR] parse failed\n";
-            for (const auto& err : parser.get_errors()) {
-                std::cout << "      " << err.message << "\n";
+    CompiledModule compile_preprocessed_file(const std::string& relative_path) {
+        const std::string file = test_file_path(relative_path);
+        oscc::frontend::Preprocessor preprocessor(test_file_path("sysroot"));
+        if (!preprocessor.process(file)) {
+            for (const auto& error : preprocessor.get_errors()) {
+                std::cout << "    [ERROR] preprocess: " << error.message << "\n";
             }
-            return result;
+            return {};
         }
-
-        oscc::semantic::SemanticAnalyzer semantic(false);
-        if (!semantic.analyze(*result.program, "<test>")) {
-            std::cout << "    [ERROR] semantic failed\n";
-            for (const auto& err : semantic.get_errors()) {
-                std::cout << "      " << err.message << "\n";
-            }
-            return result;
-        }
-
-        oscc::codegen::BytecodeGenerator generator;
-        result.module = generator.generate(*result.program);
-        result.string_table = generator.get_string_table();
-        result.success = true;
-
-        return result;
+        return compile_tokens(preprocessor.get_tokens(), file);
     }
 
     std::vector<uint8_t> write_object(const CompiledModule& compiled) {
@@ -137,6 +144,32 @@ int run_linker_tests() {
 
     cleanup_test_dir();
     write_test_file("dummy", "");
+
+    check("preprocessed guarded modules link and execute", [&]() {
+        write_test_file("macro_shared.hp", R"(
+#ifndef MACRO_SHARED_H
+#define MACRO_SHARED_H
+#define JOIN_I(a, b) a ## b
+#define JOIN(a, b) JOIN_I(a, b)
+#define ADD(a, ...) ((a) __VA_OPT__(+ __VA_ARGS__))
+int JOIN(answer, _from_module)(void);
+#endif
+        )");
+        write_test_file("macro_a.cp", R"(
+#include "macro_shared.hp"
+#include "macro_shared.hp"
+#if __has_include("macro_shared.hp")
+int JOIN(answer, _from_module)(void) { return ADD(40, 2); }
+#endif
+        )");
+        write_test_file("macro_b.cp", R"(
+#include "macro_shared.hp"
+int main(void) { return answer_from_module(); }
+        )");
+        auto a = compile_preprocessed_file("macro_a.cp");
+        auto b = compile_preprocessed_file("macro_b.cp");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
 
     check("private functions and multi-slot globals do not collide", [&]() {
         auto a = compile_module(R"(

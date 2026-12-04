@@ -3,7 +3,8 @@
 > Это подробный аудит, а не утверждённая последовательность работ. Новая
 > дорожная карта и текущий подход к задачам — в [ROADMAP.md](ROADMAP.md).
 > Прежние Phase 0–5 ниже сохранены как материал, но их порядок и требования
-> к промежуточной работоспособности не являются текущим планом.
+> к промежуточной работоспособности не являются текущим планом. Многие разделы
+> описывают исходный baseline и устарели; актуальный статус — в NOW и ROADMAP.
 
 Status: ACTIVE
 Last updated: 2026-12-02
@@ -227,22 +228,16 @@ right shift арифметический. Экспериментальный VM6
 
 ### 4.7. Preprocessor
 
-Есть: `#include`, `#pragma once`, object-like macros, include path resolution.
+В v0.9.6 реализованы условные директивы и include guards, function-like и
+variadic macros, `#`, `##`, `__VA_OPT__`, `__FILE__`, `__LINE__`,
+`__has_include`, `#elifdef`/`#elifndef` и переносы через backslash-newline.
+Условия вычисляются по 64-битной модели; для рекурсивных includes и развёртки
+заданы лимиты. Подробнее о проверках и ограничениях — в [VERSIONS.md](VERSIONS.md).
 
-Нет:
-
-- `#if`, `#ifdef`, `#ifndef`, `#elif`, `#else`, `#endif`;
-- `defined(...)`;
-- `#undef`;
-- function-like macros;
-- variadic macros;
-- `#` stringification и `##` token pasting;
-- predefined macros (`__FILE__`, `__LINE__`, `__STDC__`, version macros);
-- нормального include guard workflow без `#ifndef`;
-- диагностики неизвестных directives как fatal errors.
-
-**P0/P1:** conditional directives и function-like macros нужны практически
-любой переносимой C-библиотеке. Для OS stdlib также критичны `#ifdef`-конфиги.
+Не заявлена полная совместимость со стандартным препроцессором C/C++: среди
+прочего нет `#line`, `_Pragma`, trigraphs/digraphs, универсальных символов и
+части стандартных predefined macros (`__STDC__`, `__cplusplus`, дата/время).
+Версии языка и компилятора нужно согласовать до введения version macros.
 
 ### 4.8. VM и executable limits
 

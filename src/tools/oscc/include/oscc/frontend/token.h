@@ -104,6 +104,10 @@ namespace oscc::frontend {
         COLON,
         QUESTION,
 
+        // Preprocessor operators (not valid in ordinary C+ expressions)
+        PP_HASH,
+        PP_PASTE,
+
         // Special
         FILE_END,
         END_OF_FILE,
@@ -126,6 +130,9 @@ namespace oscc::frontend {
 
         // 1-based source column
         uint32_t column;
+
+        // Whitespace preceding this token, used by macro stringification.
+        bool leading_space = false;
     };
 
 } // namespace oscc::frontend

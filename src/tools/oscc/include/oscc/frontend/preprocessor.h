@@ -8,6 +8,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace oscc::frontend {
@@ -31,10 +32,41 @@ namespace oscc::frontend {
         const std::vector<CompileError>& get_errors() const;
 
     private:
-        // Describes a simple object-like macro
         struct Macro {
+            bool function_like = false;
+            bool variadic = false;
+            std::vector<std::string> parameters;
             std::vector<Token> replacement;
         };
+
+        struct ExpansionToken {
+            Token token;
+            std::unordered_set<std::string> hidden;
+            bool paste_operator = false;
+        };
+
+        struct Conditional {
+            bool parent_active;
+            bool active;
+            bool taken;
+            bool seen_else;
+            uint32_t line;
+        };
+
+        bool active() const;
+        bool tokenize(
+            std::string_view text,
+            const std::string& file,
+            uint32_t line,
+            std::vector<Token>& result,
+            bool logical_lines = false
+        );
+        bool evaluate_condition(std::string_view text, const std::string& file, uint32_t line, bool& result);
+        bool expand_sequence(std::vector<ExpansionToken>& tokens, unsigned depth);
+        bool expand_macros(std::vector<Token>& tokens);
+        bool is_defined(const std::string& name) const;
+        uint32_t physical_line(uint32_t logical, uint32_t column = 1) const;
+        uint32_t physical_column(uint32_t logical, uint32_t column) const;
 
         // Resets internal state before a new run
         void reset();
@@ -45,11 +77,10 @@ namespace oscc::frontend {
         // Processes file contents line by line
         bool process_source(const std::string& source, const std::string& file_path);
 
-        // Processes a single source line
-        bool process_line(std::string_view line_text, const std::string& file_path, uint32_t line_number);
-
         // Processes a preprocessor directive line
-        bool process_directive(std::string_view line_text, const std::string& file_path, uint32_t line_number);
+        bool process_directive(
+            std::string_view line_text, const std::string& file_path, uint32_t line_number
+        );
 
         // Processes an #include directive
         bool process_include(std::string_view argument, const std::string& file_path, uint32_t line_number);
@@ -57,14 +88,13 @@ namespace oscc::frontend {
         // Processes a #pragma once directive
         bool process_pragma(std::string_view argument, const std::string& file_path, uint32_t line_number);
 
-        // Processes a simple object-like #define directive
+        // Parses an object-like or function-like #define directive
         bool process_define(std::string_view argument, const std::string& file_path, uint32_t line_number);
 
         // Tokenizes regular source text and appends expanded tokens
-        bool append_tokens_from_text(std::string_view text, const std::string& file_path, uint32_t line_number);
-
-        // Expands object-like macros in a token sequence
-        void expand_macros(std::vector<Token>& tokens) const;
+        bool append_tokens_from_text(
+            std::string_view text, const std::string& file_path, uint32_t line_number
+        );
 
         // Resolves an include path
         bool resolve_include_path(
@@ -84,12 +114,7 @@ namespace oscc::frontend {
         bool read_file(const std::string& path, std::string& out_source) const;
 
         // Records a preprocessing error
-        void add_error(
-            const std::string& message,
-            const std::string& file,
-            uint32_t line,
-            uint32_t column
-        );
+        void add_error(const std::string& message, const std::string& file, uint32_t line, uint32_t column);
 
     private:
         std::string _sysroot;
@@ -99,7 +124,12 @@ namespace oscc::frontend {
 
         std::unordered_map<std::string, Macro> _macros;
         std::unordered_set<std::string> _once_files;
-        std::unordered_set<std::string> _active_files;
+        std::vector<Conditional> _conditionals;
+        std::vector<size_t> _conditional_bases;
+        using LineSegments = std::vector<std::vector<std::pair<uint32_t, uint32_t>>>;
+        std::vector<LineSegments> _line_maps;
+        unsigned _include_depth = 0;
+        bool _conditional_expansion = false;
     };
 
 } // namespace oscc::frontend

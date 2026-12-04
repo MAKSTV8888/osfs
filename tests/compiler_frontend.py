@@ -129,8 +129,10 @@ class CompilerFrontendTests(unittest.TestCase):
     def test_multiline_string_literal_is_rejected(self):
         self.assert_rejected_in_all_modes('int main() { char* s = "first\nsecond"; return 0; }\n', "invalid token")
 
-    def test_unimplemented_backslash_newline_is_rejected(self):
-        self.assert_rejected_in_all_modes('int main() { char* s = "first\\\nsecond"; return 0; }\n', "invalid token")
+    def test_backslash_newline_splicing(self):
+        self.source.write_text('int main() { char* s = "first\\\nsecond"; return s[0]; }\n', encoding="utf-8")
+        result = self.run_compiler(self.source, "-o", self.output, "--sysroot", SYSROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_unterminated_string_at_eof_is_rejected(self):
         self.assert_rejected_in_all_modes('int main() { char* s = "unfinished', "invalid token")

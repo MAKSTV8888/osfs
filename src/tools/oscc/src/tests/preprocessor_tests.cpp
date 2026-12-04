@@ -194,6 +194,89 @@ int run_preprocessor_tests() {
 
     check("preprocessor collects directive and token errors", preprocess_error_count("multi_mixed.cp", 2));
 
+    // The same source runs on reference and production MASM runtimes in CI.
+    write_test_file("guard.hp", R"(
+        #ifndef TEST_GUARD_HP
+        #define TEST_GUARD_HP
+        #include "guard.hp"
+        int guarded(int x) { return x + 1; }
+        #endif
+    )");
+    write_test_file("macro96.cp", R"(
+        #define HEADER "guard.hp"
+        #define PROBE __has_include
+        #define std nonexistent
+        #if !PROBE(<std/test.hp>)
+        #error system header was not found
+        #endif
+        #include HEADER
+        #include "guard.hp"
+        #define ADD(a, b) ((a) + (b))
+        #define ID(x) x
+        #define CAT_I(a, b) a ## b
+        #define CAT(a, b) CAT_I(a, b)
+        #define N 3
+        #define SELECT(first, ...) ADD(first __VA_OPT__(,) __VA_ARGS__)
+        #if defined(HEADER) && __has_include(HEADER) && !__has_include("missing.hp")
+        #if (1 + 2 * 3 == 7) && (0 && 1 / 0 || 1)
+        int value3 = 37;
+        #endif
+        #elifdef NEVER_DEFINED
+        invalid syntax ignored
+        #else
+        #error wrong conditional branch
+        #endif
+        #undef HEADER
+        #ifdef HEADER
+        #error undef failed
+        #endif
+        int main() { return guarded(SELECT(CAT(value, N), ID(4))); }
+    )");
+    check(
+        "conditional macros, include guard, paste and variadics execute",
+        compile_file_and_run("macro96.cp") == 42
+    );
+
+    write_test_file("conditional96.cp", R"(
+        #if 0
+        #unknown ignored
+        #elifdef NOPE
+        #error ignored
+        #elifndef OTHER
+        #define VALUE 42
+        #else
+        #error ignored
+        #endif
+        #if !defined(VALUE) || (1 ? 0 : (1 / 0))
+        #error incorrect conditional
+        #endif
+        int main() { return VALUE; }
+    )");
+    check("elifdef elifndef and short circuit", compile_file_and_run("conditional96.cp") == 42);
+
+    write_test_file("stringify96.cp", R"(
+#define STRING(x) #x
+#define VALUE 123
+#define STRING_EXPANDED(x) STRING(x)
+int main() {
+    char* raw = STRING(VALUE);
+    char* expanded = STRING_EXPANDED(VALUE);
+    char* file = __FILE__;
+    return raw[0] == 'V' && raw[4] == 'E' && expanded[0] == '1' &&
+           expanded[2] == '3' && file[0] != 0 && __LINE__ > 0;
+}
+    )");
+    check(
+        "stringification and predefined location macros execute", compile_file_and_run("stringify96.cp") == 1
+    );
+
+    write_test_file("bad_macro96.cp", "#define F(x) x\nint main() { return F(1, 2); }\n");
+    check("macro argument count diagnosed", preprocess_fails("bad_macro96.cp", "wrong number of arguments"));
+    write_test_file("bad_cond96.cp", "#if 1\n#else\n#else\n#endif\n");
+    check("duplicate else diagnosed", preprocess_fails("bad_cond96.cp", "duplicate #else"));
+    write_test_file("bad_paste96.cp", "#define CAT(a,b) a ## b\nint main() { return CAT(+, *); }\n");
+    check("invalid paste diagnosed", preprocess_fails("bad_paste96.cp", "token paste"));
+
     std::string sysroot;
 #ifdef _MSC_VER
     char* env_sysroot = nullptr;
