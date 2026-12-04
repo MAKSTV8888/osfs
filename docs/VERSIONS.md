@@ -426,6 +426,7 @@ constant expressions поддерживает лишь ограниченные 
 file-scope initialization не являются полным соблюдением ограничений C на
 static initializers. Это не полная C-совместимость и не завершение v1.
 
-**Проверка:** Linux Debug CTest 10/10, compiler suite 1051/0; отдельные
-примеры compound literals и времени жизни сверены с GCC C11. Windows/MSVC/MASM
-для этого изменения ещё не проверены.
+**Проверка:** Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1051/0;
+отдельные примеры compound literals и времени жизни сверены с GCC C11.
+[CI на `25f7870`](https://github.com/MAKSTV8888/osfs/actions/runs/47351539189)
+успешен на Linux/reference и Windows/MSVC/MASM без пользовательских правок.
