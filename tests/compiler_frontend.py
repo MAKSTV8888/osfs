@@ -113,8 +113,8 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.output.unlink()
         self.assert_rejected_in_all_modes(
-            'typedef int A[]; int main(void) { A *p; return 0; }',
-            'pointer to incomplete array typedef is not supported')
+            'typedef int A[]; int main(void) { A *p=0; return sizeof(*p); }',
+            'sizeof requires a complete array type')
         self.assert_rejected_in_all_modes(
             'typedef int A[]; typedef A B[2]; int main(void) { return 0; }',
             'array element type cannot be incomplete')

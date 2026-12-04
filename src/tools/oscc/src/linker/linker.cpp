@@ -1,5 +1,6 @@
 #include <oscc/linker/linker.h>
 #include <oscc/codegen/object_format.h>
+#include <oscc/codegen/abi_signature.h>
 
 #include <runtime/image.h>
 #include <runtime/exec_context.h>
@@ -210,6 +211,9 @@ namespace oscc::linker {
                     return false;
                 }
 
+                if (is_global && is_export && read_symbol_signature(object, symbol).starts_with("G?:")) {
+                    return false; // an incomplete array is only valid as an import
+                }
                 if (is_function) {
                     const uint32_t index = symbol.object_index;
 
@@ -488,6 +492,9 @@ namespace oscc::linker {
         };
 
         std::vector<RemapTable> remap_tables(objects.size());
+        // Compare all declarations pairwise, not just against the definition:
+        // an incomplete bound is compatible with two conflicting full bounds.
+        std::unordered_map<std::string, std::vector<std::string>> seen_signatures;
 
         for (uint32_t obj_idx = 0; obj_idx < objects.size(); ++obj_idx) {
             const auto& object = objects[obj_idx];
@@ -528,18 +535,33 @@ namespace oscc::linker {
                     add_error("symbol kind mismatch: " + name);
                     return {};
                 }
-                if (symbol.parameter_count != resolved.parameter_count ||
-                    (kind == oscc::codegen::SymbolKind::GLOBAL && symbol.reserved != resolved.global_bytes)) {
+                const std::string signature = read_symbol_signature(object, symbol);
+                const bool incomplete_import = kind == oscc::codegen::SymbolKind::GLOBAL &&
+                    binding == oscc::codegen::SymbolBinding::IMPORT && signature.starts_with("G?:");
+                if (!incomplete_import && (symbol.parameter_count != resolved.parameter_count ||
+                    (kind == oscc::codegen::SymbolKind::GLOBAL && symbol.reserved != resolved.global_bytes))) {
                     add_error(kind == oscc::codegen::SymbolKind::FUNCTION
                         ? "function parameter count mismatch: " + name
                         : "global storage size mismatch: " + name);
                     return {};
                 }
-
-                if (read_symbol_signature(object, symbol) != resolved.signature) {
+                if (incomplete_import && (symbol.parameter_count > resolved.parameter_count ||
+                    symbol.reserved > resolved.global_bytes || resolved.global_bytes % symbol.reserved != 0)) {
+                    add_error("global storage size mismatch: " + name);
+                    return {};
+                }
+                if (!oscc::codegen::compatible_abi_signatures(signature, resolved.signature)) {
                     add_error("symbol ABI signature mismatch: " + name);
                     return {};
                 }
+                auto& seen = seen_signatures[name];
+                for (const auto& prior : seen) {
+                    if (!oscc::codegen::compatible_abi_signatures(signature, prior)) {
+                        add_error("symbol ABI signature mismatch: " + name);
+                        return {};
+                    }
+                }
+                seen.push_back(signature);
 
                 if (kind == oscc::codegen::SymbolKind::FUNCTION) {
                     remap.function_remap[static_cast<uint32_t>(symbol.object_index)] = resolved.final_index;

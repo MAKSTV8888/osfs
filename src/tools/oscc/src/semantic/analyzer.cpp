@@ -64,7 +64,8 @@ namespace oscc::semantic {
             }
             _globals.emplace(
                 global->name,
-                VariableSymbol{ global->type, global->array_size != 0, global->array_size, true }
+                VariableSymbol{ global->type, global->array_size != 0 || global->is_incomplete_array,
+                                global->array_size, true }
             );
 
             if (global->is_extern) {

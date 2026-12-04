@@ -57,10 +57,10 @@ namespace oscc::codegen {
             const auto& g = *program.globals[i];
             const uint64_t bytes = uint64_t{ get_type_size(g.type) } * (g.array_size ? g.array_size : 1);
             const uint32_t slots =
-                (g.array_size || is_aggregate_type(g.type)) ? static_cast<uint32_t>((bytes + 7) / 8) : 1;
+                (g.array_size || g.is_incomplete_array || is_aggregate_type(g.type)) ? static_cast<uint32_t>((bytes + 7) / 8) : 1;
             global_var.index = _next_global_index;
             global_var.type = g.type;
-            global_var.is_array = g.array_size != 0;
+            global_var.is_array = g.array_size != 0 || g.is_incomplete_array;
             global_var.array_size = g.array_size;
             _module.global_indices[i] = static_cast<uint32_t>(_next_global_index);
             _module.global_sizes[i] = slots;

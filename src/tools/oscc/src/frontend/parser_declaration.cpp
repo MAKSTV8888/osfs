@@ -301,7 +301,7 @@ namespace oscc::frontend {
         }
         if (!expect(TokenType::RPAREN)) return false;
         if (check(TokenType::LBRACKET)) {
-            if (!parse_array_extents(type)) return false;
+            if (!parse_array_extents(type, true)) return false;
             for (const auto& qualifiers : pointer_qualifiers) {
                 add_pointer(type);
                 type.is_const = qualifiers.first;
@@ -328,10 +328,6 @@ namespace oscc::frontend {
             return true;
         }
         for (const auto& qualifiers : pointer_qualifiers) {
-            if (is_incomplete_array(type)) {
-                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
-                return false;
-            }
             const bool has_arrays = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -426,7 +422,7 @@ namespace oscc::frontend {
         if (!expect(TokenType::RPAREN)) return false;
         for (unsigned i = 0; i < groups; ++i) if (!expect(TokenType::RPAREN)) return false;
         if (check(TokenType::LBRACKET)) {
-            if (!parse_array_extents(type)) return false;
+            if (!parse_array_extents(type, true)) return false;
             for (const auto& q : qualifiers) {
                 add_pointer(type);
                 type.is_const = q.first;
@@ -453,10 +449,6 @@ namespace oscc::frontend {
             return true;
         }
         for (const auto& q : qualifiers) {
-            if (is_incomplete_array(type)) {
-                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
-                return false;
-            }
             const bool has_arrays = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -582,7 +574,8 @@ namespace oscc::frontend {
                     add_error("array element type cannot be a function", _current_token.line, _current_token.column);
                     return false;
                 }
-                if (!layer.extent && i != first) {
+                if (!layer.extent && i != first &&
+                    !(i > first && layers[i - 1].kind == Layer::Kind::Pointer)) {
                     add_error("incomplete inner array in declarator", _current_token.line, _current_token.column);
                     return false;
                 }
@@ -592,10 +585,6 @@ namespace oscc::frontend {
                 }
                 prepend_array(type, layer.extent);
             } else if (layer.kind == Layer::Kind::Pointer) {
-                if (is_incomplete_array(type)) {
-                    add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
-                    return false;
-                }
                 const bool has_arrays = !type.array_extents.empty();
                 if (type.is_function_type) type.is_function_type = false;
                 else {
@@ -664,7 +653,7 @@ namespace oscc::frontend {
         if (!parse_function_pointer_array_suffix(shape, size, inferred)) return false;
         for (unsigned i = 0; i < groups; ++i) if (!expect(TokenType::RPAREN)) return false;
         if (check(TokenType::LBRACKET)) {
-            if (!parse_array_extents(type)) return false;
+            if (!parse_array_extents(type, true)) return false;
             for (const auto& q : qualifiers) {
                 add_pointer(type);
                 type.is_const = q.first;
@@ -694,10 +683,6 @@ namespace oscc::frontend {
             return true;
         }
         for (const auto& q : qualifiers) {
-            if (is_incomplete_array(type)) {
-                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
-                return false;
-            }
             const bool has_arrays = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -1013,7 +998,7 @@ namespace oscc::frontend {
         return true;
     }
 
-    bool Parser::parse_array_extents(Type& type) {
+    bool Parser::parse_array_extents(Type& type, bool allow_incomplete_outer) {
         if (check(TokenType::LBRACKET) && is_incomplete_array(type)) {
             add_error("array element type cannot be incomplete", _current_token.line, _current_token.column);
             return false;
@@ -1030,7 +1015,13 @@ namespace oscc::frontend {
         std::vector<uint32_t> extents;
         while (match(TokenType::LBRACKET)) {
             uint32_t size = 0;
-            if (!parse_fixed_array_bound(size) || !expect(TokenType::RBRACKET)) return false;
+            if (check(TokenType::RBRACKET)) {
+                if (!allow_incomplete_outer || !extents.empty()) {
+                    add_error("incomplete inner array in declarator", _current_token.line, _current_token.column);
+                    return false;
+                }
+            } else if (!parse_fixed_array_bound(size)) return false;
+            if (!expect(TokenType::RBRACKET)) return false;
             extents.push_back(size);
         }
         for (auto it = extents.rbegin(); it != extents.rend(); ++it) prepend_array(type, *it);

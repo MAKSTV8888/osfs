@@ -135,7 +135,7 @@ namespace oscc::codegen {
             return true;
         }
         bool abi_global(const frontend::Program& program, const frontend::GlobalVar& g, std::string& out) {
-            out = "G" + std::to_string(g.array_size) + ':';
+            out = g.is_incomplete_array ? "G?:" : "G" + std::to_string(g.array_size) + ':';
             return abi_type(program, g.type, out);
         }
     } // namespace
@@ -322,6 +322,7 @@ namespace oscc::codegen {
             symbol.name_offset = intern_name(global->name);
             symbol.name_length = static_cast<uint32_t>(global->name.size());
             symbol.kind = static_cast<uint8_t>(SymbolKind::GLOBAL);
+            if (global->is_incomplete_array && !global->is_extern) return {};
             symbol.object_index = module.global_indices[i];
             symbol.payload_index = INVALID_SYMBOL_INDEX;
             symbol.reserved = module.global_byte_sizes[i];

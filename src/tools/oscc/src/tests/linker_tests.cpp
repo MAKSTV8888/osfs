@@ -4,6 +4,7 @@
 #include <oscc/codegen/app_writer.h>
 #include <shared/app_format.h>
 #include <oscc/codegen/object_format.h>
+#include <oscc/codegen/abi_signature.h>
 #include <oscc/linker/linker.h>
 #include <runtime/image.h>
 
@@ -297,6 +298,100 @@ int run_linker_tests() {
         auto a = compile_module("typedef int A[]; int sum(A a) { return a[0]+a[1]+a[2]; }");
         auto b = compile_module("int sum(int *p); int main(void) { int a[3]={10,20,12}; return sum(a); }");
         return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked extern incomplete array reads complete definition", [] {
+        auto a = compile_module("int a[3]={10,20,12};");
+        auto b = compile_module("extern int a[]; int main(void) { return a[0]+a[1]+a[2]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked extern incomplete array typedef reads complete definition", [] {
+        auto a = compile_module("int a[3]={10,20,12};");
+        auto b = compile_module("typedef int A[]; extern A a; int main(void) { return a[0]+a[1]+a[2]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked extern incomplete multidimensional array", [] {
+        auto a = compile_module("int m[2][3]={{1,2,3},{10,20,12}};");
+        auto b = compile_module("extern int m[][3]; int main(void) { return m[1][0]+m[1][1]+m[1][2]; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked extern incomplete array of structures", [] {
+        auto a = compile_module("struct S { int a,b,c; }; struct S items[2]={{1,2,3},{10,20,12}};");
+        auto b = compile_module("struct S { int a,b,c; }; extern struct S items[]; "
+                                "int main(void) { return items[1].a+items[1].b+items[1].c; }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("incomplete array extern cannot bind scalar", [] {
+        auto a = compile_module("int a=42;");
+        auto b = compile_module("extern int a[]; int main(void) { return a[0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("incomplete array extern rejects different element type", [] {
+        auto a = compile_module("float a[3];");
+        auto b = compile_module("extern int a[]; int main(void) { return a[0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("incomplete array extern rejects incompatible inner bound", [] {
+        auto a = compile_module("int m[2][3];");
+        auto b = compile_module("extern int m[][2]; int main(void) { return m[0][0]; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("linked incomplete array pointer parameter to complete definition", [] {
+        auto a = compile_module("int sum(int (*p)[3]) { return (*p)[0]+(*p)[1]+(*p)[2]; }");
+        auto b = compile_module("typedef int A[]; int sum(A *p); "
+                                "int main(void) { int a[3]={10,20,12}; return sum(&a); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("linked complete array pointer parameter to incomplete definition", [] {
+        auto a = compile_module("typedef int A[]; int sum(A *p) { return (*p)[0]+(*p)[1]+(*p)[2]; }");
+        auto b = compile_module("int sum(int (*p)[3]); "
+                                "int main(void) { int a[3]={10,20,12}; return sum(&a); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("nested callback pointer to incomplete array links", [] {
+        auto a = compile_module("int invoke(int (*f)(int (*)[3]), int (*p)[3]) { return f(p); }");
+        auto b = compile_module("int invoke(int (*f)(int (*)[]), int (*)[]); "
+                                "int sum(int (*p)[]) { return (*p)[0]+(*p)[1]+(*p)[2]; } "
+                                "int main(void) { int a[3]={10,20,12}; return invoke(sum,&a); }");
+        return a.success && b.success && link_and_run({write_object(a), write_object(b)}) == 42;
+    }());
+    check("nested callback conflicting full array bounds do not link", [] {
+        auto a = compile_module("int invoke(int (*f)(int (*)[3])) { return 0; }");
+        auto b = compile_module("int invoke(int (*f)(int (*)[2])); "
+                                "int sum(int (*p)[2]) { return 0; } "
+                                "int main(void) { return invoke(sum); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("composite function definition retains prior complete bound at link", [] {
+        auto a = compile_module("int f(int (*p)[2]); int f(int (*p)[]) { return 0; }");
+        auto b = compile_module("int f(int (*p)[3]); int main(void) { int a[3]; return f(&a); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("composite import retains later complete bound at link", [] {
+        auto a = compile_module("int f(int (*p)[3]) { return 0; }");
+        auto b = compile_module("int f(int (*p)[]); int f(int (*p)[2]); "
+                                "int main(void) { int a[2]; return f(&a); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("incomplete definition does not hide conflicting imported bounds", [] {
+        auto a = compile_module("int f(int (*p)[]) { return 0; }");
+        auto b = compile_module("int f(int (*p)[2]); int g(void) { int a[2]; return f(&a); }");
+        auto c = compile_module("int f(int (*p)[3]); int main(void) { int a[3]; return f(&a); }");
+        return a.success && b.success && c.success &&
+            link_fails({write_object(a), write_object(b), write_object(c)}, "ABI signature mismatch");
+    }());
+    check("struct fields with incomplete pointer array bounds remain checked", [] {
+        auto a = compile_module("struct S { int (*p)[3]; int x; }; int f(struct S s) { return s.x; }");
+        auto b = compile_module("struct S { int (*p)[]; float x; }; int f(struct S s); "
+                                "int main(void) { struct S s; return f(s); }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("ABI matcher checks nested array pointer bounds and rejects malformed signatures", [] {
+        using oscc::codegen::compatible_abi_signatures;
+        return !compatible_abi_signatures("G?:", "G2:") &&
+               !compatible_abi_signatures("G?:T999999999999999999999999:", "G2:T0:") &&
+               !compatible_abi_signatures("G?:T3:999999999999999999999999:", "G2:T3:1:") &&
+               !compatible_abi_signatures("G?:T3:0:0:999999:", "G2:T3:0:0:999999:") &&
+               !compatible_abi_signatures("G?:T3:0:0:0:0:0:0:0:0:0:", "G0:T3:0:0:0:0:0:0:0:0:0:");
     }());
     check("linked global inferred through incomplete array typedef", [] {
         auto a = compile_module("typedef int A[]; A a={10,20,12};");

@@ -109,6 +109,21 @@ namespace oscc::frontend {
         return true;
     }
 
+    // C compatible arrays may omit a bound when the array is reached through
+    // a pointer. A missing inner dimension of an array is never compatible.
+    inline bool compatible_array_extents(const Type& left, const Type& right) {
+        if (left.array_extents.size() != right.array_extents.size() ||
+            left.array_pointer_depth != right.array_pointer_depth || !same_array_pointer_gaps(left, right))
+            return false;
+        for (std::size_t i = 0; i < left.array_extents.size(); ++i) {
+            const auto a = left.array_extents[i], b = right.array_extents[i];
+            if (a == b) continue;
+            const bool behind_pointer = i == 0 ? left.array_pointer_depth != 0 : array_pointer_gap(left, i - 1) != 0;
+            if ((a != 0 && b != 0) || !behind_pointer) return false;
+        }
+        return true;
+    }
+
     inline void add_pointer(Type& type) {
         if (type.pointer_depth) {
             type.deeper_const.resize(type.pointer_depth - 1, false);
@@ -709,6 +724,8 @@ namespace oscc::frontend {
         bool is_static = false;
         uint32_t line;
         uint32_t column;
+        // Only an extern declaration can retain an unknown outer array bound.
+        bool is_incomplete_array = false;
     };
 
     // Struct field definition

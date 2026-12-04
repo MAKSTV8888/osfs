@@ -85,7 +85,7 @@ namespace oscc::frontend {
         bool parse_static_assert();
         bool parse_aggregate_field(const Type& base_type, StructField& field);
         bool evaluate_integer_constant(const Expression& expression, int64_t& value) const;
-        bool parse_array_extents(Type& type);
+        bool parse_array_extents(Type& type, bool allow_incomplete_outer = false);
         bool parse_function_pointer_array_suffix(Type& type, uint32_t& size, bool& inferred);
         bool parse_grouped_pointer_prefix(unsigned& groups, std::vector<std::pair<bool, bool>>& qualifiers);
         bool is_function_returning_pointer_declarator() const;

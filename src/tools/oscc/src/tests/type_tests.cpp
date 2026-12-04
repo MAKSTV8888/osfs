@@ -1440,12 +1440,62 @@ int run_type_tests() {
     check("incomplete void array typedef is rejected", compile_and_run(R"(
         typedef void A[]; int main(void) { return 0; }
     )").status == RunStatus::ParseError);
-    check("pointer to incomplete typedef array is diagnosed", compile_and_run(R"(
-        typedef int A[]; int main(void) { A *p; return 0; }
+    check("pointer to incomplete typedef array accepts complete array", compile_and_run(R"(
+        typedef int A[]; int main(void) { int a[3]={10,20,12}; A *p=&a;
+            return sizeof(p)==8 ? (*p)[0]+(*p)[1]+(*p)[2] : 0; }
+    )") == 42);
+    check("grouped pointer to incomplete typedef array", compile_and_run(R"(
+        typedef int A[]; int main(void) { int a[3]={10,20,12}; A (*p)=&a;
+            return (*p)[0]+(*p)[1]+(*p)[2]; }
+    )") == 42);
+    check("pointer to incomplete array direct declarator", compile_and_run(R"(
+        int main(void) { int a[3]={10,20,12}; int (*p)[]=&a;
+            return (*p)[0]+(*p)[1]+(*p)[2]; }
+    )") == 42);
+    check("pointer to incomplete multidimensional array", compile_and_run(R"(
+        int main(void) { int a[2][3]={{1,2,3},{10,20,12}}; int (*p)[][3]=&a;
+            return (*p)[1][0]+(*p)[1][1]+(*p)[1][2]; }
+    )") == 42);
+    check("sizeof pointer to incomplete array is valid", compile_and_run(R"(
+        typedef int A[]; int main(void) { static_assert(sizeof(A*)==8);
+            static_assert(sizeof(int (*)[])==8); return 42; }
+    )") == 42);
+    check("sizeof pointed to incomplete array is rejected", compile_and_run(R"(
+        typedef int A[]; int main(void) { A *p=0; return sizeof(*p); }
+    )").status == RunStatus::SemanticError);
+    check("pointer arithmetic on incomplete array is rejected", compile_and_run(R"(
+        typedef int A[]; int main(void) { A *p=0; p++; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("pointer difference rejects either incomplete operand", compile_and_run(R"(
+        typedef int A[]; int main(void) { int a[2]; A *p=&a; int (*q)[2]=&a; return q-p; }
+    )").status == RunStatus::SemanticError);
+    check("incomplete inner array of array is rejected", compile_and_run(R"(
+        int main(void) { int (*p)[2][]; return 0; }
     )").status == RunStatus::ParseError);
-    check("grouped pointer to incomplete typedef array is diagnosed", compile_and_run(R"(
-        typedef int A[]; int main(void) { A (*p); return 0; }
+    check("incomplete and complete pointer array prototypes compatible", compile_and_run(R"(
+        typedef int A[]; int sum(A *p); int sum(int (*p)[3]) { return (*p)[0]+(*p)[1]+(*p)[2]; }
+        int main(void) { int a[3]={10,20,12}; return sum(&a); }
+    )") == 42);
+    check("incomplete prototype does not hide conflicting bounds", compile_and_run(R"(
+        int f(int (*p)[]); int f(int (*p)[2]); int f(int (*p)[3]);
+        int main(void) { return 0; }
     )").status == RunStatus::ParseError);
+    check("definition replacement does not hide conflicting earlier bounds", compile_and_run(R"(
+        int f(int (*p)[2]); int f(int (*p)[]) { return 0; } int f(int (*p)[3]);
+        int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof incomplete extern array rejected", compile_and_run(R"(
+        extern int a[]; int main(void) { return sizeof(a); }
+    )").status == RunStatus::SemanticError);
+    check("arithmetic on address of incomplete extern array rejected", compile_and_run(R"(
+        extern int a[]; int main(void) { return (&a + 1) != &a; }
+    )").status == RunStatus::SemanticError);
+    check("sizeof element of incomplete extern array accepted", compile_and_run(R"(
+        extern int a[]; int main(void) { return sizeof(a[0]) + 38; }
+    )") == 42);
+    check("repeated incomplete global declarations diagnosed", compile_and_run(R"(
+        extern int a[]; extern int a[2]; int main(void) { return 0; }
+    )").status == RunStatus::SemanticError);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
 

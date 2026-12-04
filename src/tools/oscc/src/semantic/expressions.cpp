@@ -443,7 +443,8 @@ namespace oscc::semantic {
 
                 if (left_is_pointer && right_is_pointer && node.op == BinaryOp::SUB &&
                     is_same_type(left_type, right_type) && same_deeper_const(left_type, right_type) &&
-                    same_deeper_volatile(left_type, right_type) && has_pointee_size(left_type)) {
+                    same_deeper_volatile(left_type, right_type) && has_pointee_size(left_type) &&
+                    has_pointee_size(right_type)) {
                     return Type{ TypeKind::LONG_LONG, 0 };
                 }
                 if (left_is_pointer && right_index && has_pointee_size(left_type)) {

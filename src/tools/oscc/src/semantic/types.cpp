@@ -46,8 +46,7 @@ namespace oscc::semantic {
     }
 
     bool SemanticAnalyzer::is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const {
-        if (left.array_extents != right.array_extents || left.array_pointer_depth != right.array_pointer_depth ||
-            !oscc::frontend::same_array_pointer_gaps(left, right)) {
+        if (!oscc::frontend::compatible_array_extents(left, right)) {
             return false;
         }
         if (left.kind == oscc::frontend::TypeKind::FUNCTION_POINTER ||

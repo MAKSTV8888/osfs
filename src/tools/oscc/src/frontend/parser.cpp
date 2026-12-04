@@ -270,8 +270,6 @@ namespace oscc::frontend {
 
     void Parser::parse_pointer_declarator(Type& type) {
         while (match(TokenType::STAR)) {
-            if (is_incomplete_array(type))
-                add_error("pointer to incomplete array typedef is not supported", _current_token.line, _current_token.column);
             const bool points_to_array_layer = !type.array_extents.empty();
             if (type.is_function_type) type.is_function_type = false;
             else {
@@ -632,7 +630,8 @@ namespace oscc::frontend {
                             break;
                         }
                     }
-                    if (inferred_array) {
+                    const bool incomplete_extern = inferred_array && is_extern && !initializer;
+                    if (inferred_array && !incomplete_extern) {
                         array_size = initializer ? infer_array_bound(*initializer, type) : 0;
                         if (!array_size) {
                             add_error("array requires an inferable bound", name_line, name_column);
@@ -640,7 +639,8 @@ namespace oscc::frontend {
                             break;
                         }
                     }
-                    if (inferred_array) _constant_global_objects[name].array_extents.front() = array_size;
+                    if (inferred_array && !incomplete_extern)
+                        _constant_global_objects[name].array_extents.front() = array_size;
                     if (is_extern && initializer) {
                         add_error("extern variable cannot have an initializer", name_line, name_column);
                     }
@@ -648,6 +648,7 @@ namespace oscc::frontend {
                     global->type = type;
                     global->name = std::move(name);
                     global->array_size = array_size;
+                    global->is_incomplete_array = incomplete_extern;
                     global->initializer = std::move(initializer);
                     global->is_extern = is_extern;
                     global->is_static = is_static;
@@ -692,7 +693,7 @@ namespace oscc::frontend {
             if (a.kind != b.kind || a.pointer_depth != b.pointer_depth || a.struct_name != b.struct_name ||
                 a.is_unsigned != b.is_unsigned || a.is_pointee_const != b.is_pointee_const ||
                 a.is_pointee_volatile != b.is_pointee_volatile ||
-                !same_deeper_const(a, b) || !same_deeper_volatile(a, b) || a.array_extents != b.array_extents || a.array_pointer_depth != b.array_pointer_depth || !same_array_pointer_gaps(a, b)) {
+                !same_deeper_const(a, b) || !same_deeper_volatile(a, b) || !compatible_array_extents(a, b)) {
                 return false;
             }
             if (a.kind != TypeKind::FUNCTION_POINTER) {
@@ -709,9 +710,54 @@ namespace oscc::frontend {
             }
             return true;
         };
+        // Preserve all known bounds in the canonical composite type, including
+        // nested callbacks. Copy shared return nodes before updating them.
+        const auto merge_type = [&](const auto& self, Type& target, const Type& source) -> void {
+            for (size_t i = 0; i < target.array_extents.size(); ++i) {
+                if (!target.array_extents[i]) target.array_extents[i] = source.array_extents[i];
+            }
+            if (target.kind == TypeKind::FUNCTION_POINTER) {
+                if (target.fn_return_type && source.fn_return_type) {
+                    target.fn_return_type = std::make_shared<Type>(*target.fn_return_type);
+                    self(self, *target.fn_return_type, *source.fn_return_type);
+                }
+                for (size_t i = 0; i < target.fn_param_types.size(); ++i)
+                    self(self, target.fn_param_types[i], source.fn_param_types[i]);
+            }
+        };
+        const auto merge_function = [&](Function& target, const Function& source) {
+            merge_type(merge_type, target.return_type, source.return_type);
+            for (size_t i = 0; i < target.parameters.size(); ++i)
+                merge_type(merge_type, target.parameters[i].type, source.parameters[i].type);
+        };
+        // Compatibility with an incomplete bound is not transitive: [2] is
+        // compatible with [], and [] with [3], but [2] conflicts with [3].
+        // Retain every declaration even when the canonical node is replaced.
+        struct FunctionTypes {
+            Type result;
+            std::vector<Type> parameters;
+            bool variadic;
+        };
+        std::unordered_map<std::string, std::vector<FunctionTypes>> declarations;
         std::vector<std::unique_ptr<Function>> canonical;
         std::unordered_map<std::string, size_t> indices;
         for (auto& function : program->functions) {
+            FunctionTypes current{function->return_type, {}, function->is_variadic};
+            for (const auto& parameter : function->parameters) current.parameters.push_back(parameter.type);
+            bool all_compatible = true;
+            auto& previous = declarations[function->name];
+            for (const auto& declaration : previous) {
+                bool matches = same_type(same_type, declaration.result, current.result) &&
+                    declaration.parameters.size() == current.parameters.size() &&
+                    declaration.variadic == current.variadic;
+                if (matches) {
+                    for (size_t i = 0; i < current.parameters.size(); ++i) {
+                        if (!same_type(same_type, declaration.parameters[i], current.parameters[i])) matches = false;
+                    }
+                }
+                if (!matches) all_compatible = false;
+            }
+            previous.push_back(std::move(current));
             const auto found = indices.find(function->name);
             if (found == indices.end()) {
                 indices.emplace(function->name, canonical.size());
@@ -719,7 +765,7 @@ namespace oscc::frontend {
                 continue;
             }
             auto& first = canonical[found->second];
-            bool compatible = same_type(same_type, first->return_type, function->return_type) &&
+            bool compatible = all_compatible && same_type(same_type, first->return_type, function->return_type) &&
                               first->parameters.size() == function->parameters.size() &&
                               first->is_variadic == function->is_variadic;
             if (compatible) {
@@ -750,7 +796,11 @@ namespace oscc::frontend {
                 );
             }
             else if (first->is_extern && !function->is_extern) {
+                merge_function(*function, *first);
                 first = std::move(function);
+            }
+            else {
+                merge_function(*first, *function);
             }
         }
         program->functions = std::move(canonical);
