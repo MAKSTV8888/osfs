@@ -219,6 +219,7 @@ namespace oscc::frontend {
         std::unordered_map<std::string, Type> _type_aliases;
         std::unordered_map<std::string, int64_t> _enum_constants;
         const Program* _active_program = nullptr;
+        unsigned _parameter_list_depth = 0;
         std::vector<std::unordered_set<std::string>> _constant_shadow_scopes;
         std::vector<std::unordered_set<std::string>> _local_type_scopes;
         std::vector<std::unordered_map<std::string, Type>> _constant_object_scopes;

@@ -19,14 +19,18 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > `_Alignof`, `_Static_assert` и `sizeof` без скобок вокруг выражения.
 > Добавлены compound literals скаляров, агрегатов и массивов: lvalue,
 > автоматическое хранение в блоке, статическое на уровне файла, инициализация
-> и доступ через указатели, в том числе при раздельной сборке. `sizeof` в ICE
+> и доступ через указатели, в том числе при раздельной сборке. Параметры
+> функций поддерживают прямые declarators указателей на функцию и объявление
+> параметра как функции с преобразованием к указателю, включая вложенные
+> сигнатуры. `sizeof` в ICE
 > поддерживает не все выражения; неоднозначные случаи вывода границ, включая
 > union с агрегатными альтернативами, отклоняются, а не вычисляют неверный
 > размер. Сложность дерева подобъектов ограничена 4096 узлами. Compound literals в static local initializer пока отклоняются (кроме
 > невычисляемого `sizeof`); сложные type-names/declarators, остальные случаи
 > инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> коммит `53b4113` прошёл Linux/reference и Windows/MSVC/MASM в
+> для последнего изменения требуется проверка Windows. Предыдущий коммит
+> `53b4113` прошёл Linux/reference и Windows/MSVC/MASM в
 > [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47354432954).
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.

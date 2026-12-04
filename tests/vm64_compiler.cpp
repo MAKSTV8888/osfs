@@ -441,6 +441,25 @@ int main() {
         42
     );
     target_value(
+        "direct callback parameter declarator",
+        "int apply(int (*fn)(int), int x) { return fn(x); } int add(int x) { return x + 1; } "
+        "int main() { return apply(add, 41); }",
+        42
+    );
+    target_value(
+        "adjusted function parameter declarator",
+        "int apply(int fn(int), int x) { return fn(x); } int add(int x) { return x + 1; } "
+        "int main() { return apply(add, 41); }",
+        42
+    );
+    rejected(
+        "nested callback signature remains outside VM64 subset",
+        "int invoke(int (*fn)(int), int x) { return fn(x); } "
+        "int apply(int (*fn)(int (*)(int), int), int (*f)(int)) { return fn(f, 1); } "
+        "int add(int x) { return x + 1; } int main() { return apply(invoke, add); }",
+        Stage::Unsupported
+    );
+    target_value(
         "function pointer null comparison",
         "int main() { int (*fn)(int) = nullptr; return fn == nullptr; }",
         1

@@ -47,6 +47,15 @@ namespace oscc::frontend {
     std::vector<Parameter> Parser::parse_parameter_list(bool& is_variadic) {
         is_variadic = false;
         std::vector<Parameter> parameters;
+        if (_parameter_list_depth >= 64) {
+            add_error("function parameter nesting exceeds 64", _current_token.line, _current_token.column);
+            return parameters;
+        }
+        struct DepthGuard {
+            unsigned& depth;
+            explicit DepthGuard(unsigned& value) : depth(value) { ++depth; }
+            ~DepthGuard() { --depth; }
+        } depth_guard(_parameter_list_depth);
         if (check(TokenType::RPAREN)) {
             return parameters;
         }
@@ -73,39 +82,69 @@ namespace oscc::frontend {
                 return parameters;
             }
             Type type = parse_type();
-            if (type.kind == TypeKind::VOID && type.pointer_depth == 0) {
-                add_error("void must be the sole parameter", _current_token.line, _current_token.column);
-            }
             std::string name;
-            bool pointer_to_array = false;
+            bool complete_declarator = false;
             if (check(TokenType::LPAREN) && _token_index < _tokens.size() &&
                 _tokens[_token_index].type == TokenType::STAR) {
                 advance();
                 advance();
+                bool pointer_const = false, pointer_volatile = false;
+                while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+                    if (match(TokenType::CONST)) pointer_const = true;
+                    else if (match(TokenType::VOLATILE)) pointer_volatile = true;
+                }
                 if (check(TokenType::IDENTIFIER)) {
                     name = _current_token.value;
                     advance();
                 }
-                if (!expect(TokenType::RPAREN) || !check(TokenType::LBRACKET)) {
-                    add_error(
-                        "expected pointer-to-array parameter", _current_token.line, _current_token.column
-                    );
+                if (!expect(TokenType::RPAREN)) {
                     parameters.clear();
                     return parameters;
                 }
-                add_pointer(type);
-                ++type.array_pointer_depth;
-                if (!parse_array_extents(type)) {
+                if (check(TokenType::LBRACKET)) {
+                    add_pointer(type);
+                    type.is_const = pointer_const;
+                    type.is_volatile = pointer_volatile;
+                    ++type.array_pointer_depth;
+                    if (!parse_array_extents(type)) {
+                        parameters.clear();
+                        return parameters;
+                    }
+                }
+                else if (check(TokenType::LPAREN)) {
+                    Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, pointer_const, false };
+                    fn_type.is_volatile = pointer_volatile;
+                    fn_type.fn_return_type = std::make_shared<Type>(type);
+                    if (!try_parse_function_pointer_type(fn_type)) {
+                        parameters.clear();
+                        return parameters;
+                    }
+                    type = std::move(fn_type);
+                }
+                else {
+                    add_error("expected function or array parameter declarator", _current_token.line, _current_token.column);
                     parameters.clear();
                     return parameters;
                 }
-                pointer_to_array = true;
+                complete_declarator = true;
             }
             else if (check(TokenType::IDENTIFIER)) {
                 name = _current_token.value;
                 advance();
             }
-            if (!pointer_to_array && match(TokenType::LBRACKET)) {
+            // A parameter declared as a function is adjusted to a pointer to
+            // function, just as an array parameter is adjusted to a pointer.
+            if (!complete_declarator && check(TokenType::LPAREN)) {
+                Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, false, false };
+                fn_type.fn_return_type = std::make_shared<Type>(type);
+                if (!try_parse_function_pointer_type(fn_type)) {
+                    parameters.clear();
+                    return parameters;
+                }
+                type = std::move(fn_type);
+                complete_declarator = true;
+            }
+            if (!complete_declarator && match(TokenType::LBRACKET)) {
                 if (!check(TokenType::RBRACKET)) {
                     uint32_t ignored = 0;
                     if (!parse_fixed_array_bound(ignored)) {
@@ -121,6 +160,9 @@ namespace oscc::frontend {
                 if (!type.array_extents.empty()) {
                     ++type.array_pointer_depth;
                 }
+            }
+            if (type.kind == TypeKind::VOID && type.pointer_depth == 0) {
+                add_error("void must be the sole parameter", _current_token.line, _current_token.column);
             }
             parameters.push_back(Parameter{ type, std::move(name) });
             if (!match(TokenType::COMMA)) {

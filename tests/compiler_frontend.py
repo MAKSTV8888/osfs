@@ -52,6 +52,29 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_function_parameter_declarators_all_modes(self):
+        self.source.write_text(
+            'int apply(int (*)(int), int); int add(int n) { return n + 1; }\n'
+            'int apply(int fn(int), int n) { return fn(n); }\n'
+            'int main(void) { return apply(add, 41); }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'int apply(int (*fn)(int)); int apply(int fn(long n)) { return fn(1); }',
+            'incompatible function declarations')
+
+    def test_nested_function_parameters_are_bounded(self):
+        callback = "int"
+        for _ in range(80):
+            callback = f"int (*)({callback})"
+        self.assert_rejected_in_all_modes(
+            f"int apply({callback}); int main(void) {{ return 0; }}",
+            'function parameter nesting exceeds 64')
+
     def test_compound_literals_all_modes(self):
         self.source.write_text(
             'struct P { int a; int b; }; int *p = (int[]){20, 22};\n'

@@ -8,6 +8,96 @@ int run_function_pointer_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("named function pointer parameter is callable", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int apply(int (*fn)(int), int x) { return fn(x); }
+        int main(void) { return apply(add, 41); }
+    )") == 42);
+    check("function parameter declarator adjusts to pointer", compile_and_run(R"(
+        int add(int x) { return x + 2; }
+        int apply(int fn(int), int x) { return fn(x); }
+        int main(void) { return apply(add, 40); }
+    )") == 42);
+    check("unnamed callback prototype matches named definition", compile_and_run(R"(
+        int apply(int (*)(int), int);
+        int add(int x) { return x + 1; }
+        int apply(int (*fn)(int), int x) { return fn(x); }
+        int main(void) { return apply(add, 41); }
+    )") == 42);
+    check("function declarator prototype matches pointer definition", compile_and_run(R"(
+        int apply(int (int), int);
+        int add(int x) { return x + 1; }
+        int apply(int (*fn)(int), int x) { return fn(x); }
+        int main(void) { return apply(add, 41); }
+    )") == 42);
+    check("nested callback signature passes functions", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int invoke(int (*fn)(int), int x) { return fn(x); }
+        int apply(int (*higher)(int (*)(int), int), int (*fn)(int), int x) { return higher(fn, x); }
+        int main(void) { return apply(invoke, add, 41); }
+    )") == 42);
+    check("void callback and unnamed prototype", compile_and_run(R"(
+        void apply(void (*)(int), int); int result;
+        void set(int x) { result = x; }
+        void apply(void (*fn)(int), int x) { fn(x); }
+        int main(void) { apply(set, 42); return result; }
+    )") == 42);
+    check("void function parameter adjusts to pointer", compile_and_run(R"(
+        int result; void set(int x) { result = x; }
+        void apply(void fn(int)) { fn(42); }
+        int main(void) { apply(set); return result; }
+    )") == 42);
+    check("callback with variadic signature can be called", compile_and_run(R"(
+        int sum(int count, ...) { return count; }
+        int apply(int (*fn)(int, ...)) { return fn(42, 7); }
+        int main(void) { return apply(sum); }
+    )") == 42);
+    check("callback returning pointer retains return type", compile_and_run(R"(
+        int value = 42; int *get(void) { return &value; }
+        int apply(int *(*fn)(void)) { return *fn(); }
+        int main(void) { return apply(get); }
+    )") == 42);
+    check("const callback parameter is not assignable", compile_and_run(R"(
+        int f(int x) { return x; }
+        int apply(int (*const fn)(int)) { fn = f; return 0; }
+        int main(void) { return apply(f); }
+    )").status == RunStatus::SemanticError);
+    check("qualified callback prototype matches unqualified definition", compile_and_run(R"(
+        int apply(int (*const fn)(int)); int add(int x) { return x + 1; }
+        int apply(int (*fn)(int)) { return fn(41); }
+        int main(void) { return apply(add); }
+    )") == 42);
+    check("callback signature rejects nested incompatible function", compile_and_run(R"(
+        int invoke(int (*fn)(long), int x) { return fn(x); }
+        int apply(int (*fn)(int (*)(int), int)) { return 0; }
+        int main(void) { return apply(invoke); }
+    )").status == RunStatus::SemanticError);
+    check("callback signature rejects variadic mismatch", compile_and_run(R"(
+        int f(int x, ...) { return x; }
+        int apply(int (*fn)(int)) { return fn(42); }
+        int main(void) { return apply(f); }
+    )").status == RunStatus::SemanticError);
+    check("pointer to const array parameter preserves qualifiers", compile_and_run(R"(
+        int apply(int (*const p)[2]) { return (*p)[0] + (*p)[1]; }
+        int main(void) { int a[2] = {20, 22}; return apply(&a); }
+    )") == 42);
+    check("const array pointer parameter cannot be reassigned", compile_and_run(R"(
+        int apply(int (*const p)[2]) { p = 0; return 0; }
+        int main(void) { int a[2]; return apply(&a); }
+    )").status == RunStatus::SemanticError);
+    check("plain void parameter is still rejected", compile_and_run(R"(
+        int apply(void x) { return 0; } int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+    check("callback parameter rejects incompatible function", compile_and_run(R"(
+        int apply(int (*fn)(int)) { return fn(1); }
+        int *bad(int x) { return 0; }
+        int main(void) { return apply(bad); }
+    )").status == RunStatus::SemanticError);
+    check("callback pointer and function forms must have matching signatures", compile_and_run(R"(
+        int apply(int (*fn)(int)); int apply(int fn(long x)) { return fn(1); }
+        int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
+
     // ---- Function Pointer ----
     std::cout << "\n-- Function Pointer --\n";
 

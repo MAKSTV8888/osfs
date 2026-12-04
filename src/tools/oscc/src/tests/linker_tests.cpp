@@ -196,6 +196,16 @@ int run_linker_tests() {
         auto b = compile_module("int total(void); int main() { return total(); }");
         return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
+    check("linked function pointer parameter declarators", [] {
+        auto a = compile_module(R"(
+            int apply(int (*fn)(int), int x) { return fn(x); }
+        )");
+        auto b = compile_module(R"(
+            int apply(int fn(int), int); int add(int x) { return x + 2; }
+            int main(void) { return apply(add, 40); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
     check("linked inferred nested struct array", [] {
         auto a = compile_module(R"(
             struct P { int x[2]; int y; }; struct P a[] = {[0].x[1] = 20, 22, 1};
