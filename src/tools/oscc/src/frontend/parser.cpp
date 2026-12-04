@@ -412,6 +412,46 @@ namespace oscc::frontend {
             uint32_t name_line = _current_token.line;
             uint32_t name_column = _current_token.column;
             std::string name;
+            if (is_function_returning_pointer_declarator()) {
+                std::vector<Parameter> parameters;
+                bool is_variadic = false;
+                if (!parse_function_returning_pointer_declarator(type, name, parameters, is_variadic)) {
+                    recover_top_level();
+                    continue;
+                }
+                auto function = std::make_unique<Function>();
+                function->return_type = type;
+                function->is_static = is_static;
+                function->name = std::move(name);
+                function->parameters = std::move(parameters);
+                function->is_variadic = is_variadic;
+                function->line = name_line;
+                function->column = name_column;
+                if (match(TokenType::SEMICOLON)) {
+                    function->is_extern = true;
+                } else {
+                    if (is_extern) {
+                        add_error("extern function definition is not supported", name_line, name_column);
+                        recover_top_level();
+                        continue;
+                    }
+                    function->is_extern = false;
+                    ConstantScope parameter_scope(*this);
+                    for (const auto& parameter : function->parameters) {
+                        if (!parameter.name.empty()) {
+                            _constant_shadow_scopes.back().insert(parameter.name);
+                            _constant_object_scopes.back()[parameter.name] = parameter.type;
+                        }
+                    }
+                    function->body = parse_block_statement();
+                    if (!function->body) {
+                        recover_top_level();
+                        continue;
+                    }
+                }
+                program->functions.push_back(std::move(function));
+                continue;
+            }
             uint32_t array_size = 0;
             bool inferred_array = false;
             bool parenthesized = is_parenthesized_pointer_declarator();

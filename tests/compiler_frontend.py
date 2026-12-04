@@ -52,6 +52,26 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_functions_returning_pointer_declarators_all_modes(self):
+        self.source.write_text(
+            'typedef int (*Row)[3]; Row row(void); int values[3] = {10,20,12};\n'
+            'int (*row(void))[3] { return &values; }\n'
+            'int add(int x) { return x + 1; } int (*get(int (*cb)(int)))(int) { return cb; }\n'
+            'int main(void) { Row r = row(); return (*r)[0]+(*r)[1]+(*r)[2]+get(add)(0)-1; }',
+            encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'int (*factory(void))[2]; int (*factory(void))[3]; int main(void) { return 0; }',
+            'incompatible function declarations')
+        self.assert_rejected_in_all_modes(
+            'void (*factory(void))[3]; int main(void) { return 0; }',
+            'array element type cannot be void')
+
     def test_complex_named_declarators_all_modes(self):
         self.source.write_text(
             'typedef int Int, (*Row)[3], *Ptr, (*Fn)(int);\n'

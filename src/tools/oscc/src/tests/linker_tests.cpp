@@ -210,6 +210,30 @@ int run_linker_tests() {
         )");
         return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
+    check("linked function returns pointer to array", [] {
+        auto a = compile_module(R"(
+            int v[3] = {10,20,12}; int (*factory(void))[3] { return &v; }
+        )");
+        auto b = compile_module(R"(
+            typedef int (*Row)[3]; Row factory(void);
+            int main(void) { Row r = factory(); return (*r)[0] + (*r)[1] + (*r)[2]; }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked function returns function pointer", [] {
+        auto a = compile_module(R"(
+            int f(int n) { return n + 1; } int (*factory(void))(int) { return f; }
+        )");
+        auto b = compile_module(R"(
+            typedef int (*Fn)(int); Fn factory(void); int main(void) { return factory()(41); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked factory return array bound mismatch rejected", [] {
+        auto a = compile_module("int v[3]; int (*factory(void))[3] { return &v; }");
+        auto b = compile_module("int (*factory(void))[2]; int main(void) { factory(); return 0; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
     check("linked pointer-to-array typedef and parameter", [] {
         auto a = compile_module(R"(
             typedef int (*Row)[3]; int sum(Row *p) { return (*p)[1][0]+(*p)[1][1]+(*p)[1][2]; }

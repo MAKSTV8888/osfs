@@ -290,17 +290,8 @@ namespace oscc::frontend {
         return expect(TokenType::RBRACKET) && parse_array_extents(type);
     }
 
-    bool Parser::is_parenthesized_pointer_declarator() const {
-        if (!check(TokenType::LPAREN)) return false;
-        size_t i = _token_index;
-        while (i < _tokens.size() && _tokens[i].type == TokenType::LPAREN) ++i;
-        return i < _tokens.size() && _tokens[i].type == TokenType::STAR;
-    }
-
-    bool Parser::parse_parenthesized_pointer_declarator(
-        Type& type, std::string& name, uint32_t& size, bool& inferred, bool allow_unnamed
-    ) {
-        unsigned groups = 0;
+    bool Parser::parse_grouped_pointer_prefix(unsigned& groups, std::vector<std::pair<bool, bool>>& qualifiers) {
+        groups = 0;
         do {
             advance();
             if (++groups > 64) {
@@ -308,7 +299,6 @@ namespace oscc::frontend {
                 return false;
             }
         } while (check(TokenType::LPAREN));
-        std::vector<std::pair<bool, bool>> qualifiers;
         while (match(TokenType::STAR)) {
             bool is_const = false, is_volatile = false;
             while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
@@ -325,6 +315,77 @@ namespace oscc::frontend {
             add_error("expected pointer declarator", _current_token.line, _current_token.column);
             return false;
         }
+        return true;
+    }
+
+    bool Parser::is_function_returning_pointer_declarator() const {
+        if (!is_parenthesized_pointer_declarator()) return false;
+        size_t i = _token_index;
+        while (i < _tokens.size() && _tokens[i].type == TokenType::LPAREN) ++i;
+        while (i < _tokens.size() && _tokens[i].type == TokenType::STAR) {
+            ++i;
+            while (i < _tokens.size() && (_tokens[i].type == TokenType::CONST ||
+                                         _tokens[i].type == TokenType::VOLATILE)) ++i;
+        }
+        return i + 1 < _tokens.size() && _tokens[i].type == TokenType::IDENTIFIER &&
+            _tokens[i + 1].type == TokenType::LPAREN;
+    }
+
+    bool Parser::parse_function_returning_pointer_declarator(
+        Type& type, std::string& name, std::vector<Parameter>& parameters, bool& is_variadic
+    ) {
+        unsigned groups = 0;
+        std::vector<std::pair<bool, bool>> qualifiers;
+        if (!parse_grouped_pointer_prefix(groups, qualifiers)) return false;
+        if (!check(TokenType::IDENTIFIER)) {
+            add_error("expected function name", _current_token.line, _current_token.column);
+            return false;
+        }
+        name = _current_token.value;
+        advance();
+        if (!expect(TokenType::LPAREN)) return false;
+        parameters = parse_parameter_list(is_variadic);
+        if (!expect(TokenType::RPAREN)) return false;
+        for (unsigned i = 0; i < groups; ++i) if (!expect(TokenType::RPAREN)) return false;
+        if (check(TokenType::LBRACKET)) {
+            for (const auto& q : qualifiers) {
+                add_pointer(type);
+                type.is_const = q.first;
+                type.is_volatile = q.second;
+                ++type.array_pointer_depth;
+            }
+            return parse_array_extents(type);
+        }
+        if (check(TokenType::LPAREN)) {
+            Type function{ TypeKind::FUNCTION_POINTER, 0, "", false, qualifiers[0].first, false };
+            function.is_volatile = qualifiers[0].second;
+            function.fn_return_type = std::make_shared<Type>(type);
+            if (!try_parse_function_pointer_type(function)) return false;
+            for (size_t i = 1; i < qualifiers.size(); ++i) {
+                add_pointer(function);
+                function.is_const = qualifiers[i].first;
+                function.is_volatile = qualifiers[i].second;
+            }
+            type = std::move(function);
+            return true;
+        }
+        add_error("expected function or array return type", _current_token.line, _current_token.column);
+        return false;
+    }
+
+    bool Parser::is_parenthesized_pointer_declarator() const {
+        if (!check(TokenType::LPAREN)) return false;
+        size_t i = _token_index;
+        while (i < _tokens.size() && _tokens[i].type == TokenType::LPAREN) ++i;
+        return i < _tokens.size() && _tokens[i].type == TokenType::STAR;
+    }
+
+    bool Parser::parse_parenthesized_pointer_declarator(
+        Type& type, std::string& name, uint32_t& size, bool& inferred, bool allow_unnamed
+    ) {
+        unsigned groups = 0;
+        std::vector<std::pair<bool, bool>> qualifiers;
+        if (!parse_grouped_pointer_prefix(groups, qualifiers)) return false;
         if (check(TokenType::IDENTIFIER)) {
             name = _current_token.value;
             advance();

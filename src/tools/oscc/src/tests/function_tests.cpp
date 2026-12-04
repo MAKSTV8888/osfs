@@ -8,6 +8,47 @@ int run_function_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("grouped function returns pointer to array with parameters", compile_and_run(R"(
+        int a[2][3] = {{1,2,3},{10,20,12}};
+        int (((*factory(int n))))[3] { return &a[n]; }
+        int main(void) { return (*factory(1))[0] + (*factory(1))[1] + (*factory(1))[2]; }
+    )") == 42);
+    check("function returns a callback argument unchanged", compile_and_run(R"(
+        int add(int n) { return n + 1; }
+        int (*factory(int (*cb)(int)))(int) { return cb; }
+        int main(void) { return factory(add)(41); }
+    )") == 42);
+    check("function returns void callback", compile_and_run(R"(
+        int result; void set(int n) { result = n; } void (*factory(void))(int) { return set; }
+        int main(void) { factory()(42); return result; }
+    )") == 42);
+    check("function returning pointer to array rejects incompatible return", compile_and_run(R"(
+        int a[2]; int (*factory(void))[3] { return &a; } int main(void) { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("function returns pointer to array", compile_and_run(R"(
+        int a[3] = {10,20,12}; int (*factory(void))[3] { return &a; }
+        int main(void) { return (*factory())[0] + (*factory())[1] + (*factory())[2]; }
+    )") == 42);
+    check("function returning pointer to array matches typedef prototype", compile_and_run(R"(
+        typedef int (*Row)[3]; Row factory(void); int a[3] = {10,20,12};
+        int (*factory(void))[3] { return &a; }
+        int main(void) { Row r = factory(); return (*r)[0] + (*r)[1] + (*r)[2]; }
+    )") == 42);
+    check("function returns pointer to function", compile_and_run(R"(
+        int f(int n) { return n + 1; } int (*factory(void))(int) { return f; }
+        int main(void) { return factory()(41); }
+    )") == 42);
+    check("function returning function pointer prototype matches typedef", compile_and_run(R"(
+        typedef int (*Fn)(int); Fn factory(void); int f(int n) { return n + 1; }
+        int (*factory(void))(int) { return f; } int main(void) { return factory()(41); }
+    )") == 42);
+    check("function returns pointer to pointer to array", compile_and_run(R"(
+        int a[3] = {10,20,12}; int (*row)[3] = &a; int (**factory(void))[3] { return &row; }
+        int main(void) { return (**factory())[0] + (**factory())[1] + (**factory())[2]; }
+    )") == 42);
+    check("function pointer return preserves incompatible prototype diagnostic", compile_and_run(R"(
+        int (*factory(void))[2]; int (*factory(void))[3]; int main(void) { return 0; }
+    )").status == RunStatus::ParseError);
     // ---- Functions ----
     std::cout << "\n-- Functions --\n";
 
