@@ -804,10 +804,14 @@ namespace oscc::frontend {
         std::string_view text, const std::string& file_path, uint32_t line_number
     ) {
         std::vector<Token> tokens;
+        const bool trace = file_path.find("macro96.cp") != std::string::npos;
+        if (trace) std::cout << "  [TRACE] tokenize text\n";
         tokenize(text, file_path, line_number, tokens, true);
+        if (trace) std::cout << "  [TRACE] expand text\n";
         if (!expand_macros(tokens)) {
             return false;
         }
+        if (trace) std::cout << "  [TRACE] expand done\n";
         _tokens.insert(
             _tokens.end(), std::make_move_iterator(tokens.begin()), std::make_move_iterator(tokens.end())
         );
@@ -853,6 +857,11 @@ namespace oscc::frontend {
             }
             const ExpansionToken invocation = tokens[i];
             const std::string name = invocation.token.value;
+            const bool trace = invocation.token.file.find("macro96.cp") != std::string::npos;
+            if (trace && (steps < 100 || steps % 100000 == 0)) {
+                std::cout << "  [TRACE] expand depth=" << depth << " step=" << steps << " i=" << i
+                          << " size=" << tokens.size() << " token=" << name << "\n";
+            }
             if (name.empty() || !is_identifier_start(name.front()) ||
                 !std::all_of(name.begin(), name.end(), is_identifier_char) || invocation.hidden.count(name)) {
                 ++i;
