@@ -199,15 +199,16 @@ right shift арифметический. Экспериментальный VM6
   MSVC x64 oracle включён в Windows. Это не полная реализация aggregate ABI.
 - Экспериментальный VM64 имеет свой отдельный тестовый AST resolver и не
   реализует aggregate objects; изменения его backend не входят в эту работу.
-- Нет bitfields.
-- Одномерные фиксированные поля-массивы поддерживают literal bound, layout,
-  indexing/decay, `sizeof(member)`, копирование и внутренний VM ABI. Прямое
-  присваивание массиву и `&member` (pointer-to-array) диагностируются. Bounds —
-  только положительные integer literals, не constant expressions.
-  Qualified pointer elements не поддержаны, равно как доступ к полю-массиву
-  указателей через const aggregate. Многомерные массивы не поддержаны.
+- Битовые поля поддерживают MSVC-style storage units, знаковое расширение,
+  запись, обновления и списки инициализации. Ширина допускает ограниченное
+  подмножество integer constant expressions; `&` и `sizeof` поля запрещены.
+- Фиксированные многомерные поля-массивы поддерживают положительные literal
+  bounds, layout, indexing/decay, `sizeof(member)`, копирование и внутренний
+  VM ABI, включая квалифицированные элементы-указатели. VLA и произвольные
+  constant expressions в array bounds не реализованы.
 - Нет flexible array members.
-- Нет forward declarations и incomplete aggregate types.
+- Вложение incomplete aggregate по значению запрещено; указатель на
+  incomplete type не требует его размещения.
 - Production поддерживает копирование и передачу/возврат представимых агрегатов
   по значению через собственный VM ABI и caller/callee copies. Это не нативный
   MSVC x64 calling convention и не полный C ABI.
@@ -218,7 +219,8 @@ right shift арифметический. Экспериментальный VM6
 ### 4.6. Функции и variadic ABI
 
 - Function pointers и indirect calls есть.
-- Variadic functions `...` и `va_list` отсутствуют.
+- Variadic functions `...` и внутренний VM ABI реализованы; публичный
+  `va_list` и `stdarg` отложены на библиотечный этап.
 - `__syscall` сейчас специальная форма с literal syscall id, а не общий C ABI.
 - Нужны правила передачи аргументов, return values, aggregate returns,
   stack cleanup, caller/callee-saved state и преобразования типов.
@@ -419,7 +421,7 @@ v1 можно считать достигнутым, когда:
 Phase 1**: определить 64-bit VM / MSVC x64 type contract, перенести reference
 и MASM VM на него, затем добавить bitwise/shift operators во всех слоях с tests.
 Это проверит весь pipeline, а не только parser.
-### Работа v0.9.7 (ещё не подтверждена тестами)
+### Механизм v0.9.7
 
 В рабочем дереве реализуются variadic вызовы с default promotions и скрытым
 указателем на область восьмибайтовых слотов вызывающего кадра. Агрегаты размером
@@ -432,6 +434,7 @@ Phase 1**: определить 64-bit VM / MSVC x64 type contract, перене
 Рабочие изменения также включают MSVC-style битовые поля и `#pragma pack`,
 учёт вложенных квалификаторов `const`/`volatile` и CPOB v12. Выражения ширины
 битового поля ограничены реализованным подмножеством integer constant
-expressions; VLA и flexible arrays по-прежнему исключены. Приведённые выше
-описания отсутствующих возможностей отражают проверенную базу v0.9.6, пока
-весь новый путь не собран и не проверен на обеих основных VM.
+expressions (без unsigned literals и с вычислением в signed 64-битной модели,
+не полностью по правилам C); VLA и flexible arrays по-прежнему исключены. Поддержка `volatile` сохраняет квалификацию и выполняет обращения в текущем
+неоптимизирующем codegen; аппаратная семантика MMIO и межпоточная синхронизация
+этим не гарантируются.

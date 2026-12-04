@@ -1116,6 +1116,22 @@ int run_struct_tests() {
             int main() { return 0; }
         )").status == RunStatus::ParseError);
 
+    check("bit-field width short circuits constant expressions",
+        compile_and_run(R"(
+            struct Bits { int a:(1 || (1 / 0)); int b:(0 ? (1 / 0) : 3); };
+            int main() { return sizeof(struct Bits) + 38; }
+        )") == 42);
+
+    check("unevaluated nonconstant bit-field width is rejected",
+        compile_and_run(R"(
+            int x; struct Bits { int a:(1 || x); }; int main() { return 0; }
+        )").status == RunStatus::ParseError);
+
+    check("unsupported unsigned bit-field width expression is rejected",
+        compile_and_run(R"(
+            struct Bits { int a:(1u < -1); }; int main() { return 0; }
+        )").status == RunStatus::ParseError);
+
     check("enum bit-field stores and retrieves its underlying integer",
         compile_and_run(R"(
             enum E { TWO = 2, THREE = 3 };

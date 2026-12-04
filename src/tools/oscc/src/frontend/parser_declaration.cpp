@@ -279,6 +279,48 @@ namespace oscc::frontend {
     }
 
     bool Parser::evaluate_integer_constant(const Expression& expression, int64_t& value) const {
+        // Even an unevaluated operand must belong to the supported constant
+        // expression grammar; short circuit only suppresses evaluation errors.
+        const auto valid = [&](const auto& self, const Expression& node) -> bool {
+            switch (node.kind) {
+            case ExprKind::INT_LITERAL:
+                return !static_cast<const IntLiteralExpr&>(node).literal_type.is_unsigned;
+            case ExprKind::CHAR_LITERAL:
+            case ExprKind::BOOL_LITERAL:
+                return true;
+            case ExprKind::IDENTIFIER:
+                return _enum_constants.count(static_cast<const IdentifierExpr&>(node).name) != 0;
+            case ExprKind::SCOPE_ACCESS: {
+                const auto& scoped = static_cast<const ScopeAccessExpr&>(node);
+                return _enum_constants.count(scoped.scope_name + "::" + scoped.member_name) != 0;
+            }
+            case ExprKind::UNARY: {
+                const auto& unary = static_cast<const UnaryExpr&>(node);
+                return unary.operand && (unary.op == UnaryOp::POSITIVE || unary.op == UnaryOp::NEGATE ||
+                    unary.op == UnaryOp::NOT || unary.op == UnaryOp::BIT_NOT) && self(self, *unary.operand);
+            }
+            case ExprKind::BINARY: {
+                const auto& binary = static_cast<const BinaryExpr&>(node);
+                switch (binary.op) {
+                case BinaryOp::ADD: case BinaryOp::SUB: case BinaryOp::MUL: case BinaryOp::DIV:
+                case BinaryOp::MOD: case BinaryOp::SHIFT_LEFT: case BinaryOp::SHIFT_RIGHT:
+                case BinaryOp::BIT_AND: case BinaryOp::BIT_OR: case BinaryOp::BIT_XOR:
+                case BinaryOp::EQ: case BinaryOp::NEQ: case BinaryOp::LT: case BinaryOp::GT:
+                case BinaryOp::LTE: case BinaryOp::GTE: case BinaryOp::AND: case BinaryOp::OR:
+                    return binary.left && binary.right && self(self, *binary.left) && self(self, *binary.right);
+                default:
+                    return false;
+                }
+            }
+            case ExprKind::TERNARY: {
+                const auto& ternary = static_cast<const TernaryExpr&>(node);
+                return ternary.condition && ternary.then_expr && ternary.else_expr &&
+                    self(self, *ternary.condition) && self(self, *ternary.then_expr) && self(self, *ternary.else_expr);
+            }
+            default: return false;
+            }
+        };
+        if (!valid(valid, expression)) return false;
         const auto eval = [&](const auto& self, const Expression& node, int64_t& out) -> bool {
             const int64_t min = (std::numeric_limits<int64_t>::min)();
             const int64_t max = (std::numeric_limits<int64_t>::max)();
