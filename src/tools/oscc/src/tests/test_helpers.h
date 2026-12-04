@@ -284,7 +284,7 @@ namespace test {
         const std::string input_path = test_file_path(main_file);
 
         oscc::frontend::Preprocessor preprocessor(sysroot);
-        const bool trace = main_file == "comment.cp";
+        const bool trace = main_file == "macro96.cp";
         if (trace) std::cout << "  [TRACE] preprocess begin\n";
         const bool preprocess_success = preprocessor.process(input_path);
         if (trace) std::cout << "  [TRACE] preprocess end\n";

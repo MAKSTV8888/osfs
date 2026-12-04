@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <iostream>
 #include <utility>
 
 namespace oscc::frontend {
@@ -340,9 +341,13 @@ namespace oscc::frontend {
                     pending_start_line = 0;
                 }
 
+                const bool trace = file_path.find("macro96.cp") != std::string::npos ||
+                                   file_path.find("guard.hp") != std::string::npos;
+                if (trace) std::cout << "  [TRACE] directive " << trimmed << "\n";
                 if (!process_directive(trimmed.substr(1), file_path, physical_line(line_number))) {
                     return false;
                 }
+                if (trace) std::cout << "  [TRACE] directive done\n";
             }
             else if (active()) {
                 if (pending_text.empty()) {
