@@ -979,6 +979,7 @@ namespace oscc::frontend {
                     return false;
                 }
             }
+            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I arguments parsed\n";
             std::unordered_map<std::string, std::vector<ExpansionToken>> raw;
             std::unordered_map<std::string, std::vector<ExpansionToken>> prescanned;
             for (size_t n = 0; n < macro.parameters.size(); ++n) {
@@ -1010,6 +1011,7 @@ namespace oscc::frontend {
                 prescanned.emplace(parameter, std::move(expanded));
                 return true;
             };
+            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I arguments bound\n";
             std::vector<Token> replacement;
             // Expand __VA_OPT__ structurally before substituting parameters.
             for (size_t n = 0; n < macro.replacement.size(); ++n) {
@@ -1084,6 +1086,7 @@ namespace oscc::frontend {
                 }
                 n = cursor - 1;
             }
+            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I replacement ready\n";
             std::vector<ExpansionToken> substituted;
             for (size_t n = 0; n < replacement.size(); ++n) {
                 Token t = replacement[n];
@@ -1149,7 +1152,9 @@ namespace oscc::frontend {
                     substituted.push_back(ExpansionToken{ std::move(t), {}, paste_operator });
                 }
             }
+            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I substitution ready\n";
             for (size_t n = 0; n < substituted.size();) {
+                if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I paste position " << n << "\n";
                 if (!substituted[n].paste_operator) {
                     ++n;
                     continue;
@@ -1175,7 +1180,9 @@ namespace oscc::frontend {
                     Lexer lexer(
                         spelling, invocation.token.file, invocation.token.line, invocation.token.column
                     );
+                    if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I lexer begin " << spelling << "\n";
                     Token combined = lexer.get_next_token();
+                    if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I lexer first done\n";
                     if (combined.type == TokenType::ERROR_TOKEN ||
                         lexer.get_next_token().type != TokenType::END_OF_FILE || combined.value != spelling) {
                         add_error(
@@ -1186,6 +1193,7 @@ namespace oscc::frontend {
                         );
                         return false;
                     }
+                    if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I lexer end\n";
                     combined.leading_space = left.token.leading_space;
                     left.token = std::move(combined);
                     for (auto it = left.hidden.begin(); it != left.hidden.end();) {
@@ -1197,11 +1205,13 @@ namespace oscc::frontend {
                         }
                     }
                 }
+                if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I before erase\n";
                 substituted.erase(substituted.begin() + n - 1, substituted.begin() + n + 2);
                 substituted.insert(substituted.begin() + n - 1, std::move(left));
                 // The newly pasted token is data, even if its spelling is ##.
                 // Continue at the next original paste operator.
             }
+            if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I paste done\n";
             substituted.erase(
                 std::remove_if(
                     substituted.begin(),
