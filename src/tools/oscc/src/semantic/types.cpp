@@ -109,6 +109,7 @@ namespace oscc::semantic {
                 !symbol.is_enum_constant;
         }
         case ExprKind::INDEX:
+        case ExprKind::COMPOUND_LITERAL:
             return true;
         case ExprKind::ASSIGNMENT: {
             // C+ preserves the destination of aggregate assignment as an

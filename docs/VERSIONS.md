@@ -407,3 +407,25 @@ Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1012/0 на рабочем
 [CI на `67caf0a`](https://github.com/MAKSTV8888/osfs/actions/runs/47347171052)
 успешен на Linux/reference и Windows/MSVC/MASM без пользовательских правок. Остальные ограничения предыдущего среза
 не снимаются; это не полная C-совместимость и не завершение v1.
+
+### Compound literals — продолжение языкового блока
+
+Добавлены compound literals скалярных типов, struct/union и массивов с
+заданной или выводимой границей, инициализаторами и designators. Они являются
+lvalue; на уровне блока объект размещается в кадре вызова и переинициализируется
+при вычислении, на уровне файла получает private static storage. Проверены
+индексация, адрес, модификация, recursion, `sizeof` без вычисления, а также
+прямая и раздельная сборка с размещением private global slots. Экспериментальный
+VM64 отклоняет эти выражения.
+
+**Ограничения:** compound literals непосредственно в static local initializer
+пока отклоняются; в невычисляемом `sizeof` разрешены. `sizeof` в integer
+constant expressions поддерживает лишь ограниченные скалярные compound literals
+с проверяемыми инициализаторами. Сложные abstract declarators и некоторые
+вложенные выводимые границы не поддерживаются. Действующие расширения C+ для
+file-scope initialization не являются полным соблюдением ограничений C на
+static initializers. Это не полная C-совместимость и не завершение v1.
+
+**Проверка:** Linux Debug CTest 10/10, compiler suite 1051/0; отдельные
+примеры compound literals и времени жизни сверены с GCC C11. Windows/MSVC/MASM
+для этого изменения ещё не проверены.

@@ -221,6 +221,16 @@ namespace oscc::codegen {
             break;
         }
 
+        case ExprKind::COMPOUND_LITERAL: {
+            if (!generate_address(expression)) {
+                emit(shared::vm::Opcode::PUSH_CONST, 0);
+                break;
+            }
+            if (!expression.is_array_object && !is_aggregate_type(expression.resolved_type))
+                emit(get_load_opcode(expression.resolved_type));
+            break;
+        }
+
         case ExprKind::ALIGNOF_EXPR: {
             const auto& node = static_cast<const AlignofExpr&>(expression);
             emit(shared::vm::Opcode::PUSH_CONST, get_type_alignment(node.target_type));
@@ -1263,6 +1273,35 @@ namespace oscc::codegen {
         using namespace oscc::frontend;
 
         switch (expression.kind) {
+        case ExprKind::COMPOUND_LITERAL: {
+            const auto& node = static_cast<const CompoundLiteralExpr&>(expression);
+            if (!node.initializer) return false;
+            const uint32_t bytes = get_type_size(node.object_type);
+            if (!bytes) return false;
+            if (node.static_storage) {
+                const uint64_t slots = (uint64_t{bytes} + 7) / 8;
+                if (slots > INT32_MAX || static_cast<uint64_t>(_next_global_index) + slots > INT32_MAX) {
+                    _module.valid = false;
+                    return false;
+                }
+                const int32_t global_index = _next_global_index;
+                _next_global_index += static_cast<int32_t>(slots);
+                emit(shared::vm::Opcode::LOAD_GLOBAL_ADDR, global_index);
+            } else {
+                const uint32_t offset = reserve_frame(bytes, get_type_alignment(node.object_type));
+                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, offset);
+            }
+            emit(shared::vm::Opcode::DUP);
+            Type element = node.object_type;
+            uint32_t count = 0;
+            if (!element.array_extents.empty() && !element.array_pointer_depth) {
+                count = element.array_extents.front();
+                element.array_extents.erase(element.array_extents.begin());
+            }
+            generate_initializer(*node.initializer, element, count);
+            return true;
+        }
+
         case ExprKind::IDENTIFIER: {
             const auto& node = static_cast<const IdentifierExpr&>(expression);
 

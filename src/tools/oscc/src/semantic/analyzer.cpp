@@ -151,6 +151,8 @@ namespace oscc::semantic {
         _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID };
         _has_current_function = false;
         _current_function = nullptr;
+        _in_static_initializer = false;
+        _in_unevaluated_operand = false;
         _loop_depth = 0;
         _switch_depth = 0;
         _switch_labels.clear();

@@ -43,7 +43,8 @@ namespace oscc::frontend {
         advance();
 
         if (left->kind != ExprKind::IDENTIFIER && left->kind != ExprKind::UNARY &&
-            left->kind != ExprKind::INDEX && left->kind != ExprKind::MEMBER_ACCESS) {
+            left->kind != ExprKind::INDEX && left->kind != ExprKind::MEMBER_ACCESS &&
+            left->kind != ExprKind::COMPOUND_LITERAL) {
             add_error("invalid assignment target", line, column);
             return nullptr;
         }
@@ -353,7 +354,19 @@ namespace oscc::frontend {
             if (check(TokenType::LPAREN) && _token_index < _tokens.size() && is_type_start_at(_token_index)) {
                 advance();
                 Type type = parse_type();
-                if (!parse_array_extents(type) || !expect(TokenType::RPAREN)) return nullptr;
+                bool inferred = false;
+                if (!parse_compound_array_type(type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
+                if (check(TokenType::LBRACE)) {
+                    auto literal = parse_compound_literal(type, inferred, line, column);
+                    if (!literal) return nullptr;
+                    auto expression = parse_postfix_suffix(std::move(literal));
+                    if (!expression) return nullptr;
+                    return std::make_unique<SizeofExpr>(std::move(expression), line, column);
+                }
+                if (inferred) {
+                    add_error("sizeof requires a complete array type", line, column);
+                    return nullptr;
+                }
                 return std::make_unique<SizeofExpr>(type, line, column);
             }
             // sizeof unary-expression has the same precedence as other unary
@@ -479,8 +492,14 @@ namespace oscc::frontend {
                 advance(); // skip '('
 
                 Type cast_type = parse_type();
-
-                if (!expect(TokenType::RPAREN)) {
+                bool inferred = false;
+                if (!parse_compound_array_type(cast_type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
+                if (check(TokenType::LBRACE)) {
+                    auto literal = parse_compound_literal(cast_type, inferred, line, column);
+                    return literal ? parse_postfix_suffix(std::move(literal)) : nullptr;
+                }
+                if (!cast_type.array_extents.empty() && !cast_type.array_pointer_depth) {
+                    add_error("cast to array type is not supported", line, column);
                     return nullptr;
                 }
 
@@ -497,11 +516,11 @@ namespace oscc::frontend {
     }
 
     ExprPtr Parser::parse_postfix() {
-        ExprPtr expression = parse_primary();
-        if (!expression) {
-            return nullptr;
-        }
+        return parse_postfix_suffix(parse_primary());
+    }
 
+    ExprPtr Parser::parse_postfix_suffix(ExprPtr expression) {
+        if (!expression) return nullptr;
         while (true) {
             if (check(TokenType::LPAREN)) {
                 const uint32_t line = _current_token.line;

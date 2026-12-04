@@ -238,6 +238,39 @@ int run_struct_tests() {
         struct Pair { int a; int b; }; struct S { struct Pair p; int n; };
         int main() { struct Pair p = {20, 21}; struct S s = {p, 1}; return s.p.a + s.p.b + s.n; }
     )") == 42);
+    check("compound struct literal supports member access", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { return (struct P){.y = 22, .x = 20}.x +
+            (struct P){20, 22}.y; }
+    )") == 42);
+    check("compound struct literal is a modifiable lvalue", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P *p = &(struct P){1, 20};
+            p->x = 22; return p->x + p->y; }
+    )") == 42);
+    check("compound aggregate literal passes by value", compile_and_run(R"(
+        struct P { int x; int y; }; int sum(struct P p) { return p.x + p.y; }
+        int main() { return sum((struct P){20, 22}); }
+    )") == 42);
+    check("inferred array accepts compound struct values", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {(struct P){20, 22}};
+            return sizeof(a) == 8 ? a[0].x + a[0].y : 0; }
+    )") == 42);
+    check("compound literal supports nested designators", compile_and_run(R"(
+        struct P { int v[2]; int x; }; int main() { struct P p = (struct P){.v[0] = 10, 20, 12};
+            return p.v[0] + p.v[1] + p.x; }
+    )") == 42);
+    check("compound literal rejects unknown field", compile_and_run(R"(
+        struct P { int x; }; int main() { (struct P){.missing = 1}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("compound literal of incomplete struct is rejected", compile_and_run(R"(
+        struct Missing; int main() { (struct Missing){}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("compound literal supports bit-field initializer", compile_and_run(R"(
+        struct P { unsigned int a:4; unsigned int b:4; };
+        int main() { return (struct P){.a=4, .b=8}.a + (struct P){.a=4, .b=8}.b + 30; }
+    )") == 42);
+    check("compound literal respects const", compile_and_run(R"(
+        struct P { int x; }; int main() { (const struct P){1}.x = 2; return 0; }
+    )").status == RunStatus::SemanticError);
     check("nested field designator continues within subobject", compile_and_run(R"(
         struct P { int x; int y; }; struct S { struct P p; int z; };
         int main() { struct S s = { .p.x = 10, 20, 12 }; return s.p.x + s.p.y + s.z; }

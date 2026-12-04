@@ -138,6 +138,7 @@ namespace oscc::frontend {
         SCOPE_ACCESS,
         CAST,
         TERNARY,
+        COMPOUND_LITERAL,
         INITIALIZER_LIST
     };
 
@@ -178,6 +179,18 @@ namespace oscc::frontend {
         bool is_designator_wrapper = false;
         std::vector<InitializerEntry> entries;
         InitializerListExpr(uint32_t ln, uint32_t col) : Expression(ExprKind::INITIALIZER_LIST, ln, col) {}
+    };
+
+    // Object denoted by a C-style compound literal. At block scope each
+    // syntactic occurrence occupies one automatic object per invocation; at
+    // file scope it has static storage duration.
+    struct CompoundLiteralExpr : Expression {
+        Type object_type;
+        ExprPtr initializer;
+        bool static_storage = false; // set by semantic analysis
+        CompoundLiteralExpr(Type type, ExprPtr init, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::COMPOUND_LITERAL, ln, col),
+              object_type(std::move(type)), initializer(std::move(init)) {}
     };
 
     // Integer literal: 42

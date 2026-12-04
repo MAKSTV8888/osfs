@@ -87,13 +87,20 @@ namespace oscc::frontend {
         return std::bit_cast<int64_t>(bits);
     }
 
+    inline bool evaluate_integer_constant(
+        const Expression& expression, const ConstantNameLookup& names,
+        const ConstantLayoutLookup& layout, IntegerConstant& output,
+        const ConstantObjectLookup& objects, bool file_scope
+    );
+
     // Type-only subset used for sizeof operands before semantic analysis.
     // Expressions are never evaluated, but unsupported or invalid types are
     // rejected rather than guessed. Semantically resolved expressions can use
     // the already checked type (including pre-decay array object types).
     inline bool constant_unevaluated_type(
         const Expression& expression, const ConstantNameLookup& names,
-        const ConstantObjectLookup& objects, const ConstantLayoutLookup& layout, Type& output
+        const ConstantObjectLookup& objects, const ConstantLayoutLookup& layout, Type& output,
+        bool file_scope = false
     ) {
         const auto infer = [&](const auto& self, const Expression& node, Type& type) -> bool {
             if (node.kind == ExprKind::STRING_LITERAL) {
@@ -141,6 +148,30 @@ namespace oscc::frontend {
                 if (!layout || !layout(target_type, node.kind == ExprKind::ALIGNOF_EXPR, ignored)) return false;
                 type = Type{ TypeKind::LONG_LONG, 0 }; type.is_unsigned = true; return true;
             }
+            case ExprKind::COMPOUND_LITERAL: {
+                const auto& literal = static_cast<const CompoundLiteralExpr&>(node);
+                const Type object = literal.object_type;
+                // Static assertions are consumed by the parser, so only accept
+                // scalar initializers whose types can be validated here.
+                const auto numeric = [](const Type& t) {
+                    return !t.pointer_depth && t.array_extents.empty() &&
+                        (constant_integer_type(t) || t.kind == TypeKind::FLOAT || t.kind == TypeKind::DOUBLE) &&
+                        t.kind != TypeKind::ENUM;
+                };
+                if (!numeric(object) || !literal.initializer ||
+                    literal.initializer->kind != ExprKind::INITIALIZER_LIST) return false;
+                const auto& list = static_cast<const InitializerListExpr&>(*literal.initializer);
+                if (list.entries.size() != 1 || !list.entries[0].member.empty() || list.entries[0].index >= 0 ||
+                    !list.entries[0].value) return false;
+                Type value{};
+                if (!self(self, *list.entries[0].value, value) || !numeric(value)) return false;
+                if (file_scope && list.entries[0].value->kind != ExprKind::FLOAT_LITERAL) {
+                    IntegerConstant constant;
+                    if (!evaluate_integer_constant(*list.entries[0].value, names, layout, constant, objects, true))
+                        return false;
+                }
+                type = object; return true;
+            }
             case ExprKind::CAST: {
                 const auto& cast = static_cast<const CastExpr&>(node);
                 Type operand{};
@@ -158,7 +189,8 @@ namespace oscc::frontend {
                 if (!unary.operand || !self(self, *unary.operand, operand)) return false;
                 if (unary.op == UnaryOp::ADDRESS_OF) {
                     bool addressable = unary.operand->kind == ExprKind::INDEX ||
-                        unary.operand->kind == ExprKind::STRING_LITERAL;
+                        unary.operand->kind == ExprKind::STRING_LITERAL ||
+                        unary.operand->kind == ExprKind::COMPOUND_LITERAL;
                     if (unary.operand->kind == ExprKind::IDENTIFIER) {
                         Type object{};
                         addressable = objects && objects(static_cast<const IdentifierExpr&>(*unary.operand).name, object);
@@ -243,7 +275,7 @@ namespace oscc::frontend {
     inline bool evaluate_integer_constant(
         const Expression& expression, const ConstantNameLookup& names,
         const ConstantLayoutLookup& layout, IntegerConstant& output,
-        const ConstantObjectLookup& objects = {}
+        const ConstantObjectLookup& objects = {}, bool file_scope = false
     ) {
         const auto integer = Type{ TypeKind::INT, 0 };
         auto eval = [&](const auto& self, const Expression& node, bool active, IntegerConstant& out) -> bool {
@@ -280,7 +312,7 @@ namespace oscc::frontend {
                 if (node.kind == ExprKind::SIZEOF_EXPR) {
                     const auto& size = static_cast<const SizeofExpr&>(node);
                     if (size.target_expr) {
-                        if (!constant_unevaluated_type(*size.target_expr, names, objects, layout, type)) return false;
+                        if (!constant_unevaluated_type(*size.target_expr, names, objects, layout, type, file_scope)) return false;
                     } else type = size.target_type;
                 } else type = static_cast<const AlignofExpr&>(node).target_type;
                 uint64_t value = 0;

@@ -192,6 +192,40 @@ namespace oscc::frontend {
         return list;
     }
 
+    bool Parser::parse_compound_array_type(Type& type, bool& inferred) {
+        inferred = false;
+        if (!check(TokenType::LBRACKET)) return true;
+        if (type.array_pointer_depth) {
+            add_error("array of pointers to arrays is not supported in a compound literal type",
+                      _current_token.line, _current_token.column);
+            return false;
+        }
+        advance();
+        uint32_t outer = 0;
+        if (check(TokenType::RBRACKET)) inferred = true;
+        else if (!parse_fixed_array_bound(outer)) return false;
+        if (!expect(TokenType::RBRACKET)) return false;
+        type.array_extents.insert(type.array_extents.begin(), outer);
+        return parse_array_extents(type);
+    }
+
+    ExprPtr Parser::parse_compound_literal(Type type, bool inferred, uint32_t line, uint32_t column) {
+        if (!check(TokenType::LBRACE)) return nullptr;
+        ExprPtr initializer = parse_initializer();
+        if (!initializer) return nullptr;
+        if (inferred) {
+            Type element = type;
+            element.array_extents.erase(element.array_extents.begin());
+            const uint32_t bound = infer_array_bound(*initializer, element);
+            if (!bound) {
+                add_error("compound literal requires an inferable array bound", line, column);
+                return nullptr;
+            }
+            type.array_extents.front() = bound;
+        }
+        return std::make_unique<CompoundLiteralExpr>(std::move(type), std::move(initializer), line, column);
+    }
+
     uint32_t Parser::infer_array_bound(const Expression& initializer, Type element_type) {
         if (initializer.kind == ExprKind::STRING_LITERAL) {
             const auto& value = static_cast<const StringLiteralExpr&>(initializer).value;
@@ -299,6 +333,10 @@ namespace oscc::frontend {
                     } else if (!member_designated && value->kind != ExprKind::STRING_LITERAL) {
                         Type expression_type{};
                         bool known = constant_unevaluated_type(*value, names, objects, layout, expression_type);
+                        if (!known && value->kind == ExprKind::COMPOUND_LITERAL) {
+                            expression_type = static_cast<const CompoundLiteralExpr&>(*value).object_type;
+                            known = true;
+                        }
                         if (!known && value->kind == ExprKind::CALL) {
                             const auto& call = static_cast<const CallExpr&>(*value);
                             if (!call.callee_expr && !call.callee.empty()) {
@@ -503,7 +541,7 @@ namespace oscc::frontend {
             if (found == _constant_global_objects.end()) return false;
             out = found->second; return true;
         };
-        if (!oscc::frontend::evaluate_integer_constant(expression, names, layout, result, objects)) return false;
+        if (!oscc::frontend::evaluate_integer_constant(expression, names, layout, result, objects, _constant_shadow_scopes.empty())) return false;
         Type wide{ TypeKind::LONG_LONG, 0 };
         value = std::bit_cast<int64_t>(constant_convert(result.bits, result.type, wide));
         return true;

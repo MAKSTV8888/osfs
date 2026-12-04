@@ -554,6 +554,16 @@ namespace oscc::frontend {
             break;
         }
 
+        case ExprKind::COMPOUND_LITERAL: {
+            const auto& node = static_cast<const CompoundLiteralExpr&>(expression);
+            write_indent(stream, indent);
+            stream << "CompoundLiteral ";
+            print_type(node.object_type, stream);
+            stream << "\n";
+            if (node.initializer) print_expression(*node.initializer, stream, indent + 1);
+            break;
+        }
+
         case ExprKind::INITIALIZER_LIST: {
             const auto& list = static_cast<const InitializerListExpr&>(expression);
             write_indent(stream, indent);

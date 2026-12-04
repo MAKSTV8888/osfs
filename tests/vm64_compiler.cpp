@@ -562,6 +562,8 @@ int main() {
     rejected("flexible array unsupported in experimental VM64",
         "struct S { int n; int a[]; }; int main() { return sizeof(struct S); }", Stage::Unsupported);
     rejected("goto unsupported in experimental VM64", "int main() { goto done; done: return 42; }", Stage::Unsupported);
+    rejected("sizeof compound literal unsupported in experimental VM64", "int main() { return sizeof (int){42}; }", Stage::Unsupported);
+    rejected("compound literal unsupported in experimental VM64", "int main() { return (int){42}; }", Stage::Unsupported);
     rejected("switch unsupported in experimental VM64", "int main() { switch (1) { case 1: return 42; } return 0; }", Stage::Unsupported);
     rejected("alignof unsupported in experimental VM64", "int main() { return alignof(int); }", Stage::Unsupported);
     rejected("unknown token", "int main() { return @1; }", Stage::Lexer);

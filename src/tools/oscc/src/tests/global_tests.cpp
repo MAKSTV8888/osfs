@@ -37,6 +37,17 @@ int run_global_tests() {
         int main() { int result = 0; { static int x = 40; result = x; } { static int x = 2; result = result + x; } return result; }
     )") == 42);
 
+    check("file-scope compound literal has static storage", compile_and_run(R"(
+        int *p = (int[]){10, 20, 12};
+        int sum() { return p[0] + p[1] + p[2]; }
+        int main() { return sum(); }
+    )") == 42);
+    check("file-scope compound literal keeps modifications", compile_and_run(R"(
+        struct P { int a; int b; }; struct P *p = &(struct P){1, 20};
+        void change() { p->a = 22; }
+        int main() { change(); return p->a + p->b; }
+    )") == 42);
+
     // ---- Globals ----
     std::cout << "\n-- Globals --\n";
 

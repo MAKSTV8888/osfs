@@ -187,6 +187,15 @@ int run_linker_tests() {
         auto b = compile_module("int get(void); int main() { return get(); }");
         return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
     }());
+    check("linked file scope compound literals retain private storage", [] {
+        auto a = compile_module(R"(
+            struct P { int x; int y; }; int *numbers = (int[]){3, 4, 5, 6};
+            struct P *pair = &(struct P){20, 22};
+            int total(void) { return numbers[2] + numbers[3] + pair->x + pair->y - 11; }
+        )");
+        auto b = compile_module("int total(void); int main() { return total(); }");
+        return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
+    }());
     check("linked flexible array by-value ABI", [] {
         auto a = compile_module(R"(
             struct S { int n; int a[]; }; int get(struct S p) { return p.n; }

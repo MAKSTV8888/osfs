@@ -513,7 +513,10 @@ namespace oscc::semantic {
             }
 
             if (node.initializer) {
+                const bool previous = _in_static_initializer;
+                _in_static_initializer = node.is_static;
                 analyze_initializer(*node.initializer, node.type, node.array_size);
+                _in_static_initializer = previous;
             }
 
             if (node.type.is_const && !node.initializer) {

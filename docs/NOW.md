@@ -17,13 +17,18 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > aggregate expressions. При повторной инициализации вложенного объекта
 > списком пропущенные элементы обнуляются. Поддерживаются имена C11 `_Bool`,
 > `_Alignof`, `_Static_assert` и `sizeof` без скобок вокруг выражения.
-> `sizeof` в ICE поддерживает не все выражения; для массивов сложных структур
+> Добавлены compound literals скаляров, агрегатов и массивов: lvalue,
+> автоматическое хранение в блоке, статическое на уровне файла, инициализация
+> и доступ через указатели, в том числе при раздельной сборке. `sizeof` в ICE
+> поддерживает не все выражения; для массивов сложных структур
 > часть elision и вложенных designators отклоняется, а не вычисляет неверный
-> размер. Полные области типов/declarators, остальные случаи
+> размер. Compound literals в static local initializer пока отклоняются (кроме
+> невычисляемого `sizeof`); сложные type-names/declarators, остальные случаи
 > инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
-> switch, alignof и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
+> switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
 > коммит `67caf0a` прошёл Linux/reference и Windows/MSVC/MASM в
-> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47347171052).
+> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47347171052); текущие
+> compound literals на Windows пока не проверены.
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
 

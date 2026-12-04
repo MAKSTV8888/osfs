@@ -247,6 +247,34 @@ namespace oscc::semantic {
             return type;
         }
 
+        case ExprKind::COMPOUND_LITERAL: {
+            const auto& node = static_cast<const CompoundLiteralExpr&>(expression);
+            auto& mutable_node = const_cast<CompoundLiteralExpr&>(node);
+            mutable_node.static_storage = !_has_current_function;
+            if (_in_static_initializer && !_in_unevaluated_operand) {
+                report_error("compound literal in a static local initializer is not supported", node.line, node.column);
+            }
+            Type object = node.object_type;
+            const bool array = !object.array_extents.empty() && !object.array_pointer_depth;
+            const uint32_t bytes = compute_type_size(object);
+            if ((object.kind == TypeKind::VOID && !object.pointer_depth) || !bytes || bytes > INT32_MAX ||
+                (object.kind == TypeKind::ENUM && !object.pointer_depth && !_enums.count(object.struct_name))) {
+                report_error("compound literal requires a complete object type", node.line, node.column);
+            }
+            if (array && has_flexible_array(object)) {
+                report_error("array element cannot contain a flexible array member", node.line, node.column);
+            }
+            Type element = object;
+            uint32_t count = 0;
+            if (array) {
+                count = element.array_extents.front();
+                element.array_extents.erase(element.array_extents.begin());
+            }
+            if (node.initializer) analyze_initializer(*node.initializer, element, count);
+            if (array) return decay_array(object);
+            return object;
+        }
+
         case ExprKind::ALIGNOF_EXPR: {
             const auto& node = static_cast<const AlignofExpr&>(expression);
             const Type type = node.target_type;
@@ -264,7 +292,10 @@ namespace oscc::semantic {
             const auto& node = static_cast<const SizeofExpr&>(expression);
 
             if (node.target_expr) {
+                const bool previous = _in_unevaluated_operand;
+                _in_unevaluated_operand = true;
                 const Type operand = analyze_expression(*node.target_expr);
+                _in_unevaluated_operand = previous;
                 if (node.target_expr->kind == ExprKind::MEMBER_ACCESS &&
                     static_cast<const MemberAccessExpr&>(*node.target_expr).is_flexible_array)
                     report_error("sizeof cannot be applied to a flexible array member", node.line, node.column);
@@ -562,6 +593,7 @@ namespace oscc::semantic {
                 }
                 if (node.operand->kind != ExprKind::IDENTIFIER &&
                     node.operand->kind != ExprKind::MEMBER_ACCESS && node.operand->kind != ExprKind::INDEX &&
+                    node.operand->kind != ExprKind::COMPOUND_LITERAL &&
                     !(node.operand->kind == ExprKind::UNARY &&
                       static_cast<const UnaryExpr&>(*node.operand).op == UnaryOp::DEREFERENCE)) {
                     report_error(

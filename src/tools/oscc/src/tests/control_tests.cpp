@@ -96,6 +96,43 @@ int run_control_tests() {
         int main() { int x = 0; switch (1) { marker: case 1: x = 42; } return x; }
     )") == 42);
 
+    check("compound scalar literal value address and assignment", compile_and_run(R"(
+        int main() { int *p = &(int){20}; (int){1} = 2; return *p + (int){22}; }
+    )") == 42);
+    check("sizeof scalar compound literal in constant expressions", compile_and_run(R"(
+        static_assert(sizeof (int){3} == 4); static_assert(sizeof (long long){3} == 8);
+        static_assert(sizeof &(int){3} == 8);
+        int main() { static_assert(sizeof (int){1 / 0} == 4);
+            int a[sizeof (short){2}]; return sizeof(a) == 8 ? 42 : 0; }
+    )") == 42);
+    check("file-scope compound initializer in ICE requires a constant", compile_and_run(R"(
+        static_assert(sizeof (int){1 / 0} == 4); int main() { return 0; }
+    )").status == RunStatus::ParseError);
+    check("sizeof ICE rejects invalid compound scalar initializer", compile_and_run(R"(
+        static_assert(sizeof (int){"text"} == 4); int main() { return 0; }
+    )").status == RunStatus::ParseError);
+    check("compound scalar literal permits compound update", compile_and_run(R"(
+        int main() { return ((int){2} += 40); }
+    )") == 42);
+    check("void compound literal is rejected", compile_and_run(R"(
+        int main() { (void){0}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("const scalar compound literal is not assignable", compile_and_run(R"(
+        int main() { (const int){1} = 2; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("compound scalar rejects excess initializer entries", compile_and_run(R"(
+        int main() { return (int){1, 2}; }
+    )").status == RunStatus::SemanticError);
+    check("compound literal pointer qualifier is preserved", compile_and_run(R"(
+        int main() { const int *p = &(const int){42}; return *p; }
+    )") == 42);
+    check("sizeof compound literal is unevaluated in static initializer", compile_and_run(R"(
+        int main() { int x = 0; static int n = sizeof (int){++x};
+            return x == 0 && n == 4 ? 42 : 0; }
+    )") == 42);
+    check("compound literal in static local initializer rejected", compile_and_run(R"(
+        int main() { static int *p = (int[]){42}; return *p; }
+    )").status == RunStatus::SemanticError);
     check("goto supports forward backward and block exits", compile_and_run(R"(
         int main() { int x = 0; goto check; repeat: x += 7; check:
             if (x < 42) goto repeat; { goto done; } done: return x; }

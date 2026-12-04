@@ -153,6 +153,8 @@ namespace oscc::frontend {
         // Parses an expression
         ExprPtr parse_expression();
         ExprPtr parse_initializer();
+        bool parse_compound_array_type(Type& type, bool& inferred);
+        ExprPtr parse_compound_literal(Type type, bool inferred, uint32_t line, uint32_t column);
         uint32_t infer_array_bound(const Expression& initializer, Type element_type);
 
         // Parses assignment expressions
@@ -189,6 +191,7 @@ namespace oscc::frontend {
 
         // Parses postfix expressions
         ExprPtr parse_postfix();
+        ExprPtr parse_postfix_suffix(ExprPtr expression);
 
         // Parses primary expressions
         ExprPtr parse_primary();

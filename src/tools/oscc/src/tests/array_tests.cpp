@@ -222,6 +222,65 @@ int run_array_tests() {
         int main() { int a[][2] = { 1, {2, 3} }; return sizeof(a); }
     )").status == RunStatus::SemanticError);
 
+    check("compound array literal supports inferred bounds", compile_and_run(R"(
+        int main() { int *p = (int[]){10, 20, 12}; return p[0] + p[1] + p[2]; }
+    )") == 42);
+    check("compound array literal supports indexing and multidimensional bounds", compile_and_run(R"(
+        int main() { return (int[2][2]){{1, 20}, {22, 0}}[0][1] +
+            (int[2][2]){{1, 20}, {22, 0}}[1][0]; }
+    )") == 42);
+    check("sizeof compound literal remains unevaluated", compile_and_run(R"(
+        int main() { int x = 0; int size = sizeof (int[]){++x, ++x, ++x};
+            return size == 12 && x == 0 && sizeof (int){++x} == 4 && x == 0 ? 42 : 0; }
+    )") == 42);
+    check("compound literal is reinitialized at same block occurrence", compile_and_run(R"(
+        int main() { int *p = nullptr; int *q = nullptr; int n = 0;
+            again: q = (int[]){++n}; if (n == 1) { p = q; goto again; }
+            return p == q && *p == 2 ? 42 : 0; }
+    )") == 42);
+    check("compound literal storage is distinct across recursion", compile_and_run(R"(
+        int f(int n, int *p) { int *q = (int[]){n}; if (n) return f(n - 1, q) + *q;
+            return *p; }
+        int main() { return f(2, nullptr) == 4 ? 42 : 0; }
+    )") == 42);
+    check("compound character array supports string initialization", compile_and_run(R"(
+        int main() { char *s = (char[]){"hello"}; return s[0] == 'h' && s[4] == 'o' && !s[5] ? 42 : 0; }
+    )") == 42);
+    check("compound array of strings and inferred multidimensional size", compile_and_run(R"(
+        int main() { char (*p)[4] = (char[][4]){"hi", "ok"};
+            return p[0][1] == 'i' && p[1][1] == 'k' &&
+                sizeof (char[][4]){"hi", "ok"} == 8 ? 42 : 0; }
+    )") == 42);
+    check("compound literal address-of preserves array pointer stride", compile_and_run(R"(
+        int main() { int (*p)[3] = &(int[3]){10, 20, 12};
+            return (*p)[0] + (*p)[1] + (*p)[2]; }
+    )") == 42);
+    check("array compound literal honors sparse and repeated designators", compile_and_run(R"(
+        int main() { int *a = (int[]){[2] = 20, [0] = 1, [0] = 22};
+            return a[0] + a[1] + a[2]; }
+    )") == 42);
+    check("compound literal evaluates initializer once", compile_and_run(R"(
+        int main() { int n = 0; int v = (int[]){++n, ++n}[1]; return n == 2 && v == 2 ? 42 : 0; }
+    )") == 42);
+    check("compound literal array of pointers", compile_and_run(R"(
+        int main() { int x = 20; int y = 22; int **p = (int*[]){&x, &y};
+            return *p[0] + *p[1]; }
+    )") == 42);
+    check("compound array is not assignable", compile_and_run(R"(
+        int main() { (int[2]){1, 2} = (int[2]){3, 4}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("compound array rejects out-of-range designator", compile_and_run(R"(
+        int main() { return (int[2]){[2] = 42}[0]; }
+    )").status == RunStatus::SemanticError);
+    check("compound literal rejects excessive array size", compile_and_run(R"(
+        int main() { (int[2147483647]){1}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("compound literal rejects zero array bound", compile_and_run(R"(
+        int main() { (int[0]){1}; return 0; }
+    )").status == RunStatus::ParseError);
+    check("incomplete compound array requires an inferable bound", compile_and_run(R"(
+        int main() { (int[]){}; return 0; }
+    )").status == RunStatus::ParseError);
     check("nested multidimensional initialization", compile_and_run(R"(
         int main(void) {
             int a[2][3] = {{1, 2}, {3, 4, 5}};

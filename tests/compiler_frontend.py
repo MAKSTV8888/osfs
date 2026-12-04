@@ -52,6 +52,21 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_compound_literals_all_modes(self):
+        self.source.write_text(
+            'struct P { int a; int b; }; int *p = (int[]){20, 22};\n'
+            'int main(void) { struct P q = (struct P){p[0], p[1]}; '
+            'int *v = (int[]){q.a, q.b}; return v[0] + v[1]; }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'int main() { static int *p = (int[]){42}; return *p; }',
+            'compound literal in a static local initializer')
+
     def test_c11_aliases_and_sizeof_unary_all_modes(self):
         self.source.write_text(
             '#define bit _Bool\n_Static_assert(_Alignof(int) == 4, "alignment");\n'
