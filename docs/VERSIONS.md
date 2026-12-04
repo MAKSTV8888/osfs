@@ -559,3 +559,5 @@ Experimental VM64 принимает поддерживаемый простой
 Представление `Type` требует переработки для общей поддержки этих случаев.
 Linux Debug и ASan/UBSan CTest 10/10; compiler suite 1200/0 с локальными
 пользовательскими правками; 21 случай и ожидаемые диагностики сверены с GCC C11.
+[CI на `d06f264`](https://github.com/MAKSTV8888/osfs/actions/runs/47417901229)
+успешен на Linux/reference и Windows/MSVC/MASM без пользовательских правок.
