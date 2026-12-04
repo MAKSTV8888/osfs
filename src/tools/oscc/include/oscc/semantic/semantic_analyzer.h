@@ -5,6 +5,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace oscc::semantic {
@@ -127,6 +128,9 @@ namespace oscc::semantic {
         // Analyzes a statement node
         void analyze_statement(const oscc::frontend::Statement& statement);
 
+        void normalize_initializer_braces(oscc::frontend::InitializerListExpr& list,
+            oscc::frontend::Type type, uint32_t count);
+
         void analyze_initializer(const oscc::frontend::Expression& initializer,
             oscc::frontend::Type type, uint32_t count, uint32_t base_offset = 0);
 
@@ -148,6 +152,7 @@ namespace oscc::semantic {
 
         // Computes the storage size of a type in bytes
         uint32_t compute_type_size(oscc::frontend::Type type) const;
+        bool has_flexible_array(oscc::frontend::Type type) const;
 
         // Returns whether two types are the same
         bool is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const;
@@ -191,6 +196,15 @@ namespace oscc::semantic {
         bool _has_current_function;
         const oscc::frontend::Function* _current_function = nullptr;
         uint32_t _loop_depth;
+        uint32_t _switch_depth;
+        struct SwitchLabels {
+            bool wide = false;
+            bool has_default = false;
+            std::unordered_set<uint64_t> values;
+        };
+        std::vector<SwitchLabels> _switch_labels;
+        std::unordered_set<std::string> _labels;
+        std::vector<const oscc::frontend::GotoStmt*> _gotos;
 
         std::unordered_map<std::string, FunctionSymbol> _functions;
         std::vector<std::unordered_map<std::string, VariableSymbol>> _scopes;
@@ -198,6 +212,7 @@ namespace oscc::semantic {
         std::unordered_map<std::string, VariableSymbol> _globals;
         std::unordered_map<std::string, StructSymbol> _structs;
         std::unordered_map<std::string, EnumSymbol> _enums;
+        const oscc::frontend::Program* _program = nullptr;
         std::unordered_map<std::string, UnionSymbol> _unions;
     };
 

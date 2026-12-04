@@ -8,6 +8,14 @@ int run_string_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("sizeof string literal counts UTF-8 bytes and terminator", compile_and_run(
+        "int main() { return sizeof(\"" "\xd0\x9f\xd1\x80" "\") == 5 ? 42 : 0; }") == 42);
+    check("UTF-8 bytes survive string literals and output", [&]() {
+        const std::string text = "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82";
+        const auto result = compile_and_run("int main() { __syscall(1, \"" + text + "\"); return 42; }");
+        return result == 42 && get_output() == text;
+    }());
+
     // ---- Strings ----
     std::cout << "\n-- Strings --\n";
 

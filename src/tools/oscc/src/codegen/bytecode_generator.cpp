@@ -13,6 +13,7 @@ namespace oscc::codegen {
         _scopes.clear();
         _local_memory_top = 0;
         _loops.clear();
+        _switch_dispatch.clear();
         _global_vars.clear();
         _program = &program;
         _string_table.clear();
@@ -147,6 +148,8 @@ namespace oscc::codegen {
         _scopes.clear();
         _local_memory_top = 0;
         _loops.clear();
+        _labels.clear();
+        _goto_jumps.clear();
 
         push_scope();
 
@@ -177,18 +180,24 @@ namespace oscc::codegen {
             generate_statement(*function.body);
         }
 
-        if (_current_function->instructions.empty() ||
-            _current_function->instructions.back().opcode != shared::vm::Opcode::RET) {
-            if (returns_aggregate) {
-                emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, 0);
-                emit(shared::vm::Opcode::LOAD_64);
-            }
-            else {
-                emit(shared::vm::Opcode::PUSH_CONST, 0);
-            }
-            emit(shared::vm::Opcode::RET);
+        // A branch or a label can target the end even when the final emitted
+        // instruction happens to be a return on a different control-flow path.
+        if (returns_aggregate) {
+            emit(shared::vm::Opcode::LOAD_LOCAL_ADDR, 0);
+            emit(shared::vm::Opcode::LOAD_64);
         }
+        else {
+            emit(shared::vm::Opcode::PUSH_CONST, 0);
+        }
+        emit(shared::vm::Opcode::RET);
 
+        for (const auto& jump : _goto_jumps) {
+            const auto label = _labels.find(jump.first);
+            if (label == _labels.end()) _module.valid = false;
+            else patch_jump(jump.second, label->second);
+        }
+        _goto_jumps.clear();
+        _labels.clear();
         const uint32_t aligned_frame_size = (_local_memory_top + 7) & ~7u;
         _current_function->frame_size = aligned_frame_size;
 

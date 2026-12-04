@@ -41,6 +41,7 @@ namespace oscc::frontend {
         BREAK,
         CONTINUE,
         RETURN,
+        GOTO,
         SWITCH,
         CASE,
         DEFAULT,
@@ -50,6 +51,8 @@ namespace oscc::frontend {
         FALSE,
         NULLPTR,
         SIZEOF,
+        ALIGNOF,
+        STATIC_ASSERT,
 
         // Identifiers and literal values
         IDENTIFIER,

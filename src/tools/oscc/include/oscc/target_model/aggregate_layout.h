@@ -16,6 +16,7 @@ namespace oscc::target {
         uint64_t size;
         uint64_t alignment;
         int32_t bit_width = -1;
+        bool flexible = false;
     };
 
     enum class AggregateKind {
@@ -66,8 +67,12 @@ namespace oscc::target {
         uint64_t unit_size = 0;
         uint32_t used_bits = 0;
         bool previous_bit_field = false;
-        for (const auto& member : members) {
-            if (member.size == 0 || !power_of_two(member.alignment) || member.bit_width < -1 ||
+        for (size_t index = 0; index < members.size(); ++index) {
+            const auto& member = members[index];
+            if ((member.size == 0 && !member.flexible) ||
+                (member.flexible && (member.size != 0 || member.bit_width != -1 ||
+                    kind != AggregateKind::Structure || index == 0 || index + 1 != members.size())) ||
+                !power_of_two(member.alignment) || member.bit_width < -1 ||
                 (member.bit_width >= 0 &&
                  (member.size > 8 || static_cast<uint64_t>(member.bit_width) > member.size * 8))) {
                 return false;

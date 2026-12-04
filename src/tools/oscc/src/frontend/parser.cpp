@@ -304,6 +304,7 @@ namespace oscc::frontend {
 
     std::unique_ptr<Program> Parser::parse_program() {
         auto program = std::make_unique<Program>();
+        _active_program = program.get();
 
         size_t iteration_start = _token_index;
 
@@ -329,10 +330,27 @@ namespace oscc::frontend {
                 continue;
             }
 
+            if (check(TokenType::STATIC_ASSERT)) {
+                if (!parse_static_assert()) recover_top_level();
+                continue;
+            }
+
             if (check(TokenType::TYPEDEF)) {
                 if (!parse_typedef()) {
                     recover_top_level();
                 }
+                continue;
+            }
+
+            if ((check(TokenType::STRUCT) || check(TokenType::UNION)) &&
+                _token_index + 1 < _tokens.size() && _tokens[_token_index].type == TokenType::IDENTIFIER &&
+                _tokens[_token_index + 1].type == TokenType::SEMICOLON) {
+                const bool is_struct = check(TokenType::STRUCT);
+                advance();
+                if (is_struct) _struct_names.insert(_current_token.value);
+                else _union_names.insert(_current_token.value);
+                advance();
+                advance();
                 continue;
             }
 
@@ -513,6 +531,13 @@ namespace oscc::frontend {
                         continue;
                     }
                     function->is_extern = false;
+                    ConstantScope parameter_scope(*this);
+                    for (const auto& parameter : function->parameters) {
+                        if (!parameter.name.empty()) {
+                            _constant_shadow_scopes.back().insert(parameter.name);
+                            _constant_object_scopes.back()[parameter.name] = parameter.type;
+                        }
+                    }
                     function->body = parse_block_statement();
                     if (!function->body) {
                         recover_top_level();
@@ -531,22 +556,10 @@ namespace oscc::frontend {
                             inferred_array = true;
                         }
                         else {
-                            int64_t bits = 0;
-                            Type literal_type{};
-                            if (!check(TokenType::INT_LITERAL) ||
-                                !parse_integer_literal(_current_token.value, bits, literal_type) ||
-                                std::bit_cast<uint64_t>(bits) == 0 ||
-                                std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                                add_error(
-                                    "array size must be positive and in range",
-                                    _current_token.line,
-                                    _current_token.column
-                                );
+                            if (!parse_fixed_array_bound(array_size)) {
                                 valid = false;
                                 break;
                             }
-                            array_size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
-                            advance();
                         }
                         if (!expect(TokenType::RBRACKET)) {
                             valid = false;
@@ -557,6 +570,9 @@ namespace oscc::frontend {
                             break;
                         }
                     }
+                    Type object = type;
+                    if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
+                    _constant_global_objects[name] = object;
                     ExprPtr initializer;
                     if (match(TokenType::ASSIGN)) {
                         initializer = parse_initializer();
@@ -566,13 +582,14 @@ namespace oscc::frontend {
                         }
                     }
                     if (inferred_array) {
-                        array_size = initializer ? infer_array_bound(*initializer) : 0;
+                        array_size = initializer ? infer_array_bound(*initializer, type) : 0;
                         if (!array_size) {
                             add_error("array requires an inferable bound", name_line, name_column);
                             valid = false;
                             break;
                         }
                     }
+                    if (inferred_array) _constant_global_objects[name].array_extents.front() = array_size;
                     if (is_extern && initializer) {
                         add_error("extern variable cannot have an initializer", name_line, name_column);
                     }
@@ -694,6 +711,10 @@ namespace oscc::frontend {
     }
 
     bool Parser::is_named_type_name(const std::string& name) const {
+        for (size_t i = _constant_shadow_scopes.size(); i > 0; --i) {
+            if (_constant_shadow_scopes[i - 1].count(name)) return false;
+            if (_local_type_scopes[i - 1].count(name)) return true;
+        }
         return _struct_names.count(name) > 0 || _enum_names.count(name) > 0 || _union_names.count(name) > 0 ||
                _type_aliases.count(name) > 0;
     }

@@ -95,6 +95,7 @@ namespace oscc::codegen {
                     number(field.name.size());
                     out += field.name;
                     number(field.array_size);
+                    if (field.is_flexible_array) out += 'F';
                     if (field.bit_width >= 0) {
                         out += 'B';
                         number(static_cast<uint32_t>(field.bit_width));

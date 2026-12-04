@@ -1,5 +1,6 @@
 #include <oscc/semantic/semantic_analyzer.h>
 #include <oscc/target_model/data_model.h>
+#include <oscc/frontend/integer_constant.h>
 
 namespace oscc::semantic {
 
@@ -16,8 +17,39 @@ namespace oscc::semantic {
     } // namespace
 
     oscc::frontend::Type SemanticAnalyzer::analyze_expression(const oscc::frontend::Expression& expression) {
-        const oscc::frontend::Type result = analyze_expression_impl(expression);
-        const_cast<oscc::frontend::Expression&>(expression).resolved_type = result;
+        using namespace oscc::frontend;
+        Type result = analyze_expression_impl(expression);
+        auto& resolved = const_cast<Expression&>(expression);
+        resolved.resolved_type = result;
+        resolved.has_resolved_type = true;
+        if (constant_integer_type(result) && _program) {
+            const auto names = [&](const std::string& name, int64_t& value) {
+                const size_t separator = name.find("::");
+                if (separator != std::string::npos) {
+                    EnumSymbol symbol{};
+                    if (!lookup_enum(name.substr(0, separator), symbol)) return false;
+                    const auto it = symbol.values.find(name.substr(separator + 2));
+                    if (it == symbol.values.end()) return false;
+                    value = it->second;
+                    return true;
+                }
+                VariableSymbol symbol{};
+                if (!lookup_variable_symbol(name, symbol) || !symbol.is_enum_constant) return false;
+                EnumSymbol enum_symbol{};
+                if (!lookup_enum(symbol.type.struct_name, enum_symbol)) return false;
+                const auto it = enum_symbol.values.find(name);
+                if (it == enum_symbol.values.end()) return false;
+                value = it->second;
+                return true;
+            };
+            const auto layout = [&](Type type, bool alignment, uint64_t& value) {
+                return constant_type_layout(*_program, type, alignment, value);
+            };
+            IntegerConstant constant;
+            if (evaluate_integer_constant(expression, names, layout, constant) && constant.bits == 0)
+                result.is_null_pointer_constant = true;
+        }
+        const_cast<Expression&>(expression).resolved_type = result;
         return result;
     }
 
@@ -215,11 +247,27 @@ namespace oscc::semantic {
             return type;
         }
 
+        case ExprKind::ALIGNOF_EXPR: {
+            const auto& node = static_cast<const AlignofExpr&>(expression);
+            const Type type = node.target_type;
+            if ((type.kind == TypeKind::VOID && type.pointer_depth == 0) ||
+                (is_aggregate_type(type) && !compute_type_size(type)) ||
+                (type.kind == TypeKind::ENUM && type.pointer_depth == 0 && !_enums.count(type.struct_name))) {
+                report_error("alignof requires a complete object type", node.line, node.column);
+            }
+            Type result{ TypeKind::LONG_LONG, 0 };
+            result.is_unsigned = true;
+            return result;
+        }
+
         case ExprKind::SIZEOF_EXPR: {
             const auto& node = static_cast<const SizeofExpr&>(expression);
 
             if (node.target_expr) {
                 const Type operand = analyze_expression(*node.target_expr);
+                if (node.target_expr->kind == ExprKind::MEMBER_ACCESS &&
+                    static_cast<const MemberAccessExpr&>(*node.target_expr).is_flexible_array)
+                    report_error("sizeof cannot be applied to a flexible array member", node.line, node.column);
                 if (node.target_expr->kind == ExprKind::MEMBER_ACCESS &&
                     static_cast<const MemberAccessExpr&>(*node.target_expr).bit_width >= 0) {
                     report_error("sizeof cannot be applied to a bit-field", node.line, node.column);
@@ -308,6 +356,13 @@ namespace oscc::semantic {
 
             if (node.right) {
                 right_type = analyze_expression(*node.right);
+            }
+
+            if (node.op == BinaryOp::COMMA) {
+                right_type.is_null_pointer_constant = false;
+                right_type.is_const = false;
+                right_type.is_volatile = false;
+                return right_type;
             }
 
             const bool left_is_pointer = left_type.pointer_depth > 0;
@@ -644,7 +699,7 @@ namespace oscc::semantic {
                         result.bit_width = field.bit_width;
                         result.bit_offset = bit_offsets[i];
                     }
-                    if (!field.array_size) {
+                    if (!field.array_size && !field.is_flexible_array) {
                         Type result = field.type;
                         result.is_const = result.is_const || object_type.is_const;
                         result.is_volatile = result.is_volatile || object_type.is_volatile;
@@ -652,6 +707,7 @@ namespace oscc::semantic {
                         return result;
                     }
                     const_cast<MemberAccessExpr&>(node).array_size = field.array_size;
+                    const_cast<MemberAccessExpr&>(node).is_flexible_array = field.is_flexible_array;
                     auto& marked = const_cast<Expression&>(expression);
                     marked.is_array_object = true;
                     marked.array_object_type = field.type;

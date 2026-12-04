@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import random
 import subprocess
 import sys
 import tempfile
@@ -50,6 +51,32 @@ class CompilerFrontendTests(unittest.TestCase):
             result = self.run_compiler(*args)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
+
+    def test_integer_constant_arithmetic_llp64(self):
+        rng = random.Random(6123)
+        assertions = []
+        for width in (32, 64):
+            suffix = "u" if width == 32 else "ull"
+            mask = (1 << width) - 1
+            for _ in range(250):
+                a, b, shift = rng.getrandbits(width), rng.getrandbits(width), rng.randrange(width)
+                operations = [("+", (a + b) & mask), ("-", (a - b) & mask),
+                              ("*", (a * b) & mask), ("&", a & b), ("|", a | b),
+                              ("^", a ^ b), (">>", a >> shift), ("<<", (a << shift) & mask)]
+                op, expected = rng.choice(operations)
+                rhs = str(shift) if op in ("<<", ">>") else str(b) + suffix
+                assertions.append(f"static_assert(({a}{suffix} {op} {rhs}) == {expected}{suffix});")
+        for _ in range(200):
+            a, b = rng.randrange(-2147483647, 2147483648), rng.getrandbits(32)
+            expected = int((a & 0xffffffff) < b)
+            assertions.append(f"static_assert((({a}) < {b}u) == {expected});")
+        self.source.write_text("\n".join(assertions) + "\nint main() { return 0; }\n", encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_invalid_static_assert_rejected_in_all_modes(self):
+        self.assert_rejected_in_all_modes(
+            'static_assert(0, "broken"); int main() { return 0; }\n', "static assertion failed")
 
     def test_global_address_compiles_in_all_production_modes(self):
         self.source.write_text("int x; int main() { int* p = &x; return 0; }\n", encoding="utf-8")

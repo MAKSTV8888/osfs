@@ -388,38 +388,46 @@ namespace oscc::codegen {
         emit(Opcode::STORE_64);
 
         if (count || is_aggregate_type(type) || initializer.kind == ExprKind::INITIALIZER_LIST) {
-            const uint64_t bytes = uint64_t{ get_type_size(type) } * (count ? count : 1);
-            if (bytes > UINT32_MAX) {
-                _module.valid = false;
-                return;
-            }
-            const uint32_t index_slot = reserve_frame(8, 8);
-            emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
-            emit(Opcode::PUSH_CONST, 0);
-            emit(Opcode::STORE_64);
-            const int32_t loop = current_offset();
-            emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
-            emit(Opcode::LOAD_64);
-            emit(Opcode::PUSH_CONST, static_cast<int64_t>(bytes));
-            emit(Opcode::UCMP_LT_I64);
-            const size_t done = emit_jump(Opcode::JMP_IF_FALSE);
-            emit(Opcode::LOAD_LOCAL_ADDR, base_slot);
-            emit(Opcode::LOAD_64);
-            emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
-            emit(Opcode::LOAD_64);
-            emit(Opcode::ADD_I64);
-            emit(Opcode::PUSH_CONST, 0);
-            emit(Opcode::STORE_8);
-            emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
-            emit(Opcode::DUP);
-            emit(Opcode::LOAD_64);
-            emit(Opcode::PUSH_CONST, 1);
-            emit(Opcode::ADD_I64);
-            emit(Opcode::STORE_64);
-            emit(Opcode::JMP, loop);
-            patch_jump(done, current_offset());
+            zero_initializer_object(base_slot, 0, uint64_t{ get_type_size(type) } * (count ? count : 1));
         }
-        generate_initializer_entries(initializer, type, count, 0, base_slot);
+        generate_initializer_entries(initializer, type, count, 0, base_slot, true);
+    }
+
+    void BytecodeGenerator::zero_initializer_object(uint32_t base_slot, uint32_t offset, uint64_t bytes) {
+        using shared::vm::Opcode;
+        if (bytes > UINT32_MAX) {
+            _module.valid = false;
+            return;
+        }
+        const uint32_t index_slot = reserve_frame(8, 8);
+        emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
+        emit(Opcode::PUSH_CONST, 0);
+        emit(Opcode::STORE_64);
+        const int32_t loop = current_offset();
+        emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
+        emit(Opcode::LOAD_64);
+        emit(Opcode::PUSH_CONST, static_cast<int64_t>(bytes));
+        emit(Opcode::UCMP_LT_I64);
+        const size_t done = emit_jump(Opcode::JMP_IF_FALSE);
+        emit(Opcode::LOAD_LOCAL_ADDR, base_slot);
+        emit(Opcode::LOAD_64);
+        if (offset) {
+            emit(Opcode::PUSH_CONST, offset);
+            emit(Opcode::ADD_I64);
+        }
+        emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
+        emit(Opcode::LOAD_64);
+        emit(Opcode::ADD_I64);
+        emit(Opcode::PUSH_CONST, 0);
+        emit(Opcode::STORE_8);
+        emit(Opcode::LOAD_LOCAL_ADDR, index_slot);
+        emit(Opcode::DUP);
+        emit(Opcode::LOAD_64);
+        emit(Opcode::PUSH_CONST, 1);
+        emit(Opcode::ADD_I64);
+        emit(Opcode::STORE_64);
+        emit(Opcode::JMP, loop);
+        patch_jump(done, current_offset());
     }
 
     void BytecodeGenerator::generate_initializer_entries(
@@ -427,13 +435,17 @@ namespace oscc::codegen {
         oscc::frontend::Type type,
         uint32_t count,
         uint32_t offset,
-        uint32_t base_slot
+        uint32_t base_slot,
+        bool is_root
     ) {
         using namespace oscc::frontend;
         using shared::vm::Opcode;
 
         if (initializer.kind == ExprKind::INITIALIZER_LIST) {
             const auto& list = static_cast<const InitializerListExpr&>(initializer);
+            if (!is_root && !list.is_designator_wrapper && (count || is_aggregate_type(type))) {
+                zero_initializer_object(base_slot, offset, uint64_t{ get_type_size(type) } * (count ? count : 1));
+            }
             for (const auto& entry : list.entries) {
                 if (entry.value && entry.bit_width > 0) {
                     const Expression* value = entry.value.get();
@@ -476,6 +488,7 @@ namespace oscc::codegen {
         };
 
         if (count && initializer.kind == ExprKind::STRING_LITERAL) {
+            if (!is_root) zero_initializer_object(base_slot, offset, count);
             const auto& value = static_cast<const StringLiteralExpr&>(initializer).value;
             for (size_t i = 0; i < value.size() && i < count; ++i) {
                 emit_address(offset + static_cast<uint32_t>(i));

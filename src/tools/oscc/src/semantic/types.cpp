@@ -37,6 +37,14 @@ namespace oscc::semantic {
         }
     }
 
+    bool SemanticAnalyzer::has_flexible_array(oscc::frontend::Type type) const {
+        if (type.pointer_depth || type.kind != oscc::frontend::TypeKind::STRUCT) return false;
+        StructSymbol symbol{};
+        if (!lookup_struct(type.struct_name, symbol)) return false;
+        for (const auto& field : symbol.fields) if (field.is_flexible_array) return true;
+        return false;
+    }
+
     bool SemanticAnalyzer::is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const {
         if (left.array_extents != right.array_extents || left.array_pointer_depth != right.array_pointer_depth) {
             return false;

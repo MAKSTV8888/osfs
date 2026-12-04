@@ -50,6 +50,8 @@ namespace oscc::frontend {
 
         const char* binary_op_to_string(BinaryOp op) {
             switch (op) {
+            case BinaryOp::COMMA:
+                return ",";
             case BinaryOp::BIT_AND:
                 return "&";
             case BinaryOp::BIT_OR:
@@ -159,7 +161,10 @@ namespace oscc::frontend {
                     stream << "    ";
                     print_type(field.type, stream);
                     stream << " " << field.name;
-                    if (field.array_size) {
+                    if (field.is_flexible_array) {
+                        stream << "[]";
+                    }
+                    else if (field.array_size) {
                         stream << "[" << field.array_size << "]";
                     }
                     stream << "\n";
@@ -191,7 +196,10 @@ namespace oscc::frontend {
                     stream << "    ";
                     print_type(field.type, stream);
                     stream << " " << field.name;
-                    if (field.array_size) {
+                    if (field.is_flexible_array) {
+                        stream << "[]";
+                    }
+                    else if (field.array_size) {
                         stream << "[" << field.array_size << "]";
                     }
                     stream << "\n";
@@ -466,44 +474,33 @@ namespace oscc::frontend {
             break;
         }
 
+        case StmtKind::GOTO: {
+            write_indent(stream, indent);
+            stream << "Goto " << static_cast<const GotoStmt&>(statement).label << "\n";
+            break;
+        }
+        case StmtKind::LABEL: {
+            const auto& label = static_cast<const LabelStmt&>(statement);
+            write_indent(stream, indent);
+            stream << "Label " << label.label << "\n";
+            if (label.statement) print_statement(*label.statement, stream, indent + 1);
+            break;
+        }
+
+        case StmtKind::CASE_LABEL: {
+            const auto& label = static_cast<const CaseLabelStmt&>(statement);
+            write_indent(stream, indent);
+            stream << (label.value ? "Case\n" : "Default\n");
+            if (label.value) print_expression(*label.value, stream, indent + 1);
+            if (label.statement) print_statement(*label.statement, stream, indent + 1);
+            break;
+        }
         case StmtKind::SWITCH: {
             const auto& node = static_cast<const SwitchStmt&>(statement);
-
             write_indent(stream, indent);
             stream << "Switch\n";
-
-            write_indent(stream, indent + 1);
-            stream << "Condition\n";
-            if (node.condition) {
-                print_expression(*node.condition, stream, indent + 2);
-            }
-
-            for (const auto& clause : node.cases) {
-                write_indent(stream, indent + 1);
-                stream << "Case\n";
-
-                if (clause.value) {
-                    print_expression(*clause.value, stream, indent + 2);
-                }
-
-                for (const auto& stmt : clause.body) {
-                    if (stmt) {
-                        print_statement(*stmt, stream, indent + 2);
-                    }
-                }
-            }
-
-            if (node.default_clause) {
-                write_indent(stream, indent + 1);
-                stream << "Default\n";
-
-                for (const auto& stmt : node.default_clause->body) {
-                    if (stmt) {
-                        print_statement(*stmt, stream, indent + 2);
-                    }
-                }
-            }
-
+            if (node.condition) print_expression(*node.condition, stream, indent + 1);
+            if (node.body) print_statement(*node.body, stream, indent + 1);
             break;
         }
 
@@ -599,6 +596,15 @@ namespace oscc::frontend {
         case ExprKind::NULLPTR_LITERAL: {
             write_indent(stream, indent);
             stream << "NullptrLiteral\n";
+            break;
+        }
+
+        case ExprKind::ALIGNOF_EXPR: {
+            const auto& node = static_cast<const AlignofExpr&>(expression);
+            write_indent(stream, indent);
+            stream << "Alignof ";
+            print_type(node.target_type, stream);
+            stream << "\n";
             break;
         }
 

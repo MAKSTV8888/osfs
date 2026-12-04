@@ -964,6 +964,12 @@ namespace oscc::experiment {
                     return fail(error, "unsupported unary expression");
                 }
                 case ExprKind::BINARY: {
+                    const auto& comma = static_cast<const BinaryExpr&>(expression);
+                    if (comma.op == BinaryOp::COMMA) {
+                        if (!comma.left || !comma.right || !lower_expression(*comma.left, error)) return false;
+                        emit(Opcode::POP);
+                        return lower_expression(*comma.right, error);
+                    }
                     const auto& binary = static_cast<const BinaryExpr&>(expression);
                     if (!binary.left || !binary.right) {
                         return fail(error, "missing binary operand");

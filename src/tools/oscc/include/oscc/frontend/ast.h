@@ -127,6 +127,7 @@ namespace oscc::frontend {
         STRING_LITERAL,
         NULLPTR_LITERAL,
         SIZEOF_EXPR,
+        ALIGNOF_EXPR,
         IDENTIFIER,
         BINARY,
         UNARY,
@@ -146,6 +147,7 @@ namespace oscc::frontend {
         uint32_t line;
         uint32_t column;
         Type resolved_type;
+        bool has_resolved_type = false;
         bool is_array_object = false;
         Type array_object_type{};
 
@@ -169,6 +171,11 @@ namespace oscc::frontend {
     };
 
     struct InitializerListExpr : Expression {
+        // Parser-created wrapper for a multi-step designator, not source braces.
+        bool is_designator_path = false;
+        // Retained after normalization: this wrapper does not initialize the
+        // whole subobject and must not clear siblings selected elsewhere.
+        bool is_designator_wrapper = false;
         std::vector<InitializerEntry> entries;
         InitializerListExpr(uint32_t ln, uint32_t col) : Expression(ExprKind::INITIALIZER_LIST, ln, col) {}
     };
@@ -218,6 +225,12 @@ namespace oscc::frontend {
         }
     };
 
+    struct AlignofExpr : Expression {
+        Type target_type;
+        AlignofExpr(Type type, uint32_t ln, uint32_t col)
+            : Expression(ExprKind::ALIGNOF_EXPR, ln, col), target_type(std::move(type)) {}
+    };
+
     // Character literal: 'a'
     struct CharLiteralExpr : Expression {
         char value;
@@ -259,7 +272,7 @@ namespace oscc::frontend {
     // Binary operators
     enum class BinaryOp {
         ADD, SUB, MUL, DIV, MOD, EQ, NEQ, LT, GT, LTE, GTE, AND, OR,
-        BIT_AND, BIT_OR, BIT_XOR, SHIFT_LEFT, SHIFT_RIGHT
+        BIT_AND, BIT_OR, BIT_XOR, SHIFT_LEFT, SHIFT_RIGHT, COMMA
     };
 
     // Compound assignments retain the lvalue for single evaluation.
@@ -329,6 +342,7 @@ namespace oscc::frontend {
         std::string member;
         // Populated by semantic analysis for an array member, before decay.
         uint32_t array_size = 0;
+        bool is_flexible_array = false;
         // Resolved storage-unit bit position; -1 means an ordinary member.
         int32_t bit_width = -1;
         uint32_t bit_offset = 0;
@@ -439,6 +453,9 @@ namespace oscc::frontend {
         CONTINUE,
         FOR,
         RETURN,
+        GOTO,
+        LABEL,
+        CASE_LABEL,
         SWITCH
     };
 
@@ -578,32 +595,34 @@ namespace oscc::frontend {
         }
     };
 
-    // Single case clause in a switch statement
-    struct CaseClause {
-        ExprPtr value;
-        std::vector<StmtPtr> body;
-        uint32_t line;
-        uint32_t column;
+    struct GotoStmt : Statement {
+        std::string label;
+        GotoStmt(std::string name, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::GOTO, ln, col), label(std::move(name)) {}
     };
 
-    // Switch statement: switch (expr) { case ...: ... }
+    struct LabelStmt : Statement {
+        std::string label;
+        StmtPtr statement;
+        LabelStmt(std::string name, StmtPtr body, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::LABEL, ln, col), label(std::move(name)), statement(std::move(body)) {}
+    };
+
+    // A case label can occur anywhere within the closest enclosing switch.
+    struct CaseLabelStmt : Statement {
+        ExprPtr value; // null for default
+        int64_t constant_value;
+        StmtPtr statement;
+        CaseLabelStmt(ExprPtr v, int64_t constant, StmtPtr body, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::CASE_LABEL, ln, col), value(std::move(v)),
+              constant_value(constant), statement(std::move(body)) {}
+    };
+
     struct SwitchStmt : Statement {
         ExprPtr condition;
-        std::vector<CaseClause> cases;
-        std::unique_ptr<CaseClause> default_clause;
-
-        SwitchStmt(
-            ExprPtr cond,
-            std::vector<CaseClause> c,
-            std::unique_ptr<CaseClause> def,
-            uint32_t ln,
-            uint32_t col
-        )
-            : Statement(StmtKind::SWITCH, ln, col),
-            condition(std::move(cond)),
-            cases(std::move(c)),
-            default_clause(std::move(def)) {
-        }
+        StmtPtr body;
+        SwitchStmt(ExprPtr cond, StmtPtr stmt, uint32_t ln, uint32_t col)
+            : Statement(StmtKind::SWITCH, ln, col), condition(std::move(cond)), body(std::move(stmt)) {}
     };
 
     // ==================== TOP LEVEL ====================
@@ -645,6 +664,7 @@ namespace oscc::frontend {
         std::string name;
         uint32_t array_size = 0;
         int32_t bit_width = -1;
+        bool is_flexible_array = false;
     };
 
     // Struct type definition

@@ -153,6 +153,7 @@ namespace oscc::frontend {
             { "break",    TokenType::BREAK },
             { "continue", TokenType::CONTINUE },
             { "return",   TokenType::RETURN },
+            { "goto",     TokenType::GOTO },
             { "switch",   TokenType::SWITCH },
             { "case",     TokenType::CASE },
             { "default",  TokenType::DEFAULT },
@@ -162,6 +163,8 @@ namespace oscc::frontend {
             { "false",    TokenType::FALSE },
             { "nullptr",  TokenType::NULLPTR },
             { "sizeof",   TokenType::SIZEOF },
+            { "alignof",  TokenType::ALIGNOF },
+            { "static_assert", TokenType::STATIC_ASSERT },
         };
 
         for (const auto& keyword : keywords) {

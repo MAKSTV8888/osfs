@@ -139,7 +139,15 @@ namespace oscc::target {
                 members.reserve(fields->size());
                 size_t result_depth = 1;
                 std::unordered_set<std::string> member_names;
-                for (const auto& field : *fields) {
+                for (size_t field_index = 0; field_index < fields->size(); ++field_index) {
+                    const auto& field = (*fields)[field_index];
+                    if (field.is_flexible_array) {
+                        bool previous_named = false;
+                        for (size_t i = 0; i < field_index; ++i)
+                            if (!(*fields)[i].name.empty()) previous_named = true;
+                        if (kind != TypeKind::STRUCT || field_index + 1 != fields->size() || !previous_named)
+                            return fail(error, "flexible array must be last in a nonempty struct");
+                    }
                     if (!field.name.empty() && !member_names.insert(field.name).second) {
                         return fail(error, "duplicate aggregate member: " + field.name);
                     }
@@ -162,6 +170,13 @@ namespace oscc::target {
                                 error
                             )) {
                             return false;
+                        }
+                        if (field.type.kind == TypeKind::STRUCT) {
+                            const auto nested_def = _structs.find(field.type.struct_name);
+                            if (nested_def != _structs.end())
+                                for (const auto& nested_field : nested_def->second->fields)
+                                    if (nested_field.is_flexible_array)
+                                        return fail(error, "aggregate containing a flexible array cannot be a member");
                         }
                         result_depth = std::max(result_depth, nested_depth + 1);
                         member = { nested.size, nested.alignment };
@@ -205,6 +220,10 @@ namespace oscc::target {
                             return fail(error, "array field size overflow");
                         }
                         member.size *= field.array_size;
+                    }
+                    if (field.is_flexible_array) {
+                        member.size = 0;
+                        member.flexible = true;
                     }
                     members.push_back(member);
                 }

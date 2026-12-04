@@ -558,8 +558,14 @@ int main() {
         "int main() { return 0xffffffffffffffffULL; }",
         Stage::Unsupported
     );
+    value("comma expression sequencing", "int main() { int x = 0; return (x = 40, x + 2); }", 42);
+    rejected("flexible array unsupported in experimental VM64",
+        "struct S { int n; int a[]; }; int main() { return sizeof(struct S); }", Stage::Unsupported);
+    rejected("goto unsupported in experimental VM64", "int main() { goto done; done: return 42; }", Stage::Unsupported);
+    rejected("switch unsupported in experimental VM64", "int main() { switch (1) { case 1: return 42; } return 0; }", Stage::Unsupported);
+    rejected("alignof unsupported in experimental VM64", "int main() { return alignof(int); }", Stage::Unsupported);
     rejected("unknown token", "int main() { return @1; }", Stage::Lexer);
-    rejected("parser error", "int main() { return ; ; }", Stage::Parser);
+    rejected("parser error", "int main() { return 1 + ; }", Stage::Parser);
     rejected("semantic error", "int main() { return missing; }", Stage::Semantic);
     rejected("missing main", "int helper() { return 1; }", Stage::Unsupported);
     std::fill(memory.begin(), memory.end(), uint8_t{ 0xcd });

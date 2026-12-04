@@ -23,6 +23,7 @@ namespace oscc::codegen {
 
         struct LoopContext {
             int32_t continue_target;
+            bool is_switch = false;
             std::vector<size_t> break_jumps;
             std::vector<size_t> continue_jumps;
         };
@@ -73,8 +74,10 @@ namespace oscc::codegen {
         // Consumes an object address, zeroes it and applies a validated initializer.
         void generate_initializer(const oscc::frontend::Expression& initializer,
             oscc::frontend::Type type, uint32_t count);
+        void zero_initializer_object(uint32_t base_slot, uint32_t offset, uint64_t bytes);
         void generate_initializer_entries(const oscc::frontend::Expression& initializer,
-            oscc::frontend::Type type, uint32_t count, uint32_t offset, uint32_t base_slot);
+            oscc::frontend::Type type, uint32_t count, uint32_t offset, uint32_t base_slot,
+            bool is_root = false);
 
         // Generates a condition value normalized to 0 or 1
         void generate_condition(const oscc::frontend::Expression& expression);
@@ -198,6 +201,9 @@ namespace oscc::codegen {
         uint32_t _local_memory_top;
 
         std::vector<LoopContext> _loops;
+        std::vector<std::unordered_map<const oscc::frontend::CaseLabelStmt*, size_t>> _switch_dispatch;
+        std::unordered_map<std::string, int32_t> _labels;
+        std::vector<std::pair<std::string, size_t>> _goto_jumps;
         std::vector<std::string> _string_table;
         std::unordered_map<std::string, StructLayout> _struct_layouts;
         std::unordered_map<std::string, int64_t> _enum_constants;

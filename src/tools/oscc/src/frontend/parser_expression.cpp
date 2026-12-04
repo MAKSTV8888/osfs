@@ -11,7 +11,16 @@
 namespace oscc::frontend {
 
     ExprPtr Parser::parse_expression() {
-        return parse_assignment();
+        ExprPtr expression = parse_assignment();
+        while (expression && check(TokenType::COMMA)) {
+            const uint32_t line = _current_token.line;
+            const uint32_t column = _current_token.column;
+            advance();
+            ExprPtr right = parse_assignment();
+            if (!right) return nullptr;
+            expression = std::make_unique<BinaryExpr>(BinaryOp::COMMA, std::move(expression), std::move(right), line, column);
+        }
+        return expression;
     }
 
     ExprPtr Parser::parse_assignment() {
@@ -326,6 +335,18 @@ namespace oscc::frontend {
     }
 
     ExprPtr Parser::parse_unary() {
+        if (check(TokenType::ALIGNOF)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            advance();
+            if (!expect(TokenType::LPAREN) || !is_current_type_start()) {
+                add_error("alignof requires a type", _current_token.line, _current_token.column);
+                return nullptr;
+            }
+            Type type = parse_type();
+            if (!parse_array_extents(type) || !expect(TokenType::RPAREN)) return nullptr;
+            return std::make_unique<AlignofExpr>(type, line, column);
+        }
+
         if (check(TokenType::SIZEOF)) {
             const uint32_t line = _current_token.line;
             const uint32_t column = _current_token.column;
@@ -508,7 +529,7 @@ namespace oscc::frontend {
                 std::vector<ExprPtr> arguments;
                 if (!check(TokenType::RPAREN)) {
                     while (true) {
-                        auto argument = parse_expression();
+                        auto argument = parse_assignment();
                         if (!argument) {
                             return nullptr;
                         }
@@ -725,7 +746,7 @@ namespace oscc::frontend {
 
                 if (!check(TokenType::RPAREN)) {
                     while (true) {
-                        ExprPtr argument = parse_expression();
+                        ExprPtr argument = parse_assignment();
                         if (!argument) {
                             return nullptr;
                         }
@@ -793,7 +814,7 @@ namespace oscc::frontend {
         const uint32_t column = _current_token.column;
         advance();
 
-        ExprPtr then_expr = parse_ternary();
+        ExprPtr then_expr = parse_expression();
         if (!then_expr) {
             return nullptr;
         }

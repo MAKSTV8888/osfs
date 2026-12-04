@@ -218,18 +218,97 @@ int run_struct_tests() {
         "zero array field bound rejected",
         compile_and_run("struct S { int a[0]; }; int main() { return 0; }").status == RunStatus::ParseError
     );
-    check(
-        "flexible array field rejected",
-        compile_and_run("struct S { int a[]; }; int main() { return 0; }").status == RunStatus::ParseError
-    );
+    check("brace elision initializes nested arrays and struct fields", compile_and_run(R"(
+        struct S { int a[2]; int b; }; int main() { struct S s = {10, 20, 12};
+            int m[2][2] = {1, 2, 3, 4}; return s.a[0] + s.a[1] + s.b + m[0][0] - 1; }
+    )") == 42);
+    check("brace elision handles nested aggregates mixed with explicit braces", compile_and_run(R"(
+        struct Pair { int a; int b; }; struct S { struct Pair p[2]; int n; };
+        int main() { struct S s = {{ {1, 2}, 3, 4 }, 32};
+            return s.p[0].a + s.p[0].b + s.p[1].a + s.p[1].b + s.n; }
+    )") == 42);
+    check("brace elision stops at enclosing designator", compile_and_run(R"(
+        struct S { int a[2]; int b; }; int main() { struct S s = { 20, .b = 22 };
+            return s.a[0] + s.a[1] + s.b; }
+    )") == 42);
+    check("array designator followed by elided row elements", compile_and_run(R"(
+        int main() { int a[2][2] = { [1] = 20, 22 }; return a[1][0] + a[1][1]; }
+    )") == 42);
+    check("aggregate expression remains a whole subobject initializer", compile_and_run(R"(
+        struct Pair { int a; int b; }; struct S { struct Pair p; int n; };
+        int main() { struct Pair p = {20, 21}; struct S s = {p, 1}; return s.p.a + s.p.b + s.n; }
+    )") == 42);
+    check("nested field designator continues within subobject", compile_and_run(R"(
+        struct P { int x; int y; }; struct S { struct P p; int z; };
+        int main() { struct S s = { .p.x = 10, 20, 12 }; return s.p.x + s.p.y + s.z; }
+    )") == 42);
+    check("nested designator to array gathers elided children", compile_and_run(R"(
+        struct P { int a[2]; int y; }; struct S { struct P p; int z; };
+        int main() { struct S s = { .p.a = 10, 20, 5, 7 }; return s.p.a[0] + s.p.a[1] + s.p.y + s.z; }
+    )") == 42);
+    check("nested continuation leaves union for next struct field", compile_and_run(R"(
+        struct P { int a; int b; }; union U { struct P p; long long x; };
+        struct S { union U u; int z; };
+        int main() { struct S s = { .u.p.a = 10, 20, 12 }; return s.u.p.a + s.u.p.b + s.z; }
+    )") == 42);
+    check("braced struct replacement resets omitted fields", compile_and_run(R"(
+        struct P { int a; int b; }; struct S { struct P p; int z; };
+        int main() { struct S s = { .p = {1, 20}, .z = 12, .p = {30} };
+            return s.p.a + s.p.b + s.z; }
+    )") == 42);
+    check("nested bit-field designators retain offsets", compile_and_run(R"(
+        struct P { unsigned int a:4; unsigned int b:4; }; struct S { struct P p; int z; };
+        int main() { struct S s = { .p.a = 4, 8, 30 }; return s.p.a + s.p.b + s.z; }
+    )") == 42);
+    check("nested designated initialization preserves source evaluation order", compile_and_run(R"(
+        int counter; int next() { counter += 1; return counter; }
+        struct P { int a; int b; }; struct S { struct P p; int x; };
+        int main() { struct S s = { .p.a = next(), next(), next() };
+            return s.p.a * 10 + s.p.b * 10 + s.x * 4; }
+    )") == 42);
+    check("brace elision rejects too many scalar initializers", compile_and_run(R"(
+        struct S { int a[2]; }; int main() { struct S s = {1, 2, 3}; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("flexible array member layout and access", compile_and_run(R"(
+        struct S { int n; int a[]; }; int main() { long long space[4];
+            struct S* p = (struct S*)space; p->n = 2; p->a[0] = 20; p->a[1] = 22;
+            return sizeof(struct S) == 4 ? p->a[0] + p->a[1] : 0; }
+    )") == 42);
+    check("flexible array cannot appear before final field", compile_and_run(R"(
+        struct S { int n; int a[]; int b; }; int main() { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("flexible array cannot be the only named field", compile_and_run(R"(
+        struct S { int a[]; }; int main() { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("union cannot contain flexible array", compile_and_run(R"(
+        union U { int n; int a[]; }; int main() { return 0; }
+    )").status == RunStatus::SemanticError);
+    check("sizeof flexible array member is rejected", compile_and_run(R"(
+        struct S { int n; int a[]; }; int main() { struct S s; return sizeof(s.a); }
+    )").status == RunStatus::SemanticError);
+    check("flexible array member cannot be initialized", compile_and_run(R"(
+        struct S { int n; int a[]; }; int main() { struct S s = {1, {2}}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("array element containing a flexible array is rejected", compile_and_run(R"(
+        struct S { int n; int a[]; }; int main() { struct S array[2]; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("flexible array can have multidimensional element type", compile_and_run(R"(
+        struct S { int n; int a[][2]; }; int main() { long long buf[4]; struct S* p = (struct S*)buf;
+            p->a[1][0] = 42; return p->a[1][0]; }
+    )") == 42);
+    check("struct containing flexible array cannot be a member", compile_and_run(R"(
+        struct S { int n; int a[]; }; struct Outer { struct S s; }; int main() { return 0; }
+    )").status == RunStatus::SemanticError);
+
     check(
         "multidimensional array fields supported",
         compile_and_run("struct S { int a[2][3]; }; int main() { S s; s.a[1][2] = 42; return s.a[1][2]; }") ==
             42
     );
     check(
-        "expression bound array fields rejected",
-        compile_and_run("struct S { int a[1+2]; }; int main() { return 0; }").status == RunStatus::ParseError
+        "expression bound array fields accepted",
+        compile_and_run("struct S { int a[1+2]; }; int main() { return sizeof(struct S); }") == 12
     );
     check(
         "oversized array field layout rejected",
@@ -1127,10 +1206,10 @@ int run_struct_tests() {
             int x; struct Bits { int a:(1 || x); }; int main() { return 0; }
         )").status == RunStatus::ParseError);
 
-    check("unsupported unsigned bit-field width expression is rejected",
+    check("unsigned bit-field width follows usual conversions",
         compile_and_run(R"(
-            struct Bits { int a:(1u < -1); }; int main() { return 0; }
-        )").status == RunStatus::ParseError);
+            struct Bits { int a:(1u < -1); }; int main() { return sizeof(struct Bits); }
+        )") == 4);
 
     check("aggregate assignment rejects nested const members", compile_and_run(R"(
         struct Inner { const int x; }; struct Outer { struct Inner inner; };

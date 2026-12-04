@@ -4,6 +4,64 @@
 namespace oscc::frontend {
 
     StmtPtr Parser::parse_statement() {
+        if (check(TokenType::TYPEDEF)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            if (!parse_typedef()) return nullptr;
+            return std::make_unique<ExprStmt>(nullptr, line, column);
+        }
+        if (check(TokenType::STATIC_ASSERT)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            if (!parse_static_assert()) return nullptr;
+            return std::make_unique<ExprStmt>(nullptr, line, column);
+        }
+        if (check(TokenType::SEMICOLON)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            advance();
+            return std::make_unique<ExprStmt>(nullptr, line, column);
+        }
+        if (check(TokenType::IDENTIFIER) && _token_index < _tokens.size() &&
+            _tokens[_token_index].type == TokenType::COLON) {
+            const std::string name = _current_token.value;
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            advance();
+            advance();
+            StmtPtr body = parse_statement();
+            if (!body) return nullptr;
+            return std::make_unique<LabelStmt>(name, std::move(body), line, column);
+        }
+        if (check(TokenType::CASE) || check(TokenType::DEFAULT)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            const bool is_default = check(TokenType::DEFAULT);
+            advance();
+            ExprPtr value;
+            int64_t constant_value = 0;
+            if (!is_default) {
+                value = parse_ternary();
+                if (!value || !evaluate_integer_constant(*value, constant_value)) {
+                    add_error("case requires an integer constant expression", line, column);
+                    return nullptr;
+                }
+            }
+            if (!expect(TokenType::COLON)) return nullptr;
+            // Preserve the existing extension permitting a label at the end of a block.
+            StmtPtr body;
+            if (check(TokenType::RBRACE)) body = std::make_unique<ExprStmt>(nullptr, line, column);
+            else body = parse_statement();
+            if (!body) return nullptr;
+            return std::make_unique<CaseLabelStmt>(std::move(value), constant_value, std::move(body), line, column);
+        }
+        if (check(TokenType::GOTO)) {
+            const uint32_t line = _current_token.line, column = _current_token.column;
+            advance();
+            if (!check(TokenType::IDENTIFIER)) {
+                add_error("expected label after goto", _current_token.line, _current_token.column);
+                return nullptr;
+            }
+            const std::string name = _current_token.value;
+            advance();
+            if (!expect(TokenType::SEMICOLON)) return nullptr;
+            return std::make_unique<GotoStmt>(name, line, column);
+        }
         if (check(TokenType::LBRACE)) {
             return parse_block_statement();
         }
@@ -48,6 +106,7 @@ namespace oscc::frontend {
     }
 
     std::unique_ptr<BlockStmt> Parser::parse_block_statement() {
+        ConstantScope scope(*this);
         const uint32_t line = _current_token.line;
         const uint32_t column = _current_token.column;
 
@@ -132,6 +191,12 @@ namespace oscc::frontend {
                 return nullptr;
             }
 
+            if (!_constant_shadow_scopes.empty()) {
+                if (_local_type_scopes.back().count(name))
+                    add_error("variable conflicts with typedef in this scope", line, column);
+                _constant_shadow_scopes.back().insert(name);
+                _constant_object_scopes.back()[name] = fp_type;
+            }
             ExprPtr initializer;
 
             if (match(TokenType::ASSIGN)) {
@@ -166,20 +231,7 @@ namespace oscc::frontend {
                     inferred_array = true;
                 }
                 else {
-                    int64_t bits = 0;
-                    Type literal_type{};
-                    if (!check(TokenType::INT_LITERAL) ||
-                        !parse_integer_literal(_current_token.value, bits, literal_type) ||
-                        std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                        add_error(
-                            "array size must be positive and in range",
-                            _current_token.line,
-                            _current_token.column
-                        );
-                        return nullptr;
-                    }
-                    array_size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
-                    advance();
+                    if (!parse_fixed_array_bound(array_size)) return nullptr;
                 }
                 if (!expect(TokenType::RBRACKET)) {
                     return nullptr;
@@ -187,6 +239,14 @@ namespace oscc::frontend {
                 if (!parse_array_extents(type)) {
                     return nullptr;
                 }
+            }
+            if (!_constant_shadow_scopes.empty()) {
+                if (_local_type_scopes.back().count(name))
+                    add_error("variable conflicts with typedef in this scope", name_line, name_column);
+                _constant_shadow_scopes.back().insert(name);
+                Type object = type;
+                if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
+                _constant_object_scopes.back()[name] = object;
             }
             ExprPtr initializer;
             if (match(TokenType::ASSIGN)) {
@@ -196,12 +256,14 @@ namespace oscc::frontend {
                 }
             }
             if (inferred_array) {
-                array_size = initializer ? infer_array_bound(*initializer) : 0;
+                array_size = initializer ? infer_array_bound(*initializer, type) : 0;
                 if (!array_size) {
                     add_error("array requires an inferable bound", name_line, name_column);
                     return nullptr;
                 }
             }
+            if (inferred_array && !_constant_object_scopes.empty())
+                _constant_object_scopes.back()[name].array_extents.front() = array_size;
             declarations.push_back(
                 std::make_unique<VarDeclStmt>(
                     type,
@@ -364,6 +426,7 @@ namespace oscc::frontend {
     }
 
     StmtPtr Parser::parse_for_statement() {
+        ConstantScope scope(*this);
         const uint32_t line = _current_token.line;
         const uint32_t column = _current_token.column;
 
@@ -460,123 +523,13 @@ namespace oscc::frontend {
     }
 
     StmtPtr Parser::parse_switch_statement() {
-        const uint32_t line = _current_token.line;
-        const uint32_t column = _current_token.column;
-
-        if (!expect(TokenType::SWITCH)) {
-            return nullptr;
-        }
-
-        if (!expect(TokenType::LPAREN)) {
-            return nullptr;
-        }
-
+        const uint32_t line = _current_token.line, column = _current_token.column;
+        if (!expect(TokenType::SWITCH) || !expect(TokenType::LPAREN)) return nullptr;
         ExprPtr condition = parse_expression();
-        if (!condition) {
-            return nullptr;
-        }
-
-        if (!expect(TokenType::RPAREN)) {
-            return nullptr;
-        }
-
-        if (!expect(TokenType::LBRACE)) {
-            return nullptr;
-        }
-
-        std::vector<CaseClause> cases;
-        std::unique_ptr<CaseClause> default_clause;
-
-        while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
-            if (check(TokenType::FILE_END)) {
-                advance();
-                continue;
-            }
-
-            if (match(TokenType::CASE)) {
-                const uint32_t case_line = _current_token.line;
-                const uint32_t case_column = _current_token.column;
-
-                ExprPtr value = parse_expression();
-                if (!value) {
-                    return nullptr;
-                }
-
-                if (!expect(TokenType::COLON)) {
-                    return nullptr;
-                }
-
-                std::vector<StmtPtr> body;
-
-                while (!check(TokenType::CASE) && !check(TokenType::DEFAULT) && !check(TokenType::RBRACE) &&
-                       !check(TokenType::END_OF_FILE)) {
-                    if (check(TokenType::FILE_END)) {
-                        advance();
-                        continue;
-                    }
-
-                    StmtPtr stmt = parse_statement();
-                    if (!stmt) {
-                        return nullptr;
-                    }
-
-                    body.push_back(std::move(stmt));
-                }
-
-                CaseClause clause{};
-                clause.value = std::move(value);
-                clause.body = std::move(body);
-                clause.line = case_line;
-                clause.column = case_column;
-
-                cases.push_back(std::move(clause));
-                continue;
-            }
-
-            if (match(TokenType::DEFAULT)) {
-                const uint32_t def_line = _current_token.line;
-                const uint32_t def_column = _current_token.column;
-
-                if (!expect(TokenType::COLON)) {
-                    return nullptr;
-                }
-
-                std::vector<StmtPtr> body;
-
-                while (!check(TokenType::CASE) && !check(TokenType::DEFAULT) && !check(TokenType::RBRACE) &&
-                       !check(TokenType::END_OF_FILE)) {
-                    if (check(TokenType::FILE_END)) {
-                        advance();
-                        continue;
-                    }
-
-                    StmtPtr stmt = parse_statement();
-                    if (!stmt) {
-                        return nullptr;
-                    }
-
-                    body.push_back(std::move(stmt));
-                }
-
-                default_clause = std::make_unique<CaseClause>();
-                default_clause->value = nullptr;
-                default_clause->body = std::move(body);
-                default_clause->line = def_line;
-                default_clause->column = def_column;
-                continue;
-            }
-
-            add_error("expected 'case' or 'default' in switch", _current_token.line, _current_token.column);
-            return nullptr;
-        }
-
-        if (!expect(TokenType::RBRACE)) {
-            return nullptr;
-        }
-
-        return std::make_unique<SwitchStmt>(
-            std::move(condition), std::move(cases), std::move(default_clause), line, column
-        );
+        if (!condition || !expect(TokenType::RPAREN)) return nullptr;
+        StmtPtr body = parse_statement();
+        if (!body) return nullptr;
+        return std::make_unique<SwitchStmt>(std::move(condition), std::move(body), line, column);
     }
 
 } // namespace oscc::frontend

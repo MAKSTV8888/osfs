@@ -133,7 +133,7 @@ namespace oscc::experiment {
                 members.reserve(fields->size());
                 size_t result_depth = 1;
                 for (const auto& field : *fields) {
-                    if (field.array_size) {
+                    if (field.array_size || field.is_flexible_array || !field.type.array_extents.empty()) {
                         return fail(error, "array fields are not supported by experimental VM64");
                     }
                     // The frontend does not yet model or validate enum

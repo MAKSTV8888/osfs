@@ -6,6 +6,23 @@ Baseline: `26b93de`; актуальную ревизию и изменения �
 Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 в GitHub Actions. См. `BUILD.md` и `VM64_EXPERIMENT.md`.
 
+> **Языковой блок после v0.9.8 в работе, до v1 ещё не завершён.** Добавлены
+> comma, goto/labels, `alignof`, `static_assert`, typed LLP64 integer
+> constant expressions, switch/fallthrough и case/default внутри вложенных
+> операторов, ограниченные forward declarations, block typedef и flexible
+> array members. Частично поддержаны `sizeof(expr)` в ICE, brace elision,
+> continuation после вложенных designators и вывод размеров многомерных
+> массивов, включая смешанные скобки и строки. При повторной инициализации
+> вложенного объекта списком пропущенные элементы обнуляются.
+> `sizeof` поддерживает не все выражения; для массивов структур с выводом
+> границы часть elision и вложенных designators отклоняется, а не вычисляет
+> неверный размер. Полные области типов/declarators, остальные случаи
+> инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
+> switch, alignof и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
+> Windows/MASM для этого блока ещё не проверены. Старое описание ниже относится
+> к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
+> атомики согласуются отдельно вместе с моделью ОС.
+
 v0.9.8: расширены проверенные правила типов и преобразований; подробности и
 ограничения — в [VERSIONS.md](VERSIONS.md). `defer` по решению владельца
 отложен как идея и в этот этап не входит.
@@ -61,8 +78,9 @@ C++20 / MSVC v143, x64.
   Поддерживаются многомерные массивы и поля с положительными literal bounds,
   указатели на массивы, параметры-массивы и вложенные списки инициализации с
   designators. CPOB v12 учитывает размеры в ABI-дескрипторах и private linkage.
-  VLA и flexible array members не реализованы; отсутствуют constant expressions
-  в границах, полная обработка всех declarators и brace elision. Квалификаторы
+  В v0.9.8 VLA и flexible array members ещё не были реализованы; отсутствовали
+  constant expressions в границах и brace elision. Полная обработка всех
+  declarators остаётся незавершённой. Квалификаторы
   элементов-указателей и доступ через const aggregate ограничены.
   Старый 32-битный syscall запрещён при памяти свыше 4 ГиБ;
   новый интерфейс host не определён. Цель — MSVC x64 / LLP64 (D-0012).

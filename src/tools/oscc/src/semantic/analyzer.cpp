@@ -19,6 +19,7 @@ namespace oscc::semantic {
         reset();
 
         _current_file = file;
+        _program = &program;
 
         collect_functions(program);
         collect_structs(program);
@@ -46,6 +47,10 @@ namespace oscc::semantic {
                 continue;
             }
 
+            if ((global->array_size || (!global->type.array_extents.empty() && !global->type.array_pointer_depth)) &&
+                has_flexible_array(global->type)) {
+                report_error("array element cannot contain a flexible array member", global->line, global->column);
+            }
             if (!_allow_extended_aggregates && (global->array_size || is_aggregate_type(global->type))) {
                 const uint64_t bytes = uint64_t{ compute_type_size(global->type) } *
                                        (global->array_size ? global->array_size : 1);
@@ -140,12 +145,15 @@ namespace oscc::semantic {
 
     void SemanticAnalyzer::reset() {
         _current_file.clear();
+        _program = nullptr;
         _errors.clear();
 
         _current_return_type = oscc::frontend::Type{ oscc::frontend::TypeKind::VOID };
         _has_current_function = false;
         _current_function = nullptr;
         _loop_depth = 0;
+        _switch_depth = 0;
+        _switch_labels.clear();
 
         _functions.clear();
         _scopes.clear();

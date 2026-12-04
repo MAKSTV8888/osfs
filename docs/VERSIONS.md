@@ -362,3 +362,29 @@ Linux Debug и ASan/UBSan CTest — 10/10, compiler suite — 876/0 в рабо�
 [CI 47325923533](https://github.com/MAKSTV8888/osfs/actions/runs/47325923533)
 прошёл Linux/reference и Windows/MSVC/MASM на `9dc55e8`, без этих локальных
 изменений. Индивидуальный аудит форматирования всех файлов после v0.9.5 не завершён.
+
+## Языковой блок после v0.9.8 — промежуточный результат
+
+**Статус: в работе, не v1.** Нумерация следующего библиотечного этапа не
+меняется. Добавлены comma, goto и labels, `alignof`, `static_assert`,
+целочисленные constant expressions с типами LLP64 для границ, enum,
+bit-fields, case, designators и null pointer constants; switch сохраняет
+порядок и fallthrough и допускает case/default внутри вложенных операторов.
+Добавлены ограниченные forward aggregate declarations, block typedef и
+flexible array members, частичные brace elision, вложенные designators и
+вывод размеров многомерных массивов. Списки, повторно инициализирующие
+подобъект, обнуляют пропущенные элементы; отдельные nested designators не
+стирают соседние подобъекты. Проверены прямая и раздельная сборка.
+
+**Проверка:** Linux Debug и ASan/UBSan CTest 10/10, compiler suite 994/0
+на рабочем дереве с ранее существовавшими пользовательскими правками;
+детерминированные проверки LLP64 ICE и отдельные примеры switch/initializers
+сверены с GCC. Windows/MSVC/MASM для этого блока ещё не проверены.
+
+**Границы:** это не полная C-совместимость. `sizeof(expr)` в constant
+expressions поддерживает ограниченное подмножество выражений; inferred arrays
+структур с elided или вложенными designators пока диагностируются, а не
+выводятся. Остаются сложные declarators и области типов, compound literals,
+остальные initializer/UTF-8 случаи и библиотечный этап. Experimental VM64
+явно отклоняет goto, switch, alignof и flexible arrays. VLA и `defer`
+отложены. OSVM v5, OSAP v3 и CPOB v12 в данном блоке не менялись.

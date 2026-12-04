@@ -97,6 +97,17 @@ int run_pointer_tests() {
         int main() { int x = 41; (void)x++; return x; }
     )") == 42);
 
+    check("integer constant expressions equal to zero are null pointer constants", compile_and_run(R"(
+        enum E { ZERO = 0 }; int main() { int* p = 2 - 2; p = ZERO;
+            if (p != (int)(sizeof(int) - 4)) return 0; return 42; }
+    )") == 42);
+    check("sizeof unevaluated object participates in null pointer ICE", compile_and_run(R"(
+        int main() { int value = 1; int* p = sizeof(value) - sizeof(int); return p == 0 ? 42 : 0; }
+    )") == 42);
+    check("nonconstant zero expression is not a null pointer constant", compile_and_run(R"(
+        int main() { int x = 0; int* p = x; return 0; }
+    )").status == RunStatus::SemanticError);
+
     // ---- Pointer Arithmetic ----
     std::cout << "\n-- Pointer Arithmetic --\n";
 

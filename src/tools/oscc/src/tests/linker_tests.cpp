@@ -141,6 +141,93 @@ namespace {
 
 int run_linker_tests() {
     std::cout << "\n=== Linker Tests ===\n\n";
+    check("linked goto comma and switch retain control flow", [] {
+        auto a = compile_module(R"(
+            long long wide(void) { return 4294967296; }
+        )");
+        auto b = compile_module(R"(
+            long long wide(void);
+            int main() { int x = 0; goto start; again: x += 21; start:
+                switch (wide()) { case 4294967296: if (x < 42) goto again; break;
+                    default: x = 1; } return (x += 1, x - 1); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked brace-elided aggregate initializer", [] {
+        auto a = compile_module(R"(
+            struct S { int a[2]; int b; }; int get(struct S s) { return s.a[0] + s.a[1] + s.b; }
+        )");
+        auto b = compile_module(R"(
+            struct S { int a[2]; int b; }; int get(struct S s);
+            int main() { struct S s = {10, 20, 12}; return get(s); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked global nested designator continuation", [] {
+        auto a = compile_module(R"(
+            struct P { int x; int y; }; struct S { struct P p; int z; };
+            struct S s = { .p.x = 10, 20, 12 }; int get(void) { return s.p.x + s.p.y + s.z; }
+        )");
+        auto b = compile_module("int get(void); int main() { return get(); }");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked global nested initializer replacement", [] {
+        auto a = compile_module(R"(
+            int a[2][2] = { [0] = {1, 20}, [0] = {42} };
+            int get(void) { return a[0][0] + a[0][1]; }
+        )");
+        auto b = compile_module("int get(void); int main() { return get(); }");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked flexible array by-value ABI", [] {
+        auto a = compile_module(R"(
+            struct S { int n; int a[]; }; int get(struct S p) { return p.n; }
+        )");
+        auto b = compile_module(R"(
+            struct S { int n; int a[]; }; int get(struct S p);
+            int main() { struct S s = {42}; return get(s); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("preprocessed and linked UTF-8 string retains bytes", [] {
+        const std::string text = "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82";
+        write_test_file("utf8.c", "int main() { __syscall(1, \"" + text + "\"); return 42; }");
+        auto a = compile_preprocessed_file("utf8.c");
+        return a.success && link_and_run({ write_object(a) }) == 42 && get_output() == text;
+    }());
+    check("linked flexible array aggregate signature and access", [] {
+        auto a = compile_module(R"(
+            struct S { int n; int a[]; }; int get(struct S* p) { return p->a[1]; }
+        )");
+        auto b = compile_module(R"(
+            struct S { int n; int a[]; }; int get(struct S* p);
+            int main() { long long buf[4]; struct S* p = (struct S*)buf; p->a[1] = 42; return get(p); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("preprocessed and linked constant declarations", [] {
+        write_test_file("ice_link.c", R"(
+            #define COUNT (1u << 2)
+            static_assert(COUNT == 4, "macro");
+            struct S { char c; long long v; };
+            static_assert(alignof(struct S) == 8);
+            int f(void) { int values[COUNT] = { [COUNT - 1] = 42 }; return values[3]; }
+        )");
+        auto a = compile_preprocessed_file("ice_link.c");
+        auto b = compile_module("int f(void); int main() { return f(); }");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("preprocessed alignof observes packing", [] {
+        write_test_file("alignof_pack.c", R"(
+            #pragma pack(push, 2)
+            struct S { char c; long long n; };
+            #pragma pack(pop)
+            int main() { return alignof(struct S) + 40; }
+        )");
+        auto a = compile_preprocessed_file("alignof_pack.c");
+        return a.success && link_and_run({ write_object(a) }) == 42;
+    }());
+
 
     cleanup_test_dir();
     write_test_file("dummy", "");

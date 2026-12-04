@@ -1,4 +1,6 @@
 #include <oscc/codegen/bytecode_generator.h>
+#include <oscc/target_model/data_model.h>
+#include <functional>
 
 namespace oscc::codegen {
 
@@ -296,18 +298,16 @@ namespace oscc::codegen {
         }
 
         case StmtKind::CONTINUE: {
-            if (_loops.empty()) {
+            for (auto it = _loops.rbegin(); it != _loops.rend(); ++it) {
+                if (it->is_switch) continue;
+                if (it->continue_target >= 0) {
+                    emit(shared::vm::Opcode::JMP, it->continue_target);
+                }
+                else {
+                    it->continue_jumps.push_back(emit_jump(shared::vm::Opcode::JMP));
+                }
                 break;
             }
-
-            if (_loops.back().continue_target >= 0) {
-                emit(shared::vm::Opcode::JMP, _loops.back().continue_target);
-            }
-            else {
-                const size_t jump_index = emit_jump(shared::vm::Opcode::JMP);
-                _loops.back().continue_jumps.push_back(jump_index);
-            }
-
             break;
         }
 
@@ -418,84 +418,112 @@ namespace oscc::codegen {
             break;
         }
 
+        case StmtKind::GOTO: {
+            const auto& jump = static_cast<const GotoStmt&>(statement);
+            _goto_jumps.emplace_back(jump.label, emit_jump(shared::vm::Opcode::JMP));
+            break;
+        }
+        case StmtKind::LABEL: {
+            const auto& label = static_cast<const LabelStmt&>(statement);
+            if (!_labels.emplace(label.label, current_offset()).second) _module.valid = false;
+            if (label.statement) generate_statement(*label.statement);
+            break;
+        }
+
+        case StmtKind::CASE_LABEL: {
+            const auto& label = static_cast<const CaseLabelStmt&>(statement);
+            if (!_switch_dispatch.empty()) {
+                const auto found = _switch_dispatch.back().find(&label);
+                if (found != _switch_dispatch.back().end()) patch_jump(found->second, current_offset());
+            }
+            if (label.statement) generate_statement(*label.statement);
+            break;
+        }
+
         case StmtKind::SWITCH: {
             const auto& node = static_cast<const SwitchStmt&>(statement);
+            if (!node.condition) break;
+            using shared::vm::Opcode;
+            Type condition_type = node.condition->resolved_type;
+            condition_type = condition_type.kind == TypeKind::ENUM ? Type{ TypeKind::INT, 0 }
+                                                                    : target::promote_integer(condition_type);
+            const bool wide = condition_type.kind == TypeKind::LONG_LONG;
+            const uint32_t cond_local = reserve_frame(wide ? 8 : 4, wide ? 8 : 4);
+            generate_expression_as(*node.condition, condition_type);
+            if (wide) {
+                emit(Opcode::LOAD_LOCAL_ADDR, cond_local);
+                emit(Opcode::SWAP);
+                emit(Opcode::STORE_64);
+            } else emit(Opcode::STORE_LOCAL_32, cond_local);
 
-            if (!node.condition) {
-                break;
+            // Labels belong to this switch even inside blocks, branches and
+            // loops, but not inside another switch.
+            std::vector<const CaseLabelStmt*> labels;
+            std::function<void(const Statement&)> collect = [&](const Statement& stmt) {
+                switch (stmt.kind) {
+                case StmtKind::CASE_LABEL: {
+                    const auto& label = static_cast<const CaseLabelStmt&>(stmt);
+                    labels.push_back(&label);
+                    if (label.statement) collect(*label.statement);
+                    break;
+                }
+                case StmtKind::BLOCK:
+                    for (const auto& child : static_cast<const BlockStmt&>(stmt).statements)
+                        if (child) collect(*child);
+                    break;
+                case StmtKind::IF: {
+                    const auto& branch = static_cast<const IfStmt&>(stmt);
+                    if (branch.then_branch) collect(*branch.then_branch);
+                    if (branch.else_branch) collect(*branch.else_branch);
+                    break;
+                }
+                case StmtKind::WHILE: {
+                    const auto& loop = static_cast<const WhileStmt&>(stmt);
+                    if (loop.body) collect(*loop.body);
+                    break;
+                }
+                case StmtKind::DO_WHILE: {
+                    const auto& loop = static_cast<const DoWhileStmt&>(stmt);
+                    if (loop.body) collect(*loop.body);
+                    break;
+                }
+                case StmtKind::FOR: {
+                    const auto& loop = static_cast<const ForStmt&>(stmt);
+                    if (loop.body) collect(*loop.body);
+                    break;
+                }
+                case StmtKind::LABEL: {
+                    const auto& label = static_cast<const LabelStmt&>(stmt);
+                    if (label.statement) collect(*label.statement);
+                    break;
+                }
+                default: break;
+                }
+            };
+            if (node.body) collect(*node.body);
+            LoopContext context{};
+            context.continue_target = -1;
+            context.is_switch = true;
+            _loops.push_back(std::move(context));
+            _switch_dispatch.emplace_back();
+            const CaseLabelStmt* default_label = nullptr;
+            for (const auto* label : labels) {
+                if (!label->value) { default_label = label; continue; }
+                if (wide) {
+                    emit(Opcode::LOAD_LOCAL_ADDR, cond_local);
+                    emit(Opcode::LOAD_64);
+                } else emit(Opcode::LOAD_LOCAL_32, cond_local);
+                emit(Opcode::PUSH_CONST, label->constant_value);
+                emit(wide ? Opcode::CMP_EQ_I64 : Opcode::CMP_EQ);
+                _switch_dispatch.back()[label] = emit_jump(Opcode::JMP_IF_TRUE);
             }
-
-            generate_expression(*node.condition);
-
-            const int32_t cond_local = static_cast<int32_t>(reserve_frame(4, 4));
-
-            emit(shared::vm::Opcode::STORE_LOCAL_32, cond_local);
-
-            LoopContext loop{};
-            loop.continue_target = -1;
-            _loops.push_back(std::move(loop));
-
-            std::vector<size_t> case_end_jumps;
-
-            for (const auto& clause : node.cases) {
-                if (!clause.value) {
-                    continue;
-                }
-
-                emit(shared::vm::Opcode::LOAD_LOCAL_32, cond_local);
-
-                generate_expression(*clause.value);
-                emit(shared::vm::Opcode::CMP_EQ);
-
-                const size_t skip_jump = emit_jump(shared::vm::Opcode::JMP_IF_FALSE);
-
-                const int32_t body_start = current_offset();
-
-                for (const auto& stmt : clause.body) {
-                    if (stmt) {
-                        generate_statement(*stmt);
-                    }
-                }
-
-                bool needs_end_jump = true;
-
-                if (_current_function != nullptr &&
-                    !_current_function->instructions.empty() &&
-                    current_offset() > body_start) {
-                    const shared::vm::Opcode last_opcode =
-                        _current_function->instructions.back().opcode;
-
-                    if (last_opcode == shared::vm::Opcode::RET ||
-                        last_opcode == shared::vm::Opcode::JMP) {
-                        needs_end_jump = false;
-                    }
-                }
-
-                if (needs_end_jump) {
-                    case_end_jumps.push_back(emit_jump(shared::vm::Opcode::JMP));
-                }
-
-                patch_jump(skip_jump, current_offset());
-            }
-
-            if (node.default_clause) {
-                for (const auto& stmt : node.default_clause->body) {
-                    if (stmt) {
-                        generate_statement(*stmt);
-                    }
-                }
-            }
-
+            const size_t no_match = emit_jump(Opcode::JMP);
+            if (default_label) _switch_dispatch.back()[default_label] = no_match;
+            if (node.body) generate_statement(*node.body);
             const int32_t switch_end = current_offset();
-
-            for (size_t jump : case_end_jumps) {
-                patch_jump(jump, switch_end);
-            }
-
-            for (size_t break_jump : _loops.back().break_jumps) {
-                patch_jump(break_jump, switch_end);
-            }
-
+            if (!default_label) patch_jump(no_match, switch_end);
+            for (size_t jump : _loops.back().break_jumps) patch_jump(jump, switch_end);
+            _switch_dispatch.pop_back();
             _loops.pop_back();
             break;
         }

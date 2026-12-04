@@ -221,12 +221,21 @@ namespace oscc::codegen {
             break;
         }
 
+        case ExprKind::ALIGNOF_EXPR: {
+            const auto& node = static_cast<const AlignofExpr&>(expression);
+            emit(shared::vm::Opcode::PUSH_CONST, get_type_alignment(node.target_type));
+            break;
+        }
+
         case ExprKind::SIZEOF_EXPR: {
             const auto& node = static_cast<const SizeofExpr&>(expression);
 
             uint64_t size = 0;
             if (node.target_expr) {
-                if (node.target_expr->is_array_object) {
+                if (node.target_expr->kind == ExprKind::STRING_LITERAL) {
+                    size = static_cast<const StringLiteralExpr&>(*node.target_expr).value.size() + 1;
+                }
+                else if (node.target_expr->is_array_object) {
                     size = get_type_size(node.target_expr->array_object_type);
                 }
                 else {
@@ -359,7 +368,7 @@ namespace oscc::codegen {
 
             // Array members decay to their first element; aggregate members
             // likewise evaluate to their address.
-            if (node.array_size || is_aggregate_type(field_type)) {
+            if (node.array_size || node.is_flexible_array || is_aggregate_type(field_type)) {
                 break;
             }
 
@@ -375,6 +384,16 @@ namespace oscc::codegen {
 
         case ExprKind::BINARY: {
             const auto& node = static_cast<const BinaryExpr&>(expression);
+
+            if (node.op == BinaryOp::COMMA) {
+                if (node.left) {
+                    generate_expression(*node.left);
+                    emit(shared::vm::Opcode::POP);
+                }
+                if (node.right) generate_expression(*node.right);
+                else emit(shared::vm::Opcode::PUSH_CONST, 0);
+                break;
+            }
 
             if (node.op == BinaryOp::AND) {
                 if (!node.left || !node.right) {

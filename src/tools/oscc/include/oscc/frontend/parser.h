@@ -81,6 +81,8 @@ namespace oscc::frontend {
 
         // Parses an optional, fixed positive array bound on a field.
         bool parse_field_array_bound(uint32_t& size);
+        bool parse_fixed_array_bound(uint32_t& size, bool allow_zero = false);
+        bool parse_static_assert();
         bool parse_aggregate_field(const Type& base_type, StructField& field);
         bool evaluate_integer_constant(const Expression& expression, int64_t& value) const;
         bool parse_array_extents(Type& type);
@@ -151,7 +153,7 @@ namespace oscc::frontend {
         // Parses an expression
         ExprPtr parse_expression();
         ExprPtr parse_initializer();
-        uint32_t infer_array_bound(const Expression& initializer);
+        uint32_t infer_array_bound(const Expression& initializer, Type element_type);
 
         // Parses assignment expressions
         ExprPtr parse_assignment();
@@ -213,6 +215,26 @@ namespace oscc::frontend {
         std::unordered_set<std::string> _union_names;
         std::unordered_map<std::string, Type> _type_aliases;
         std::unordered_map<std::string, int64_t> _enum_constants;
+        const Program* _active_program = nullptr;
+        std::vector<std::unordered_set<std::string>> _constant_shadow_scopes;
+        std::vector<std::unordered_set<std::string>> _local_type_scopes;
+        std::vector<std::unordered_map<std::string, Type>> _constant_object_scopes;
+        std::unordered_map<std::string, Type> _constant_global_objects;
+        struct ConstantScope {
+            Parser& parser;
+            std::unordered_map<std::string, Type> aliases;
+            explicit ConstantScope(Parser& p) : parser(p), aliases(p._type_aliases) {
+                parser._constant_shadow_scopes.emplace_back();
+                parser._local_type_scopes.emplace_back();
+                parser._constant_object_scopes.emplace_back();
+            }
+            ~ConstantScope() {
+                parser._constant_shadow_scopes.pop_back();
+                parser._local_type_scopes.pop_back();
+                parser._constant_object_scopes.pop_back();
+                parser._type_aliases = std::move(aliases);
+            }
+        };
     };
 
 } // namespace oscc::frontend

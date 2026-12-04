@@ -43,6 +43,119 @@ int run_array_tests() {
         }
     )") == 46);
 
+    check("inferred outer array bound with flat scalar initializers", compile_and_run(R"(
+        int main() { int a[][2] = {10, 20, 12};
+            return (sizeof(a) == 16) + a[0][0] + a[0][1] + a[1][0] - 1; }
+    )") == 42);
+    check("inferred outer array bound with flat designator", compile_and_run(R"(
+        int main() { int a[][2] = {[2] = 20, 22};
+            return (sizeof(a) == 24) + a[2][0] + a[2][1] - 1; }
+    )") == 42);
+    check("inferred multidimensional size follows nested designator", compile_and_run(R"(
+        int main() { int a[][2] = { [1][1] = 20, 22 };
+            return (sizeof(a) == 24) + a[1][1] + a[2][0] - 1; }
+    )") == 42);
+    check("inferred three-dimensional size follows nested continuation", compile_and_run(R"(
+        int main() { int a[][2][2] = { [0][1][1] = 20, 22 };
+            return (sizeof(a) == 32) + a[0][1][1] + a[1][0][0] - 1; }
+    )") == 42);
+    check("inferred array of character pointers has one element", compile_and_run(R"(
+        int main() { char* a[] = { "text" }; return sizeof(a) == 8 && a[0][0] == 't' ? 42 : 0; }
+    )") == 42);
+    check("inferred array of strings counts outer elements", compile_and_run(R"(
+        int main() { char a[][4] = { "hi" }; return sizeof(a) == 4 && a[0][1] == 'i' ? 42 : 0; }
+    )") == 42);
+    check("inferred multidimensional array mixes flat and inner braces", compile_and_run(R"(
+        int main() { int a[][2][2] = { 10, 20, {12, 0}, 1 };
+            return sizeof(a) == 32 ? a[0][0][0] + a[0][0][1] + a[0][1][0] : 0; }
+    )") == 42);
+    check("inferred array of nested strings counts inner arrays", compile_and_run(R"(
+        int main() { char a[][2][4] = { "a", "b", "c" };
+            return sizeof(a) == 16 && a[0][1][0] == 'b' && a[1][0][0] == 'c' ? 42 : 0; }
+    )") == 42);
+    check("inferred multidimensional pointer array treats string as pointer", compile_and_run(R"(
+        int main() { char *a[][2] = { "a", "b", "c" };
+            return sizeof(a) == 32 && a[0][1][0] == 'b' && a[1][0][0] == 'c' ? 42 : 0; }
+    )") == 42);
+    check("inferred multidimensional array with nested designated string", compile_and_run(R"(
+        int main() { char a[][2][4] = { [0][1] = "x", "y" };
+            return sizeof(a) == 16 && a[0][1][0] == 'x' && a[1][0][0] == 'y' ? 42 : 0; }
+    )") == 42);
+    check("inferred aggregate array supports explicit element braces", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {{10, 20}, {12, 0}};
+            return sizeof(a) == 16 ? a[0].x + a[0].y + a[1].x : 0; }
+    )") == 42);
+    check("inferred aggregate array rejects unsupported elision", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {10, 20, 12, 0}; return sizeof(a); }
+    )").status == RunStatus::ParseError);
+    check("inferred aggregate array rejects unresolved nested designator", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {[0].x = 10, 20}; return sizeof(a); }
+    )").status == RunStatus::ParseError);
+    check("nested designator continuation fills the current row", compile_and_run(R"(
+        int main() { int a[2][2] = { [0][0] = 20, 22 }; return a[0][0] + a[0][1]; }
+    )") == 42);
+    check("nested designator positions produce expected scalar sequence", [] {
+        for (int start = 0; start <= 6; ++start) {
+            int expected[9]{};
+            expected[start] = 10; expected[start + 1] = 12; expected[start + 2] = 20;
+            std::string code = "int main() { int a[3][3] = { [" + std::to_string(start / 3) + "][" +
+                std::to_string(start % 3) + "] = 10, 12, 20 }; return (";
+            for (int i = 0; i < 9; ++i) {
+                if (i) code += " && ";
+                code += "a[" + std::to_string(i / 3) + "][" + std::to_string(i % 3) + "] == " +
+                    std::to_string(expected[i]);
+            }
+            code += ") ? 42 : 0; }";
+            if (!(compile_and_run(code) == 42)) return false;
+        }
+        return true;
+    }());
+    check("inferred array retains highest nested designated element", compile_and_run(R"(
+        int main() { int a[][2] = { [2][1] = 1, [0][0] = 20, 22 };
+            return sizeof(a) == 24 && a[2][1] == 1 ? a[0][0] + a[0][1] : 0; }
+    )") == 42);
+    check("repeated nested designators preserve other elements", compile_and_run(R"(
+        int main() { int a[2][2] = { [0][0] = 20, [0][1] = 22 };
+            return a[0][0] + a[0][1]; }
+    )") == 42);
+    check("later nested designator overrides earlier element", compile_and_run(R"(
+        int main() { int a[2][2] = { [0][0] = 1, [0][1] = 20, [0][0] = 22 };
+            return a[0][0] + a[0][1]; }
+    )") == 42);
+    check("later braced aggregate initializer clears omitted elements", compile_and_run(R"(
+        int main() { int a[2][2] = { [0] = {1, 20}, [0] = {42} };
+            return a[0][0] + a[0][1]; }
+    )") == 42);
+    check("nested braced replacement leaves unrelated siblings intact", compile_and_run(R"(
+        int main() { int a[2][2][2] = { [0][1][1] = 1, [0][0][0] = 10, [0][1] = {32} };
+            return a[0][0][0] + a[0][1][0] + a[0][1][1]; }
+    )") == 42);
+    check("replacing a string initializer clears old suffix", compile_and_run(R"(
+        int main() { char a[1][5] = { [0] = "long", [0] = "x" };
+            return a[0][0] == 'x' && a[0][1] == 0 && a[0][3] == 0 ? 42 : 0; }
+    )") == 42);
+    check("global braced replacement clears omitted elements", compile_and_run(R"(
+        int a[2][2] = { [0] = {1, 20}, [0] = {42} };
+        int main() { return a[0][0] + a[0][1]; }
+    )") == 42);
+    check("nested array continuation crosses inner boundaries", compile_and_run(R"(
+        int main() { int a[2][2][2] = { [0][0][1] = 10, 11, 21 };
+            return a[0][0][1] + a[0][1][0] + a[0][1][1]; }
+    )") == 42);
+    check("nested array continuation crosses outer boundaries", compile_and_run(R"(
+        int main() { int a[2][2] = { [0][1] = 20, 22 }; return a[0][1] + a[1][0]; }
+    )") == 42);
+    check("nested designator followed by another designator resets cursor", compile_and_run(R"(
+        int main() { int a[2][2] = { [0][0] = 1, 20, [1][0] = 22 };
+            return a[0][1] + a[1][0]; }
+    )") == 42);
+    check("invalid nested designator still reports an error", compile_and_run(R"(
+        int main() { int a[2][2] = { [0][2] = 20, 22 }; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("excess elements in scalar braces are rejected", compile_and_run(R"(
+        int main() { int a[][2] = { 1, {2, 3} }; return sizeof(a); }
+    )").status == RunStatus::SemanticError);
+
     check("nested multidimensional initialization", compile_and_run(R"(
         int main(void) {
             int a[2][3] = {{1, 2}, {3, 4, 5}};

@@ -1,5 +1,7 @@
 #include <oscc/frontend/parser.h>
 #include <oscc/frontend/integer_literal.h>
+#include <oscc/frontend/integer_constant.h>
+#include <oscc/target_model/aggregate_resolver.h>
 #include <algorithm>
 #include <charconv>
 #include <system_error>
@@ -17,6 +19,13 @@ namespace oscc::frontend {
             return nullptr;
         }
 
+        ConstantScope parameter_scope(*this);
+        for (const auto& parameter : parameters) {
+            if (!parameter.name.empty()) {
+                _constant_shadow_scopes.back().insert(parameter.name);
+                _constant_object_scopes.back()[parameter.name] = parameter.type;
+            }
+        }
         std::unique_ptr<BlockStmt> body = parse_block_statement();
         if (!body) {
             return nullptr;
@@ -97,26 +106,11 @@ namespace oscc::frontend {
             }
             if (!pointer_to_array && match(TokenType::LBRACKET)) {
                 if (!check(TokenType::RBRACKET)) {
-                    if (!check(TokenType::INT_LITERAL)) {
-                        add_error(
-                            "expected fixed parameter array bound", _current_token.line, _current_token.column
-                        );
+                    uint32_t ignored = 0;
+                    if (!parse_fixed_array_bound(ignored)) {
                         parameters.clear();
                         return parameters;
                     }
-                    int64_t bits = 0;
-                    Type literal_type{};
-                    if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
-                        std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                        add_error(
-                            "parameter array bound must be positive and in range",
-                            _current_token.line,
-                            _current_token.column
-                        );
-                        parameters.clear();
-                        return parameters;
-                    }
-                    advance();
                 }
                 if (!expect(TokenType::RBRACKET) || !parse_array_extents(type)) {
                     parameters.clear();
@@ -137,7 +131,7 @@ namespace oscc::frontend {
 
     ExprPtr Parser::parse_initializer() {
         if (!check(TokenType::LBRACE)) {
-            return parse_expression();
+            return parse_assignment();
         }
         const uint32_t line = _current_token.line, column = _current_token.column;
         advance();
@@ -156,20 +150,9 @@ namespace oscc::frontend {
                 }
                 else {
                     advance();
-                    int64_t bits = 0;
-                    Type type{};
-                    if (!check(TokenType::INT_LITERAL) ||
-                        !parse_integer_literal(_current_token.value, bits, type) ||
-                        std::bit_cast<uint64_t>(bits) > UINT32_MAX - 1) {
-                        add_error(
-                            "array designator requires a nonnegative constant index",
-                            _current_token.line,
-                            _current_token.column
-                        );
-                        return nullptr;
-                    }
-                    designator.index = bits;
-                    advance();
+                    uint32_t index = 0;
+                    if (!parse_fixed_array_bound(index, true)) return nullptr;
+                    designator.index = index;
                     if (!expect(TokenType::RBRACKET)) {
                         return nullptr;
                     }
@@ -185,6 +168,8 @@ namespace oscc::frontend {
             }
             while (designators.size() > 1) {
                 auto nested = std::make_unique<InitializerListExpr>(line, column);
+                nested->is_designator_path = true;
+                nested->is_designator_wrapper = true;
                 auto entry = std::move(designators.back());
                 designators.pop_back();
                 entry.value = std::move(value);
@@ -207,7 +192,7 @@ namespace oscc::frontend {
         return list;
     }
 
-    uint32_t Parser::infer_array_bound(const Expression& initializer) {
+    uint32_t Parser::infer_array_bound(const Expression& initializer, Type element_type) {
         if (initializer.kind == ExprKind::STRING_LITERAL) {
             const auto& value = static_cast<const StringLiteralExpr&>(initializer).value;
             if (value.size() >= UINT32_MAX) {
@@ -219,10 +204,86 @@ namespace oscc::frontend {
             return 0;
         }
         const auto& list = static_cast<const InitializerListExpr&>(initializer);
-        if (list.entries.size() == 1 && list.entries[0].value &&
+        if (element_type.kind == TypeKind::CHAR && element_type.pointer_depth == 0 &&
+            element_type.array_extents.empty() && list.entries.size() == 1 && list.entries[0].value &&
             list.entries[0].value->kind == ExprKind::STRING_LITERAL && list.entries[0].member.empty() &&
             list.entries[0].index < 0) {
-            return infer_array_bound(*list.entries[0].value);
+            return infer_array_bound(*list.entries[0].value, element_type);
+        }
+        // Keep a scalar-position cursor for multidimensional arrays. Explicit
+        // nested designators can move it into a row, and positional entries
+        // continue from the next scalar (possibly in the next outer element).
+        const bool aggregate_element = !element_type.pointer_depth && !element_type.array_pointer_depth &&
+            (element_type.kind == TypeKind::STRUCT || element_type.kind == TypeKind::UNION);
+        if (aggregate_element) {
+            // Without resolved member types the parser cannot tell how many
+            // aggregate elements an elided sequence consumes. Reject it rather
+            // than silently infer one element for every scalar expression.
+            for (const auto& entry : list.entries) {
+                if (!entry.member.empty() || !entry.value || entry.value->kind != ExprKind::INITIALIZER_LIST ||
+                    static_cast<const InitializerListExpr&>(*entry.value).is_designator_path) return 0;
+            }
+        }
+        if (!element_type.array_extents.empty() && element_type.array_pointer_depth == 0) {
+            if (!aggregate_element) {
+                uint64_t per_outer = 1;
+                for (uint32_t extent : element_type.array_extents) {
+                    if (!extent || per_outer > UINT32_MAX / extent) return 0;
+                    per_outer *= extent;
+                }
+                uint64_t cursor = 0, high = 0;
+                for (const auto& entry : list.entries) {
+                    if (!entry.member.empty() || !entry.value) return 0;
+                    const bool designated = entry.index >= 0;
+                    uint64_t span = per_outer;
+                    size_t dimension = 0;
+                    const Expression* value = entry.value.get();
+                    if (designated) {
+                        if (static_cast<uint64_t>(entry.index) > UINT64_MAX / per_outer) return 0;
+                        cursor = static_cast<uint64_t>(entry.index) * per_outer;
+                    }
+                    while (value->kind == ExprKind::INITIALIZER_LIST &&
+                           static_cast<const InitializerListExpr&>(*value).is_designator_path) {
+                        if (!designated || dimension >= element_type.array_extents.size()) return 0;
+                        const auto& path = static_cast<const InitializerListExpr&>(*value);
+                        if (path.entries.size() != 1 || !path.entries[0].value ||
+                            !path.entries[0].member.empty() || path.entries[0].index < 0) return 0;
+                        const uint32_t extent = element_type.array_extents[dimension++];
+                        const uint64_t index = static_cast<uint64_t>(path.entries[0].index);
+                        if (index >= extent) return 0;
+                        span /= extent;
+                        const uint64_t offset = index * span;
+                        if (cursor > UINT64_MAX - offset) return 0;
+                        cursor += offset;
+                        value = path.entries[0].value.get();
+                    }
+                    uint64_t advance = 1;
+                    if (value->kind == ExprKind::INITIALIZER_LIST) {
+                        if (designated) advance = span;
+                        else {
+                            // The next braced initializer belongs to the largest
+                            // subobject starting at the current scalar position.
+                            advance = per_outer;
+                            for (uint32_t extent : element_type.array_extents) {
+                                if (cursor % advance == 0) break;
+                                advance /= extent;
+                            }
+                        }
+                    } else if (value->kind == ExprKind::STRING_LITERAL &&
+                               element_type.kind == TypeKind::CHAR && !element_type.pointer_depth) {
+                        // A string initializes one innermost character array,
+                        // not necessarily the whole outer array element.
+                        if (designated && dimension + 1 != element_type.array_extents.size()) return 0;
+                        advance = element_type.array_extents.back();
+                        if (cursor % advance != 0) return 0;
+                    }
+                    if (cursor > UINT64_MAX - advance) return 0;
+                    cursor += advance;
+                    high = std::max(high, (cursor - 1) / per_outer + 1);
+                    if (high > UINT32_MAX) return 0;
+                }
+                return static_cast<uint32_t>(high);
+            }
         }
         uint64_t next = 0, high = 0;
         for (const auto& entry : list.entries) {
@@ -234,188 +295,98 @@ namespace oscc::frontend {
         return high <= UINT32_MAX ? static_cast<uint32_t>(high) : 0;
     }
 
+    bool Parser::parse_fixed_array_bound(uint32_t& size, bool allow_zero) {
+        const uint32_t line = _current_token.line, column = _current_token.column;
+        ExprPtr expression = parse_ternary();
+        int64_t value = 0;
+        if (!expression || !evaluate_integer_constant(*expression, value) ||
+            (!allow_zero && value == 0) || std::bit_cast<uint64_t>(value) >
+                (allow_zero ? uint64_t{UINT32_MAX - 1} : uint64_t{UINT32_MAX})) {
+            add_error(allow_zero ? "array designator requires a nonnegative constant index" :
+                "array size must be a positive fixed constant", line, column);
+            return false;
+        }
+        size = static_cast<uint32_t>(value);
+        return true;
+    }
+
     bool Parser::parse_array_extents(Type& type) {
         while (match(TokenType::LBRACKET)) {
-            int64_t bits = 0;
-            Type literal_type{};
-            if (!check(TokenType::INT_LITERAL) ||
-                !parse_integer_literal(_current_token.value, bits, literal_type) ||
-                std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-                add_error(
-                    "array size must be a positive fixed bound", _current_token.line, _current_token.column
-                );
-                return false;
-            }
-            type.array_extents.push_back(static_cast<uint32_t>(std::bit_cast<uint64_t>(bits)));
-            advance();
-            if (!expect(TokenType::RBRACKET)) {
-                return false;
-            }
+            uint32_t size = 0;
+            if (!parse_fixed_array_bound(size) || !expect(TokenType::RBRACKET)) return false;
+            type.array_extents.push_back(size);
         }
         return true;
     }
 
     bool Parser::parse_field_array_bound(uint32_t& size) {
         size = 0;
-        if (!match(TokenType::LBRACKET)) {
+        if (!match(TokenType::LBRACKET)) return true;
+        return parse_fixed_array_bound(size) && expect(TokenType::RBRACKET);
+    }
+
+    bool Parser::parse_static_assert() {
+        const uint32_t line = _current_token.line, column = _current_token.column;
+        advance();
+        if (!expect(TokenType::LPAREN)) return false;
+        ExprPtr expression = parse_assignment();
+        if (!expression) return false;
+        std::string message;
+        if (match(TokenType::COMMA)) {
+            if (!check(TokenType::STRING_LITERAL)) {
+                add_error("static_assert message must be a string literal", _current_token.line, _current_token.column);
+                return false;
+            }
+            while (check(TokenType::STRING_LITERAL)) {
+                message += _current_token.value;
+                advance();
+            }
+        }
+        if (!expect(TokenType::RPAREN) || !expect(TokenType::SEMICOLON)) return false;
+        int64_t value = 0;
+        if (!evaluate_integer_constant(*expression, value)) {
+            add_error("static_assert requires an integer constant expression", line, column);
             return true;
         }
-        if (!check(TokenType::INT_LITERAL)) {
-            add_error("expected fixed array size for field", _current_token.line, _current_token.column);
-            return false;
+        if (!value) {
+            add_error(message.empty() ? "static assertion failed" : "static assertion failed: " + message, line, column);
+            return true;
         }
-        int64_t bits = 0;
-        Type literal_type{};
-        if (!parse_integer_literal(_current_token.value, bits, literal_type) ||
-            std::bit_cast<uint64_t>(bits) == 0 || std::bit_cast<uint64_t>(bits) > UINT32_MAX) {
-            add_error(
-                "field array size must be positive and in range", _current_token.line, _current_token.column
-            );
-            return false;
-        }
-        size = static_cast<uint32_t>(std::bit_cast<uint64_t>(bits));
-        advance();
-        return expect(TokenType::RBRACKET);
+        return true;
     }
 
     bool Parser::evaluate_integer_constant(const Expression& expression, int64_t& value) const {
-        // Even an unevaluated operand must belong to the supported constant
-        // expression grammar; short circuit only suppresses evaluation errors.
-        const auto valid = [&](const auto& self, const Expression& node) -> bool {
-            switch (node.kind) {
-            case ExprKind::INT_LITERAL:
-                return !static_cast<const IntLiteralExpr&>(node).literal_type.is_unsigned;
-            case ExprKind::CHAR_LITERAL:
-            case ExprKind::BOOL_LITERAL:
-                return true;
-            case ExprKind::IDENTIFIER:
-                return _enum_constants.count(static_cast<const IdentifierExpr&>(node).name) != 0;
-            case ExprKind::SCOPE_ACCESS: {
-                const auto& scoped = static_cast<const ScopeAccessExpr&>(node);
-                return _enum_constants.count(scoped.scope_name + "::" + scoped.member_name) != 0;
-            }
-            case ExprKind::UNARY: {
-                const auto& unary = static_cast<const UnaryExpr&>(node);
-                return unary.operand && (unary.op == UnaryOp::POSITIVE || unary.op == UnaryOp::NEGATE ||
-                    unary.op == UnaryOp::NOT || unary.op == UnaryOp::BIT_NOT) && self(self, *unary.operand);
-            }
-            case ExprKind::BINARY: {
-                const auto& binary = static_cast<const BinaryExpr&>(node);
-                switch (binary.op) {
-                case BinaryOp::ADD: case BinaryOp::SUB: case BinaryOp::MUL: case BinaryOp::DIV:
-                case BinaryOp::MOD: case BinaryOp::SHIFT_LEFT: case BinaryOp::SHIFT_RIGHT:
-                case BinaryOp::BIT_AND: case BinaryOp::BIT_OR: case BinaryOp::BIT_XOR:
-                case BinaryOp::EQ: case BinaryOp::NEQ: case BinaryOp::LT: case BinaryOp::GT:
-                case BinaryOp::LTE: case BinaryOp::GTE: case BinaryOp::AND: case BinaryOp::OR:
-                    return binary.left && binary.right && self(self, *binary.left) && self(self, *binary.right);
-                default:
-                    return false;
+        IntegerConstant result;
+        auto names = [&](const std::string& name, int64_t& out) {
+            if (name.find("::") == std::string::npos) {
+                for (size_t i = _constant_shadow_scopes.size(); i > 0; --i) {
+                    if (_constant_shadow_scopes[i - 1].count(name) || _local_type_scopes[i - 1].count(name))
+                        return false;
                 }
             }
-            case ExprKind::TERNARY: {
-                const auto& ternary = static_cast<const TernaryExpr&>(node);
-                return ternary.condition && ternary.then_expr && ternary.else_expr &&
-                    self(self, *ternary.condition) && self(self, *ternary.then_expr) && self(self, *ternary.else_expr);
-            }
-            default: return false;
-            }
+            const auto found = _enum_constants.find(name);
+            if (found == _enum_constants.end()) return false;
+            out = found->second;
+            return true;
         };
-        if (!valid(valid, expression)) return false;
-        const auto eval = [&](const auto& self, const Expression& node, int64_t& out) -> bool {
-            const int64_t min = (std::numeric_limits<int64_t>::min)();
-            const int64_t max = (std::numeric_limits<int64_t>::max)();
-            if (node.kind == ExprKind::INT_LITERAL) {
-                const auto& literal = static_cast<const IntLiteralExpr&>(node);
-                if (literal.literal_type.is_unsigned && literal.value < 0) return false;
-                out = literal.value;
-                return true;
-            }
-            if (node.kind == ExprKind::CHAR_LITERAL) {
-                out = static_cast<const CharLiteralExpr&>(node).value;
-                return true;
-            }
-            if (node.kind == ExprKind::BOOL_LITERAL) {
-                out = static_cast<const BoolLiteralExpr&>(node).value ? 1 : 0;
-                return true;
-            }
-            if (node.kind == ExprKind::IDENTIFIER || node.kind == ExprKind::SCOPE_ACCESS) {
-                std::string name;
-                if (node.kind == ExprKind::IDENTIFIER) {
-                    name = static_cast<const IdentifierExpr&>(node).name;
-                }
-                else {
-                    const auto& scoped = static_cast<const ScopeAccessExpr&>(node);
-                    name = scoped.scope_name + "::" + scoped.member_name;
-                }
-                const auto found = _enum_constants.find(name);
-                if (found == _enum_constants.end()) return false;
-                out = found->second;
-                return true;
-            }
-            if (node.kind == ExprKind::UNARY) {
-                const auto& unary = static_cast<const UnaryExpr&>(node);
-                if (!unary.operand || !self(self, *unary.operand, out)) return false;
-                switch (unary.op) {
-                case UnaryOp::POSITIVE: return true;
-                case UnaryOp::NEGATE:
-                    if (out == min) return false;
-                    out = -out;
-                    return true;
-                case UnaryOp::NOT: out = !out; return true;
-                case UnaryOp::BIT_NOT: out = ~out; return true;
-                default: return false;
-                }
-            }
-            if (node.kind == ExprKind::TERNARY) {
-                const auto& ternary = static_cast<const TernaryExpr&>(node);
-                int64_t condition = 0;
-                if (!ternary.condition || !ternary.then_expr || !ternary.else_expr ||
-                    !self(self, *ternary.condition, condition)) return false;
-                return self(self, condition ? *ternary.then_expr : *ternary.else_expr, out);
-            }
-            if (node.kind != ExprKind::BINARY) return false;
-            const auto& binary = static_cast<const BinaryExpr&>(node);
-            int64_t a = 0, b = 0;
-            if (!binary.left || !binary.right || !self(self, *binary.left, a)) return false;
-            if (binary.op == BinaryOp::AND && !a) { out = 0; return true; }
-            if (binary.op == BinaryOp::OR && a) { out = 1; return true; }
-            if (!self(self, *binary.right, b)) return false;
-            switch (binary.op) {
-            case BinaryOp::ADD:
-                if ((b > 0 && a > max - b) || (b < 0 && a < min - b)) return false;
-                out = a + b; return true;
-            case BinaryOp::SUB:
-                if ((b < 0 && a > max + b) || (b > 0 && a < min + b)) return false;
-                out = a - b; return true;
-            case BinaryOp::MUL:
-                if ((a > 0 && b > 0 && a > max / b) || (a > 0 && b < 0 && b < min / a) ||
-                    (a < 0 && b > 0 && a < min / b) || (a < 0 && b < 0 && a < max / b)) return false;
-                out = a * b; return true;
-            case BinaryOp::DIV:
-            case BinaryOp::MOD:
-                if (!b || (a == min && b == -1)) return false;
-                out = binary.op == BinaryOp::DIV ? a / b : a % b; return true;
-            case BinaryOp::SHIFT_LEFT:
-                if (a < 0 || b < 0 || b >= 63 || a > (max >> b)) return false;
-                out = a << b; return true;
-            case BinaryOp::SHIFT_RIGHT:
-                if (a < 0 || b < 0 || b >= 64) return false;
-                out = a >> b; return true;
-            case BinaryOp::BIT_AND: out = a & b; return true;
-            case BinaryOp::BIT_OR: out = a | b; return true;
-            case BinaryOp::BIT_XOR: out = a ^ b; return true;
-            case BinaryOp::EQ: out = a == b; return true;
-            case BinaryOp::NEQ: out = a != b; return true;
-            case BinaryOp::LT: out = a < b; return true;
-            case BinaryOp::GT: out = a > b; return true;
-            case BinaryOp::LTE: out = a <= b; return true;
-            case BinaryOp::GTE: out = a >= b; return true;
-            case BinaryOp::AND: out = a && b; return true;
-            case BinaryOp::OR: out = a || b; return true;
-            default: return false;
-            }
+        auto layout = [&](Type type, bool alignment, uint64_t& out) {
+            return _active_program && constant_type_layout(*_active_program, type, alignment, out);
         };
-        return eval(eval, expression, value);
+        auto objects = [&](const std::string& name, Type& out) {
+            for (size_t i = _constant_shadow_scopes.size(); i > 0; --i) {
+                if (_local_type_scopes[i - 1].count(name)) return false;
+                const auto found = _constant_object_scopes[i - 1].find(name);
+                if (found != _constant_object_scopes[i - 1].end()) { out = found->second; return true; }
+                if (_constant_shadow_scopes[i - 1].count(name)) return false;
+            }
+            const auto found = _constant_global_objects.find(name);
+            if (found == _constant_global_objects.end()) return false;
+            out = found->second; return true;
+        };
+        if (!oscc::frontend::evaluate_integer_constant(expression, names, layout, result, objects)) return false;
+        Type wide{ TypeKind::LONG_LONG, 0 };
+        value = std::bit_cast<int64_t>(constant_convert(result.bits, result.type, wide));
+        return true;
     }
 
     bool Parser::parse_aggregate_field(const Type& base_type, StructField& field) {
@@ -442,6 +413,13 @@ namespace oscc::frontend {
         if (field.name.empty()) {
             add_error("expected field name or unnamed bit-field", _current_token.line, _current_token.column);
             return false;
+        }
+        if (check(TokenType::LBRACKET) && _token_index < _tokens.size() &&
+            _tokens[_token_index].type == TokenType::RBRACKET) {
+            advance();
+            advance();
+            field.is_flexible_array = true;
+            return parse_array_extents(field.type);
         }
         return parse_field_array_bound(field.array_size) && parse_array_extents(field.type);
     }
@@ -470,6 +448,10 @@ namespace oscc::frontend {
         std::vector<StructField> fields;
 
         while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
+            if (check(TokenType::STATIC_ASSERT)) {
+                if (!parse_static_assert()) return nullptr;
+                continue;
+            }
             const Type base_type = parse_type(false);
             do {
                 StructField field{};
@@ -541,38 +523,11 @@ namespace oscc::frontend {
             int64_t value = next_value;
 
             if (match(TokenType::ASSIGN)) {
-                bool negative = false;
-
-                if (match(TokenType::MINUS)) {
-                    negative = true;
-                }
-                else {
-                    match(TokenType::PLUS);
-                }
-
-                if (!check(TokenType::INT_LITERAL)) {
-                    add_error(
-                        "expected integer literal in enum value", _current_token.line, _current_token.column
-                    );
+                ExprPtr expression = parse_ternary();
+                if (!expression || !evaluate_integer_constant(*expression, value)) {
+                    add_error("enum value requires an integer constant expression", _current_token.line, _current_token.column);
                     return nullptr;
                 }
-
-                int64_t literal_bits = 0;
-                Type literal_type{};
-                const bool valid = parse_integer_literal(_current_token.value, literal_bits, literal_type);
-                const uint64_t magnitude = std::bit_cast<uint64_t>(literal_bits);
-                const uint64_t limit = negative ? uint64_t{ INT64_MAX } + 1 : uint64_t{ INT64_MAX };
-                if (!valid || magnitude > limit) {
-                    add_error(
-                        "enum integer literal is out of range", _current_token.line, _current_token.column
-                    );
-                    return nullptr;
-                }
-                value = negative && magnitude == uint64_t{ INT64_MAX } + 1 ? INT64_MIN
-                        : negative                                         ? -static_cast<int64_t>(magnitude)
-                                                                           : static_cast<int64_t>(magnitude);
-
-                advance();
             }
 
             _enum_constants[name + "::" + value_name] = value;
@@ -642,6 +597,10 @@ namespace oscc::frontend {
         std::vector<StructField> fields;
 
         while (!check(TokenType::RBRACE) && !check(TokenType::END_OF_FILE)) {
+            if (check(TokenType::STATIC_ASSERT)) {
+                if (!parse_static_assert()) return nullptr;
+                continue;
+            }
             const Type base_type = parse_type(false);
             do {
                 StructField field{};
@@ -715,7 +674,12 @@ namespace oscc::frontend {
                 return false;
             }
 
-            _type_aliases.emplace(std::move(alias), std::move(fp_type));
+            if (!_local_type_scopes.empty()) {
+                if (_constant_shadow_scopes.back().count(alias))
+                    add_error("typedef conflicts with variable in this scope", _current_token.line, _current_token.column);
+                _local_type_scopes.back().insert(alias);
+                _type_aliases.insert_or_assign(std::move(alias), std::move(fp_type));
+            } else _type_aliases.emplace(std::move(alias), std::move(fp_type));
             return true;
         }
 
@@ -731,7 +695,12 @@ namespace oscc::frontend {
             return false;
         }
 
-        _type_aliases.emplace(std::move(alias), type);
+        if (!_local_type_scopes.empty()) {
+            if (_constant_shadow_scopes.back().count(alias))
+                add_error("typedef conflicts with variable in this scope", _current_token.line, _current_token.column);
+            _local_type_scopes.back().insert(alias);
+            _type_aliases.insert_or_assign(std::move(alias), type);
+        } else _type_aliases.emplace(std::move(alias), type);
         return true;
     }
 
