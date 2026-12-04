@@ -33,9 +33,8 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > некоторые случаи инициализации, Unicode-идентификаторы и другие виды
 > Unicode literals ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> последнее изменение ожидает Windows CI; коммит `fad935d` прошёл
-> Linux/reference и Windows/MSVC/MASM в
-> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47363875856).
+> коммит `46c0a0f` прошёл Linux/reference и Windows/MSVC/MASM в
+> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47368937225).
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
 
