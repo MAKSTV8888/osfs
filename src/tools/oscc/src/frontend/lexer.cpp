@@ -400,6 +400,28 @@ namespace oscc::frontend {
             return number();
         }
 
+        // Alternative C punctuator spellings retain their original spelling
+        // for macro stringification while sharing the ordinary token kinds.
+        if (current == '%' && peek(1) == ':' && peek(2) == '%' && peek(3) == ':') {
+            advance(); advance(); advance(); advance();
+            return make_token(TokenType::PP_PASTE, "%:%:", start_line, start_column);
+        }
+        if (current == '%' && peek(1) == ':') {
+            advance(); advance();
+            return make_token(TokenType::PP_HASH, "%:", start_line, start_column);
+        }
+        if (current == '<' && (peek(1) == ':' || peek(1) == '%')) {
+            const char next = peek(1);
+            advance(); advance();
+            return make_token(next == ':' ? TokenType::LBRACKET : TokenType::LBRACE,
+                              next == ':' ? "<:" : "<%", start_line, start_column);
+        }
+        if ((current == ':' || current == '%') && peek(1) == '>') {
+            advance(); advance();
+            return make_token(current == ':' ? TokenType::RBRACKET : TokenType::RBRACE,
+                              current == ':' ? ":>" : "%>", start_line, start_column);
+        }
+
         switch (current) {
         case '#':
             advance();

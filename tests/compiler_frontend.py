@@ -100,6 +100,18 @@ class CompilerFrontendTests(unittest.TestCase):
             'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
             'incompatible initializer type')
 
+    def test_c_digraphs_in_all_modes(self):
+        self.source.write_text(
+            '%:define JOIN(a,b) a %:%: b\n'
+            '%:define STR(x) %: x\n'
+            'int main(void) <% int a<:2:>=<%20,22%>; int xy=a<:0:>+a<:1:>; '
+            "char *s=STR(<:); return JOIN(x,y)+s<:0:>-'<'; %>", encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_c11_utf8_string_prefix(self):
         self.source.write_text(
             '#define u8 99\n#define CAT(a,b) a ## b\n'

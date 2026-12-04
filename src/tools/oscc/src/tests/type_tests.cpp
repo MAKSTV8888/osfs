@@ -1550,6 +1550,9 @@ int run_type_tests() {
     check("unknown member in sizeof ICE rejected", compile_and_run(R"(
         struct S { int x; }; int main(void) { struct S s; static_assert(sizeof(s.y)>0); return 0; }
     )").status == RunStatus::ParseError);
+    check("digraph brackets and braces", compile_and_run(R"(
+        int main(void) <% int a<:2:> = <%20,22%>; return a<:0:>+a<:1:>; %>
+    )") == 42);
     // ---- Sizeof ----
     std::cout << "\n-- Sizeof --\n";
 

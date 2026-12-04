@@ -298,7 +298,8 @@ CTest 10/10 в рабочем дереве с незакоммиченными �
 ожидания предельной глубины, если состояние макросов не менялось.
 
 Это не полная реализация C/C++ preprocessor: отсутствуют `#line`, `_Pragma`,
-trigraphs/digraphs, universal-character-names, wide/raw literals и стандартные
+trigraphs/digraphs (digraphs добавлены позже), universal-character-names,
+wide/raw literals и стандартные
 `__STDC__`/`__cplusplus`/дата/время; лексика токенов ограничена текущим C+.
 Семантика некоторых редких стандартных комбинаций макросов не доказана.
 `__has_include` использует текущие пути поиска `#include`; `--check` пока не
@@ -680,3 +681,17 @@ experimental VM64. Недопустимые UCN и `u8` как аргумент 
 идентификаторы, `L`, `u`, `U` literals и широкая модель строк остаются задачами.
 Debug и ASan/UBSan CTest 10/10, compiler suite 1363/0 с пользовательскими
 правками. GCC C11 и oscc согласились на 12 UCN и трёх некорректных случаях.
+[CI на `83aa56b`](https://github.com/MAKSTV8888/osfs/actions/runs/47450251508)
+прошёл Linux/reference и Windows/MSVC/MASM.
+
+
+### C digraph-пунктуаторы
+
+Лексер распознаёт `<:`, `:>`, `<%`, `%>`, `%:` и `%:%:` с обычными типами
+пунктуаторов, сохраняя написание для stringification. Препроцессор распознаёт
+`%:` в начале директивы; альтернативные операторы stringify/paste работают в
+макросах. Проверены includes, условия, склейка с `u8`, обычный и experimental
+VM64. Trigraphs и остальные ограничения препроцессора этим не реализованы.
+Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1367/0 с пользовательскими
+правками. GCC C11 и oscc согласились на 30 положительных и трёх отрицательных
+примерах.

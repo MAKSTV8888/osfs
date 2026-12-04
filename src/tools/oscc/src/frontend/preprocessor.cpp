@@ -330,7 +330,9 @@ namespace oscc::frontend {
             }
 
             const std::string_view trimmed = trim(line_text);
-            const bool is_directive = !trimmed.empty() && trimmed.front() == '#';
+            const bool hash_directive = !trimmed.empty() && trimmed.front() == '#';
+            const bool digraph_directive = trimmed.starts_with("%:") && !trimmed.starts_with("%:%:");
+            const bool is_directive = hash_directive || digraph_directive;
 
             if (is_directive) {
                 if (!pending_text.empty()) {
@@ -342,7 +344,7 @@ namespace oscc::frontend {
                     pending_start_line = 0;
                 }
 
-                if (!process_directive(trimmed.substr(1), file_path, physical_line(line_number))) {
+                if (!process_directive(trimmed.substr(digraph_directive ? 2 : 1), file_path, physical_line(line_number))) {
                     return false;
                 }
             }
