@@ -1205,9 +1205,17 @@ namespace oscc::frontend {
                         }
                     }
                 }
-                if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I before erase\n";
-                substituted.erase(substituted.begin() + n - 1, substituted.begin() + n + 2);
-                substituted.insert(substituted.begin() + n - 1, std::move(left));
+                if (trace && name == "CAT_I") std::cout << "  [TRACE] CAT_I rebuilding paste\n";
+                std::vector<ExpansionToken> pasted;
+                pasted.reserve(substituted.size() - 2);
+                for (size_t part = 0; part < n - 1; ++part) {
+                    pasted.push_back(std::move(substituted[part]));
+                }
+                pasted.push_back(std::move(left));
+                for (size_t part = n + 2; part < substituted.size(); ++part) {
+                    pasted.push_back(std::move(substituted[part]));
+                }
+                substituted = std::move(pasted);
                 // The newly pasted token is data, even if its spelling is ##.
                 // Continue at the next original paste operator.
             }
