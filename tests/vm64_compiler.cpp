@@ -440,6 +440,11 @@ int main() {
         "int main() { return apply(add, 41); }",
         42
     );
+    rejected(
+        "function pointer array remains outside VM64 subset",
+        "int f(int x) { return x + 1; } int main() { int (*a[1])(int) = {f}; return a[0](41); }",
+        Stage::Unsupported
+    );
     target_value(
         "direct callback parameter declarator",
         "int apply(int (*fn)(int), int x) { return fn(x); } int add(int x) { return x + 1; } "

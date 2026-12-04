@@ -97,11 +97,21 @@ namespace oscc::frontend {
                     name = _current_token.value;
                     advance();
                 }
-                if (!expect(TokenType::RPAREN)) {
+                Type array_shape{ TypeKind::INT, 0 };
+                uint32_t array_size = 0;
+                bool inferred_array = false;
+                if (!parse_function_pointer_array_suffix(array_shape, array_size, inferred_array) ||
+                    !expect(TokenType::RPAREN)) {
                     parameters.clear();
                     return parameters;
                 }
+                const bool array_parameter = array_size || inferred_array;
                 if (check(TokenType::LBRACKET)) {
+                    if (array_parameter) {
+                        add_error("array of pointers to arrays is not supported", _current_token.line, _current_token.column);
+                        parameters.clear();
+                        return parameters;
+                    }
                     add_pointer(type);
                     type.is_const = pointer_const;
                     type.is_volatile = pointer_volatile;
@@ -115,9 +125,14 @@ namespace oscc::frontend {
                     Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, pointer_const, false };
                     fn_type.is_volatile = pointer_volatile;
                     fn_type.fn_return_type = std::make_shared<Type>(type);
+                    fn_type.array_extents = std::move(array_shape.array_extents);
                     if (!try_parse_function_pointer_type(fn_type)) {
                         parameters.clear();
                         return parameters;
+                    }
+                    if (array_parameter) {
+                        add_pointer(fn_type);
+                        if (!fn_type.array_extents.empty()) ++fn_type.array_pointer_depth;
                     }
                     type = std::move(fn_type);
                 }
@@ -252,6 +267,51 @@ namespace oscc::frontend {
         return parse_array_extents(type);
     }
 
+    bool Parser::parse_abstract_type_suffix(Type& type, bool& inferred) {
+        inferred = false;
+        if (!check(TokenType::LPAREN) || _token_index >= _tokens.size() ||
+            _tokens[_token_index].type != TokenType::STAR) return parse_compound_array_type(type, inferred);
+        advance();
+        std::vector<std::pair<bool, bool>> pointer_qualifiers;
+        while (match(TokenType::STAR)) {
+            bool is_const = false, is_volatile = false;
+            while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+                if (match(TokenType::CONST)) is_const = true;
+                else if (match(TokenType::VOLATILE)) is_volatile = true;
+            }
+            pointer_qualifiers.emplace_back(is_const, is_volatile);
+            if (pointer_qualifiers.size() > 64) {
+                add_error("abstract pointer nesting exceeds 64", _current_token.line, _current_token.column);
+                return false;
+            }
+        }
+        if (!expect(TokenType::RPAREN)) return false;
+        if (check(TokenType::LBRACKET)) {
+            for (const auto& qualifiers : pointer_qualifiers) {
+                add_pointer(type);
+                type.is_const = qualifiers.first;
+                type.is_volatile = qualifiers.second;
+                ++type.array_pointer_depth;
+            }
+            return parse_array_extents(type);
+        }
+        if (check(TokenType::LPAREN)) {
+            Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, pointer_qualifiers[0].first, false };
+            fn_type.is_volatile = pointer_qualifiers[0].second;
+            fn_type.fn_return_type = std::make_shared<Type>(type);
+            if (!try_parse_function_pointer_type(fn_type)) return false;
+            for (size_t i = 1; i < pointer_qualifiers.size(); ++i) {
+                add_pointer(fn_type);
+                fn_type.is_const = pointer_qualifiers[i].first;
+                fn_type.is_volatile = pointer_qualifiers[i].second;
+            }
+            type = std::move(fn_type);
+            return true;
+        }
+        add_error("expected array or function in abstract declarator", _current_token.line, _current_token.column);
+        return false;
+    }
+
     ExprPtr Parser::parse_compound_literal(Type type, bool inferred, uint32_t line, uint32_t column) {
         if (!check(TokenType::LBRACE)) return nullptr;
         ExprPtr initializer = parse_initializer();
@@ -267,6 +327,13 @@ namespace oscc::frontend {
             type.array_extents.front() = bound;
         }
         return std::make_unique<CompoundLiteralExpr>(std::move(type), std::move(initializer), line, column);
+    }
+
+    bool Parser::parse_function_pointer_array_suffix(Type& type, uint32_t& size, bool& inferred) {
+        if (!match(TokenType::LBRACKET)) return true;
+        if (check(TokenType::RBRACKET)) inferred = true;
+        else if (!parse_fixed_array_bound(size)) return false;
+        return expect(TokenType::RBRACKET) && parse_array_extents(type);
     }
 
     uint32_t Parser::infer_array_bound(const Expression& initializer, Type element_type) {
@@ -565,6 +632,11 @@ namespace oscc::frontend {
     }
 
     bool Parser::parse_array_extents(Type& type) {
+        if (check(TokenType::LBRACKET) && type.array_pointer_depth && type.kind == TypeKind::VOID &&
+            type.pointer_depth == type.array_pointer_depth) {
+            add_error("array element type cannot be void", _current_token.line, _current_token.column);
+            return false;
+        }
         while (match(TokenType::LBRACKET)) {
             uint32_t size = 0;
             if (!parse_fixed_array_bound(size) || !expect(TokenType::RBRACKET)) return false;
@@ -646,6 +718,34 @@ namespace oscc::frontend {
     bool Parser::parse_aggregate_field(const Type& base_type, StructField& field) {
         field.type = base_type;
         parse_pointer_declarator(field.type);
+        if (check(TokenType::LPAREN) && _token_index < _tokens.size() &&
+            _tokens[_token_index].type == TokenType::STAR) {
+            Type return_type = field.type;
+            advance(); advance();
+            bool is_const = false, is_volatile = false;
+            while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+                if (match(TokenType::CONST)) is_const = true;
+                else if (match(TokenType::VOLATILE)) is_volatile = true;
+            }
+            if (!check(TokenType::IDENTIFIER)) {
+                add_error("expected field name", _current_token.line, _current_token.column);
+                return false;
+            }
+            field.name = _current_token.value;
+            advance();
+            Type fn_type{ TypeKind::FUNCTION_POINTER, 0, "", false, is_const, false };
+            fn_type.is_volatile = is_volatile;
+            fn_type.fn_return_type = std::make_shared<Type>(return_type);
+            bool inferred = false;
+            if (!parse_function_pointer_array_suffix(fn_type, field.array_size, inferred) ||
+                !expect(TokenType::RPAREN) || !try_parse_function_pointer_type(fn_type)) return false;
+            if (inferred) {
+                add_error("flexible function pointer array field is not supported", _current_token.line, _current_token.column);
+                return false;
+            }
+            field.type = std::move(fn_type);
+            return true;
+        }
         if (check(TokenType::IDENTIFIER)) {
             field.name = _current_token.value;
             advance();

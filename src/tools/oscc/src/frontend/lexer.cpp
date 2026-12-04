@@ -291,6 +291,12 @@ namespace oscc::frontend {
                     value.push_back(advance());
                 }
             }
+            else if (escape == 'u' || escape == 'U') {
+                const int digits = escape == 'u' ? 4 : 8;
+                for (int i = 0; i < digits && std::isxdigit(static_cast<unsigned char>(peek())); ++i) {
+                    value.push_back(advance());
+                }
+            }
             else if (escape >= '0' && escape <= '7') {
                 for (int i = 0; i < 2 && peek() >= '0' && peek() <= '7'; ++i) {
                     value.push_back(advance());

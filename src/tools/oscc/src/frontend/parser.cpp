@@ -428,6 +428,13 @@ namespace oscc::frontend {
                     continue;
                 }
 
+                bool pointer_const = false, pointer_volatile = false;
+                while (check(TokenType::CONST) || check(TokenType::VOLATILE)) {
+                    if (match(TokenType::CONST)) pointer_const = true;
+                    else if (match(TokenType::VOLATILE)) pointer_volatile = true;
+                }
+                fp_type.is_const = pointer_const;
+                fp_type.is_volatile = pointer_volatile;
                 if (!check(TokenType::IDENTIFIER)) {
                     add_error(
                         "expected name in function pointer declaration",
@@ -442,6 +449,12 @@ namespace oscc::frontend {
                 const uint32_t fp_name_line = _current_token.line;
                 const uint32_t fp_name_col = _current_token.column;
                 advance(); // consume name
+                uint32_t array_size = 0;
+                bool inferred_array = false;
+                if (!parse_function_pointer_array_suffix(fp_type, array_size, inferred_array)) {
+                    recover_top_level();
+                    continue;
+                }
 
                 if (!expect(TokenType::RPAREN)) {
                     recover_top_level();
@@ -449,8 +462,15 @@ namespace oscc::frontend {
                 }
 
                 if (check(TokenType::LBRACKET)) {
+                    if (array_size || inferred_array) {
+                        add_error("array of pointers to arrays is not supported", fp_name_line, fp_name_col);
+                        recover_top_level();
+                        continue;
+                    }
                     fp_type = type;
                     add_pointer(fp_type);
+                    fp_type.is_const = pointer_const;
+                    fp_type.is_volatile = pointer_volatile;
                     ++fp_type.array_pointer_depth;
                     if (!parse_array_extents(fp_type)) {
                         recover_top_level();
@@ -462,6 +482,9 @@ namespace oscc::frontend {
                     continue;
                 }
 
+                Type object = fp_type;
+                if (array_size || inferred_array) object.array_extents.insert(object.array_extents.begin(), array_size);
+                _constant_global_objects[fp_name] = object;
                 ExprPtr initializer;
 
                 if (match(TokenType::ASSIGN)) {
@@ -472,6 +495,15 @@ namespace oscc::frontend {
                     }
                 }
 
+                if (inferred_array) {
+                    array_size = initializer ? infer_array_bound(*initializer, fp_type) : 0;
+                    if (!array_size) {
+                        add_error("array requires an inferable bound", fp_name_line, fp_name_col);
+                        recover_top_level();
+                        continue;
+                    }
+                    _constant_global_objects[fp_name].array_extents.front() = array_size;
+                }
                 if (!expect(TokenType::SEMICOLON)) {
                     recover_top_level();
                     continue;
@@ -483,6 +515,7 @@ namespace oscc::frontend {
 
                 auto global = std::make_unique<GlobalVar>();
                 global->type = fp_type;
+                global->array_size = array_size;
                 global->name = std::move(fp_name);
                 global->initializer = std::move(initializer);
                 global->is_extern = is_extern;

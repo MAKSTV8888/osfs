@@ -9,6 +9,18 @@ int run_preprocessor_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    write_test_file("ucn-preprocessor.cp", R"(
+        #define VALUE '\u0024'
+        #define TEXT "\u041f\u0440"
+        #if VALUE != 36
+        #error invalid universal character in preprocessor expression
+        #endif
+        int main(void) { __syscall(1, TEXT); return 42; }
+    )");
+    check("preprocessor handles universal characters in macros and expressions", [&] {
+        return compile_file_and_run("ucn-preprocessor.cp") == 42 && get_output() == "\xd0\x9f\xd1\x80";
+    }());
+
     // ---- Preprocessor ----
     std::cout << "\n-- Preprocessor --\n";
 

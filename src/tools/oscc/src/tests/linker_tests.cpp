@@ -196,6 +196,20 @@ int run_linker_tests() {
         auto b = compile_module("int total(void); int main() { return total(); }");
         return a.success && b.success && link_and_run({ write_object(b), write_object(a) }) == 42;
     }());
+    check("linked function pointer array rejects different signature", [] {
+        auto a = compile_module("int f(int n) { return n; } int (*callbacks[2])(int) = {f, f};");
+        auto b = compile_module("extern int (*callbacks[2])(long); int main(void) { return 0; }");
+        return a.success && b.success && link_fails({write_object(a), write_object(b)}, "ABI signature mismatch");
+    }());
+    check("linked function pointer array carries relocations", [] {
+        auto a = compile_module(R"(
+            int add(int x) { return x + 1; } int (*callbacks[2])(int) = {add, add};
+        )");
+        auto b = compile_module(R"(
+            extern int (*callbacks[2])(int); int main(void) { return callbacks[1](41); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
     check("linked function pointer parameter declarators", [] {
         auto a = compile_module(R"(
             int apply(int (*fn)(int), int x) { return fn(x); }
@@ -223,6 +237,14 @@ int run_linker_tests() {
             int main() { struct S s = {42}; return get(s); }
         )");
         return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+    check("linked universal character string retains UTF-8 bytes", [] {
+        auto a = compile_module(R"(
+            void show(void) { __syscall(1, "\u041f\u0440\U0001f600"); }
+        )");
+        auto b = compile_module("void show(void); int main(void) { show(); return 42; }");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42 &&
+            get_output() == "\xd0\x9f\xd1\x80\xf0\x9f\x98\x80";
     }());
     check("preprocessed and linked UTF-8 string retains bytes", [] {
         const std::string text = "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82";

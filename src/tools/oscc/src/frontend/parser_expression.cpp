@@ -344,7 +344,12 @@ namespace oscc::frontend {
                 return nullptr;
             }
             Type type = parse_type();
-            if (!parse_array_extents(type) || !expect(TokenType::RPAREN)) return nullptr;
+            bool inferred = false;
+            if (!parse_abstract_type_suffix(type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
+            if (inferred) {
+                add_error("alignof requires a complete array type", line, column);
+                return nullptr;
+            }
             return std::make_unique<AlignofExpr>(type, line, column);
         }
 
@@ -355,7 +360,7 @@ namespace oscc::frontend {
                 advance();
                 Type type = parse_type();
                 bool inferred = false;
-                if (!parse_compound_array_type(type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
+                if (!parse_abstract_type_suffix(type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
                 if (check(TokenType::LBRACE)) {
                     auto literal = parse_compound_literal(type, inferred, line, column);
                     if (!literal) return nullptr;
@@ -493,7 +498,7 @@ namespace oscc::frontend {
 
                 Type cast_type = parse_type();
                 bool inferred = false;
-                if (!parse_compound_array_type(cast_type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
+                if (!parse_abstract_type_suffix(cast_type, inferred) || !expect(TokenType::RPAREN)) return nullptr;
                 if (check(TokenType::LBRACE)) {
                     auto literal = parse_compound_literal(cast_type, inferred, line, column);
                     return literal ? parse_postfix_suffix(std::move(literal)) : nullptr;

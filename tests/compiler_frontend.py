@@ -52,6 +52,35 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_function_array_and_abstract_types_all_modes(self):
+        self.source.write_text(
+            'int f(int n) { return n + 1; } int (*a[])(int) = {f};\n'
+            'static_assert(sizeof(int (*)(int)) == 8);\n'
+            'int main(void) { return ((int (*)(int))a[0])(41); }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            'int main(void) { return sizeof(void (*)[3]); }',
+            'array element type cannot be void')
+
+    def test_universal_character_names_all_modes(self):
+        self.source.write_text(
+            r'#define TEXT "\u041f\u0440\U0001F600"' + '\n' +
+            'char s[] = TEXT; static_assert(sizeof(s) == 9); int main(void) { return s[0]; }',
+            encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            r'int main(void) { char *s = "\ud800"; return 0; }', 'invalid string escape')
+
     def test_function_parameter_declarators_all_modes(self):
         self.source.write_text(
             'int apply(int (*)(int), int); int add(int n) { return n + 1; }\n'

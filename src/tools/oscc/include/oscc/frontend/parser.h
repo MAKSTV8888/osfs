@@ -86,6 +86,7 @@ namespace oscc::frontend {
         bool parse_aggregate_field(const Type& base_type, StructField& field);
         bool evaluate_integer_constant(const Expression& expression, int64_t& value) const;
         bool parse_array_extents(Type& type);
+        bool parse_function_pointer_array_suffix(Type& type, uint32_t& size, bool& inferred);
 
         // Parses a struct definition
         std::unique_ptr<StructDef> parse_struct_definition();
@@ -154,6 +155,7 @@ namespace oscc::frontend {
         ExprPtr parse_expression();
         ExprPtr parse_initializer();
         bool parse_compound_array_type(Type& type, bool& inferred);
+        bool parse_abstract_type_suffix(Type& type, bool& inferred);
         ExprPtr parse_compound_literal(Type type, bool inferred, uint32_t line, uint32_t column);
         uint32_t infer_array_bound(const Expression& initializer, Type element_type);
 

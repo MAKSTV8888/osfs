@@ -3,8 +3,8 @@
 #include <string>
 
 namespace oscc::frontend {
-    // Decode an ordinary byte string/character token. Reject unknown escapes
-    // and escapes that cannot be represented in one target byte.
+    // Decode ordinary literals to target UTF-8 bytes. Numeric byte escapes
+    // remain single bytes; universal character names encode Unicode scalars.
     inline bool decode_literal(const std::string& raw, std::string& decoded) {
         if (raw.size() < 2) {
             return false;
@@ -50,6 +50,33 @@ namespace oscc::frontend {
                 break;
             }
             unsigned value = 0;
+            if (c == 'u' || c == 'U') {
+                const unsigned digits = c == 'u' ? 4 : 8;
+                for (unsigned n = 0; n < digits; ++n) {
+                    if (i + 2 >= raw.size() || !std::isxdigit(static_cast<unsigned char>(raw[i + 1]))) return false;
+                    const char d = raw[++i];
+                    value = (value << 4) | static_cast<unsigned>(d >= '0' && d <= '9' ? d - '0' : (d | 32) - 'a' + 10);
+                }
+                // C11 universal-character-name restrictions, including the
+                // three permitted basic characters and Unicode scalar bounds.
+                if (value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff) ||
+                    (value < 0xa0 && value != 0x24 && value != 0x40 && value != 0x60)) return false;
+                if (value < 0x80) decoded.push_back(static_cast<char>(value));
+                else if (value < 0x800) {
+                    decoded.push_back(static_cast<char>(0xc0 | (value >> 6)));
+                    decoded.push_back(static_cast<char>(0x80 | (value & 0x3f)));
+                } else if (value < 0x10000) {
+                    decoded.push_back(static_cast<char>(0xe0 | (value >> 12)));
+                    decoded.push_back(static_cast<char>(0x80 | ((value >> 6) & 0x3f)));
+                    decoded.push_back(static_cast<char>(0x80 | (value & 0x3f)));
+                } else {
+                    decoded.push_back(static_cast<char>(0xf0 | (value >> 18)));
+                    decoded.push_back(static_cast<char>(0x80 | ((value >> 12) & 0x3f)));
+                    decoded.push_back(static_cast<char>(0x80 | ((value >> 6) & 0x3f)));
+                    decoded.push_back(static_cast<char>(0x80 | (value & 0x3f)));
+                }
+                continue;
+            }
             if (c == 'x') {
                 size_t count = 0;
                 while (i + 2 < raw.size() && std::isxdigit(static_cast<unsigned char>(raw[i + 1]))) {

@@ -98,6 +98,80 @@ int run_function_pointer_tests() {
         int main(void) { return 0; }
     )").status == RunStatus::ParseError);
 
+    check("typedef function pointer array call", compile_and_run(R"(
+        typedef int (*Fn)(int); int add(int x) { return x + 1; }
+        int main(void) { Fn a[] = {add}; return sizeof(a) == 8 ? a[0](41) : 0; }
+    )") == 42);
+    check("typedef function pointer multidimensional array call", compile_and_run(R"(
+        typedef int (*Fn)(int); int add(int x) { return x + 1; }
+        int main(void) { Fn a[2][2] = {{add, add}, {add, add}};
+            return sizeof(a) == 32 ? a[1][1](41) : 0; }
+    )") == 42);
+    check("function pointer array direct declarator call", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { int (*a[2])(int) = {add, add}; return sizeof(a) == 16 ? a[1](41) : 0; }
+    )") == 42);
+    check("function pointer array direct inferred bound", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { int (*a[])(int) = {add, add}; return sizeof(a) == 16 ? a[1](41) : 0; }
+    )") == 42);
+    check("function pointer array direct multidimensional", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { int (*a[2][2])(int) = {{add, add}, {add, add}};
+            return sizeof(a) == 32 ? a[1][1](41) : 0; }
+    )") == 42);
+    check("function pointer array global initializer and indirect call", compile_and_run(R"(
+        int add(int x) { return x + 1; } int (*a[])(int) = {add, add};
+        int main(void) { return sizeof(a) == 16 ? a[1](41) : 0; }
+    )") == 42);
+    check("function pointer array designator and null padding", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { int (*a[])(int) = {[2] = add};
+            return sizeof(a) == 24 && a[0] == 0 ? a[2](41) : 0; }
+    )") == 42);
+    check("function pointer array parameter adjustment", compile_and_run(R"(
+        int add(int x) { return x + 1; } int apply(int (*a[])(int)) { return a[1](41); }
+        int main(void) { int (*a[2])(int) = {add, add}; return apply(a); }
+    )") == 42);
+    check("multidimensional function pointer array parameter adjustment", compile_and_run(R"(
+        int add(int x) { return x + 1; } int apply(int (*a[][2])(int)) { return a[1][1](41); }
+        int main(void) { int (*a[2][2])(int) = {{add, add}, {add, add}}; return apply(a); }
+    )") == 42);
+    check("direct function pointer struct field", compile_and_run(R"(
+        int add(int x) { return x + 1; } struct S { int (*fn)(int); };
+        int main(void) { struct S s = {add}; return s.fn(41); }
+    )") == 42);
+    check("direct function pointer array struct field", compile_and_run(R"(
+        int add(int x) { return x + 1; } struct S { int n; int (*fn[2])(int); };
+        int main(void) { struct S s = {1, {add, add}}; return s.fn[1](41); }
+    )") == 42);
+    check("invalid function pointer array without bound is rejected", compile_and_run(R"(
+        int main(void) { int (*a[])(int); return 0; }
+    )").status == RunStatus::ParseError);
+    check("function pointer array rejects incompatible initializer", compile_and_run(R"(
+        int bad(long x) { return x; }
+        int main(void) { int (*a[])(int) = {bad}; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("const function pointer array elements are callable", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { int (*const a[1])(int) = {add}; return a[0](41); }
+    )") == 42);
+    check("const function pointer array element cannot be reassigned", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { int (*const a[1])(int) = {add}; a[0] = add; return 0; }
+    )").status == RunStatus::SemanticError);
+    check("static function pointer array initializer", compile_and_run(R"(
+        int add(int x) { return x + 1; }
+        int main(void) { static int (*a[2])(int) = {add, add}; return a[1](41); }
+    )") == 42);
+    check("struct function pointer array designated initializer", compile_and_run(R"(
+        int add(int x) { return x + 1; } struct S { int (*fn[3])(int); };
+        int main(void) { struct S s = {.fn[2] = add}; return s.fn[0] == 0 ? s.fn[2](41) : 0; }
+    )") == 42);
+    check("sizeof direct inferred function pointer array is ICE", compile_and_run(R"(
+        int add(int x) { return x + 1; } int (*a[])(int) = {add, add};
+        static_assert(sizeof(a) == 16); int main(void) { return a[1](41); }
+    )") == 42);
     // ---- Function Pointer ----
     std::cout << "\n-- Function Pointer --\n";
 

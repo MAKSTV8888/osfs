@@ -16,6 +16,30 @@ int run_string_tests() {
         return result == 42 && get_output() == text;
     }());
 
+    check("universal character names encode target UTF-8", [&]() {
+        auto result = compile_and_run(R"(
+            int main(void) { __syscall(1, "\u041f\u0440\u0438\u0432\u0435\u0442"); return 42; }
+        )");
+        return result == 42 && get_output() == "\xd0\x9f\xd1\x80\xd0\xb8\xd0\xb2\xd0\xb5\xd1\x82";
+    }());
+    check("universal character names support scalar boundaries and concatenation", compile_and_run(R"(
+        int main(void) { char a[] = "\u00a0\u07ff" "\u0800\uffff\U00010000\U0010ffff";
+            return sizeof(a) == 19 && (unsigned char)a[0] == 0xc2 && (unsigned char)a[2] == 0xdf &&
+                (unsigned char)a[4] == 0xe0 && (unsigned char)a[7] == 0xef &&
+                (unsigned char)a[10] == 0xf0 && (unsigned char)a[14] == 0xf4 ? 42 : 0; }
+    )") == 42);
+    check("universal names allow three C basic characters", compile_and_run(R"(
+        int main(void) { return '\u0024' == '$' && "\u0040\u0060"[0] == '@' ? 42 : 0; }
+    )") == 42);
+    check("invalid universal character names are rejected", [] {
+        for (const auto& escape : {"\\u0041", "\\u0000", "\\ud800", "\\udfff", "\\U00110000", "\\u12", "\\UFFFFFFFF", "\\uXX00"}) {
+            if (compile_and_run("int main(void) { char *p = \"" + std::string(escape) + "\"; return 0; }").status != RunStatus::ParseError) return false;
+        }
+        return true;
+    }());
+    check("multibyte character literal is rejected explicitly", compile_and_run(R"(
+        int main(void) { return '\u041f'; }
+    )").status == RunStatus::ParseError);
     // ---- Strings ----
     std::cout << "\n-- Strings --\n";
 

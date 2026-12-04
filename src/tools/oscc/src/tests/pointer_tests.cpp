@@ -108,6 +108,40 @@ int run_pointer_tests() {
         int main() { int x = 0; int* p = x; return 0; }
     )").status == RunStatus::SemanticError);
 
+    check("pointer to void array abstract declarator is rejected", compile_and_run(R"(
+        int main(void) { return sizeof(void (*)[3]); }
+    )").status == RunStatus::ParseError);
+    check("array of void pointers is still valid", compile_and_run(R"(
+        int main(void) { return sizeof(void *[3]) == 24 ? 42 : 0; }
+    )") == 42);
+    check("nested abstract pointers to arrays and functions have pointer size", compile_and_run(R"(
+        static_assert(sizeof(int (**)[3]) == 8); static_assert(sizeof(int (**)(int)) == 8);
+        int main(void) { return sizeof(int (*const *)[3]) == 8 ? 42 : 0; }
+    )") == 42);
+    check("abstract pointer to pointer-to-array cast preserves element stride", compile_and_run(R"(
+        int main(void) { int a[2][3] = {{1, 2, 3}, {10, 20, 12}}; int (*p)[3] = a;
+            return (*(int (**)[3])&p)[1][0] + (*(int (**)[3])&p)[1][1] + (*(int (**)[3])&p)[1][2]; }
+    )") == 42);
+    check("abstract pointer to function pointer cast can be dereferenced", compile_and_run(R"(
+        int f(int n) { return n + 1; }
+        int main(void) { int (*p)(int) = f; return (*(int (**)(int))&p)(41); }
+    )") == 42);
+    check("abstract pointer-to-array type size and alignment", compile_and_run(R"(
+        static_assert(sizeof(int (*)[3]) == 8); static_assert(alignof(int (*)[3]) == 8);
+        int main(void) { return sizeof(int (*)[3]) == 8 ? 42 : 0; }
+    )") == 42);
+    check("cast to abstract pointer-to-array preserves stride", compile_and_run(R"(
+        int main(void) { int a[2][3] = {{1, 2, 3}, {10, 20, 12}};
+            return ((int (*)[3])a)[1][0] + ((int (*)[3])a)[1][1] + ((int (*)[3])a)[1][2]; }
+    )") == 42);
+    check("abstract function pointer cast and size", compile_and_run(R"(
+        int f(int n) { return n + 1; }
+        static_assert(sizeof(int (*)(int)) == 8); static_assert(alignof(int (*)(int)) == 8);
+        int main(void) { return ((int (*)(int))f)(41); }
+    )") == 42);
+    check("pointer-to-array compound literal type", compile_and_run(R"(
+        int main(void) { int a[2] = {20, 22}; return (*(int (*)[2]){&a})[0] + (*(int (*)[2]){&a})[1]; }
+    )") == 42);
     // ---- Pointer Arithmetic ----
     std::cout << "\n-- Pointer Arithmetic --\n";
 
