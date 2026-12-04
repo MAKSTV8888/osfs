@@ -165,7 +165,7 @@ right shift арифметический. Экспериментальный VM6
 | Block-scope `typedef`, type declarations | нет |
 | `goto` и labels | нет |
 | `register`, `auto`, `inline`, `restrict` | нет |
-| `volatile` | нет; важен для MMIO |
+| `volatile` | поддерживается в представленных типах; аппаратный MMIO и синхронизация не гарантируются |
 | `_Static_assert`, `_Noreturn` | нет |
 
 ### 4.4. Типы и conversions
@@ -177,10 +177,10 @@ right shift арифметический. Экспериментальный VM6
 | `double`, `long double` | начальная поддержка 64-битных scalar operations, conversions, памяти и вызовов; ещё проверяется |
 | 64-bit `long long`, pointers, `size_t`, `intptr_t` | основной скалярный путь реализуется в v0.9.3; см. ограничения и тесты в журнале |
 | `_Bool` spelling | нет, есть только `bool` extension |
-| `void *` implicit conversions | нет |
+| `void *` implicit conversions | между `void *` и указателями на объекты с сохранением квалификаторов; не между указателями на функции |
 | Pointer ↔ integer casts | не подтверждены как C-compatible |
-| Integer promotions | не реализованы полноценно |
-| Usual arithmetic conversions | не реализованы полноценно |
+| Integer promotions | поддерживаемые целочисленные типы и bit-fields; не полная C-совместимость |
+| Usual arithmetic conversions | реализованы для поддерживаемых scalar типов LLP64; не полная C-совместимость |
 | Signed/unsigned в type identity | сравнивается в идентичности типа; полная совместимость указателей и promotions ещё не закончены |
 | `const` в type identity | `is_same_type()` игнорирует const-поля |
 
