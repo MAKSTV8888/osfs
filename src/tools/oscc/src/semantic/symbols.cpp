@@ -115,7 +115,7 @@ namespace oscc::semantic {
                         continue;
                     }
 
-                    _globals.emplace(val.name, VariableSymbol{ enum_type, false, 0 });
+                    _globals.emplace(val.name, VariableSymbol{ enum_type, false, 0, false, true });
                 }
             }
         }

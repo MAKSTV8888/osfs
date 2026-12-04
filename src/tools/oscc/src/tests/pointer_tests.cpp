@@ -8,6 +8,95 @@ int run_pointer_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("literal zero converts to object and function pointers", compile_and_run(R"(
+        int f(int x) { return x + 1; }
+        int main() {
+            int *p = 0;
+            int (*fp)(int) = 0;
+            if (p != 0 || fp != 0) return 1;
+            fp = f;
+            return fp(41);
+        }
+    )") == 42);
+
+    check("void pointer cast of zero remains a null pointer constant", compile_and_run(R"(
+        int main() { int (*fp)(int) = (void*)0; return fp == 0 ? 42 : 1; }
+    )") == 42);
+
+    check("nonzero integer does not implicitly convert to pointer", compile_and_run(R"(
+        int main() { int *p = 1; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("nonconstant zero does not implicitly convert to pointer", compile_and_run(R"(
+        int main() { int zero = 0; int *p = zero; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("integer zero pointer comparisons and conditional branches", compile_and_run(R"(
+        int main() { int x = 42; int *p = 0; p = 1 ? &x : 0; return p != 0 ? *p : 0; }
+    )") == 42);
+
+    check("object pointer of multiple levels round trips through void pointer", compile_and_run(R"(
+        int main() { int x = 42; int *p = &x; int **pp = &p; void *v = pp; int **q = v; return **q; }
+    )") == 42);
+
+    check("void pointer conversion preserves pointee const", compile_and_run(R"(
+        int main() { const int x = 1; const void *v = &x; int *p = v; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("void object pointer is not implicitly a function pointer", compile_and_run(R"(
+        int main() { void *v = nullptr; int (*f)(int) = v; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("pointer converts to bool", compile_and_run(R"(
+        int main() { int x = 41; int *p = &x; bool present = p; return x + present; }
+    )") == 42);
+
+    check("pointer compound assignments use element stride", compile_and_run(R"(
+        int main() { int a[3] = { 10, 42, 3 }; int *p = a; p += 2; p -= 1; return *p; }
+    )") == 42);
+
+    check("pointer compound assignment evaluates lvalue once", compile_and_run(R"(
+        int main() { int a[2] = { 1, 42 }; int *p[1] = { a }; int i = 0; p[i++] += 1; return *p[0] + i - 1; }
+    )") == 42);
+
+    check("pointer compound assignment rejects void and floating offsets", compile_and_run(R"(
+        int main() { void *p = nullptr; p += 1; return 0; }
+    )").status == RunStatus::SemanticError && compile_and_run(R"(
+        int main() { int x; int *p = &x; p += 1.0; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("updates work on indexed and indirect lvalues exactly once", compile_and_run(R"(
+        int main() { int a[2] = { 20, 21 }; int *p = a; int i = 0; int x = a[i++]++; return x + *++p + i; }
+    )") == 42);
+
+    check("updates work on structure members", compile_and_run(R"(
+        struct S { int x; }; int main() { struct S s = { 40 }; int old = s.x++; return old + ++s.x - 40; }
+    )") == 42);
+
+    check("assignment to a non-lvalue is rejected", compile_and_run(R"(
+        int main() { int x = 1; (x + 1) = 4; return 0; }
+    )").status == RunStatus::ParseError);
+
+    check("update through a pointer to const is rejected", compile_and_run(R"(
+        int main() { const int x = 1; const int *p = &x; (*p)++; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("pointer comparison rejects unsafe nested qualification", compile_and_run(R"(
+        int main() { int x = 1; int *p = &x; const int *q = &x; return &p == &q; }
+    )").status == RunStatus::SemanticError);
+
+    check("enum constants are not modifiable lvalues", compile_and_run(R"(
+        enum E { VALUE = 1 }; int main() { VALUE = 2; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("enum constants have no address", compile_and_run(R"(
+        enum E { VALUE = 1 }; int main() { return &VALUE != nullptr; }
+    )").status == RunStatus::SemanticError);
+
+    check("void cast evaluates and discards an expression", compile_and_run(R"(
+        int main() { int x = 41; (void)x++; return x; }
+    )") == 42);
+
     // ---- Pointer Arithmetic ----
     std::cout << "\n-- Pointer Arithmetic --\n";
 

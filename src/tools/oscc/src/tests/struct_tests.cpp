@@ -1132,6 +1132,17 @@ int run_struct_tests() {
             struct Bits { int a:(1u < -1); }; int main() { return 0; }
         )").status == RunStatus::ParseError);
 
+    check("aggregate assignment rejects nested const members", compile_and_run(R"(
+        struct Inner { const int x; }; struct Outer { struct Inner inner; };
+        int main() { struct Outer a = { { 1 } }; struct Outer b = { { 2 } }; a = b; return 0; }
+    )").status == RunStatus::SemanticError);
+
+    check("aggregate with pointer to const remains assignable", compile_and_run(R"(
+        struct S { const int *p; }; int main() {
+            int x = 42; struct S a = { &x }; struct S b = { &x }; a = b; return *a.p;
+        }
+    )") == 42);
+
     check("enum bit-field stores and retrieves its underlying integer",
         compile_and_run(R"(
             enum E { TWO = 2, THREE = 3 };

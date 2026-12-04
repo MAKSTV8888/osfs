@@ -720,11 +720,11 @@ int main() {
     value("postfix returns old value", "int main() { int x = 41; int y = x++; return x + y; }", 83);
     value("prefix returns new value", "int main() { int x = 41; int y = ++x; return x + y; }", 84);
     value("prefix and postfix decrement", "int main() { int x = 43; --x; return x--; }", 42);
-    rejected(
-        "pointer update rejected by existing semantic analysis",
-        "int main() { int x = 1; int* p = &x; --*p; return x; }",
-        Stage::Semantic
-    );
+    value("compound assignment evaluates index once",
+          "int main() { int a[2]; a[0] = 40; int i = 0; a[i++] += 2; return a[0] + i - 1; }", 42);
+    rejected("pointer compound assignment remains outside experimental subset",
+             "int main() { int a[2]; int* p = a; p += 1; return 0; }", Stage::Unsupported);
+    value("update through pointer", "int main() { int x = 1; int* p = &x; --*p; return x; }", 0);
     value(
         "pointer arithmetic round trip", "int main() { int x = 42; int* p = &x; return *((p + 1) - 1); }", 42
     );

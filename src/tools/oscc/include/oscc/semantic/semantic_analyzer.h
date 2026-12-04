@@ -39,6 +39,7 @@ namespace oscc::semantic {
             bool is_array;
             uint32_t array_size;
             bool static_storage = false;
+            bool is_enum_constant = false;
         };
 
         // Stores struct layout information
@@ -151,6 +152,9 @@ namespace oscc::semantic {
         // Returns whether two types are the same
         bool is_same_type(oscc::frontend::Type left, oscc::frontend::Type right) const;
 
+        // Whether an expression denotes addressable object storage.
+        bool is_object_lvalue(const oscc::frontend::Expression& expression) const;
+
         // Returns whether a value type is assignable to a target type
         bool is_assignable(oscc::frontend::Type target, oscc::frontend::Type value) const;
 
@@ -162,6 +166,9 @@ namespace oscc::semantic {
 
         // Returns whether a type is void
         bool is_void_type(oscc::frontend::Type type) const;
+
+        // An aggregate containing a const subobject is not a modifiable lvalue.
+        bool contains_const_subobject(oscc::frontend::Type type, size_t depth = 0) const;
 
         // Returns whether the type is an integer-like scalar
         bool is_integer_like(oscc::frontend::Type type) const;

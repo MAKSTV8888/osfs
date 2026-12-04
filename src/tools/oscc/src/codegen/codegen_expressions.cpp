@@ -60,15 +60,30 @@ namespace oscc::codegen {
                 else {
                     emit(get_load_opcode(target_type));
                 }
+                const bool pointer_arithmetic = target_type.pointer_depth > 0;
                 emit_implicit_conversion(target_type, node.operation_type);
                 const bool shift =
                     node.compound_op == BinaryOp::SHIFT_LEFT || node.compound_op == BinaryOp::SHIFT_RIGHT;
-                generate_expression_as(
-                    *node.value,
-                    shift ? target::promote_integer(node.value->resolved_type) : node.operation_type
-                );
+                if (pointer_arithmetic) {
+                    Type offset_type{ TypeKind::LONG_LONG, 0 };
+                    offset_type.is_unsigned = node.value->resolved_type.is_unsigned;
+                    generate_expression_as(*node.value, offset_type);
+                    Type pointee = target_type;
+                    remove_pointer(pointee);
+                    const uint32_t stride = get_type_size(pointee);
+                    if (stride != 1) {
+                        emit(shared::vm::Opcode::PUSH_CONST, stride);
+                        emit(shared::vm::Opcode::MUL_I64);
+                    }
+                }
+                else {
+                    generate_expression_as(
+                        *node.value,
+                        shift ? target::promote_integer(node.value->resolved_type) : node.operation_type
+                    );
+                }
                 using shared::vm::Opcode;
-                const bool wide = node.operation_type.kind == TypeKind::LONG_LONG;
+                const bool wide = pointer_arithmetic || node.operation_type.kind == TypeKind::LONG_LONG;
                 const bool single = node.operation_type.kind == TypeKind::FLOAT;
                 const bool fp64 = node.operation_type.kind == TypeKind::DOUBLE;
                 const bool uns = node.operation_type.is_unsigned;
@@ -738,7 +753,47 @@ namespace oscc::codegen {
                     break;
                 }
             }
-            if (!node.target || node.target->kind != ExprKind::IDENTIFIER) {
+            if (node.target && node.target->kind != ExprKind::IDENTIFIER) {
+                using shared::vm::Opcode;
+                const Type type = node.target->resolved_type;
+                const uint32_t address_slot = reserve_frame(8, 8);
+                if (!generate_address(*node.target)) {
+                    _module.valid = false;
+                    emit(Opcode::PUSH_CONST, 0);
+                    break;
+                }
+                emit(Opcode::LOAD_LOCAL_ADDR, address_slot);
+                emit(Opcode::SWAP);
+                emit(Opcode::STORE_64);
+                emit(Opcode::LOAD_LOCAL_ADDR, address_slot);
+                emit(Opcode::LOAD_64);
+                emit(get_load_opcode(type));
+                const bool prefix = node.op == UpdateOp::PRE_INCREMENT || node.op == UpdateOp::PRE_DECREMENT;
+                const bool increment = node.op == UpdateOp::PRE_INCREMENT || node.op == UpdateOp::POST_INCREMENT;
+                if (!prefix) emit(Opcode::DUP);
+                const bool pointer = type.pointer_depth > 0;
+                const bool fp32 = !pointer && type.kind == TypeKind::FLOAT;
+                const bool fp64 = !pointer && type.kind == TypeKind::DOUBLE;
+                Type operation = (pointer || fp32 || fp64) ? type : target::promote_integer(type);
+                if (fp32) emit_float_const(1.0f);
+                else if (fp64) emit(Opcode::PUSH_CONST, INT64_C(0x3ff0000000000000));
+                else {
+                    Type pointee = type;
+                    if (pointer) remove_pointer(pointee);
+                    emit(Opcode::PUSH_CONST, pointer ? get_type_size(pointee) : 1);
+                }
+                const bool wide = pointer || operation.kind == TypeKind::LONG_LONG;
+                emit(increment ? (fp64 ? Opcode::F64_ADD : fp32 ? Opcode::FADD : wide ? Opcode::ADD_I64 : Opcode::ADD)
+                               : (fp64 ? Opcode::F64_SUB : fp32 ? Opcode::FSUB : wide ? Opcode::SUB_I64 : Opcode::SUB));
+                emit_implicit_conversion(operation, type);
+                if (prefix) emit(Opcode::DUP);
+                emit(Opcode::LOAD_LOCAL_ADDR, address_slot);
+                emit(Opcode::LOAD_64);
+                emit(Opcode::SWAP);
+                emit(get_store_opcode(type));
+                break;
+            }
+            if (!node.target) {
                 emit(shared::vm::Opcode::PUSH_CONST, 0);
                 break;
             }
@@ -1129,7 +1184,9 @@ namespace oscc::codegen {
             }
 
             generate_expression(*node.operand);
-            emit_implicit_conversion(node.operand->resolved_type, node.target_type);
+            if (node.target_type.kind != TypeKind::VOID || node.target_type.pointer_depth != 0) {
+                emit_implicit_conversion(node.operand->resolved_type, node.target_type);
+            }
             break;
         }
 

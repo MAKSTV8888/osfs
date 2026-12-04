@@ -44,163 +44,30 @@ namespace oscc::frontend {
             return nullptr;
         }
 
-        if (left->kind == ExprKind::MEMBER_ACCESS &&
-            (type == TokenType::PLUS_ASSIGN || type == TokenType::MINUS_ASSIGN ||
-             type == TokenType::STAR_ASSIGN || type == TokenType::SLASH_ASSIGN ||
-             type == TokenType::PERCENT_ASSIGN)) {
-            auto result = std::make_unique<AssignmentExpr>(std::move(left), std::move(right), line, column);
-            result->is_compound = true;
-            result->compound_op = type == TokenType::PLUS_ASSIGN ? BinaryOp::ADD
-                                : type == TokenType::MINUS_ASSIGN ? BinaryOp::SUB
-                                : type == TokenType::STAR_ASSIGN ? BinaryOp::MUL
-                                : type == TokenType::SLASH_ASSIGN ? BinaryOp::DIV : BinaryOp::MOD;
-            return result;
+        if (left->kind == ExprKind::UNARY && static_cast<UnaryExpr&>(*left).op != UnaryOp::DEREFERENCE) {
+            add_error("invalid assignment target", line, column);
+            return nullptr;
         }
-
-        if (type == TokenType::AMP_ASSIGN || type == TokenType::PIPE_ASSIGN ||
-            type == TokenType::CARET_ASSIGN || type == TokenType::SHIFT_LEFT_ASSIGN ||
-            type == TokenType::SHIFT_RIGHT_ASSIGN) {
-            if (left->kind == ExprKind::UNARY && static_cast<UnaryExpr&>(*left).op != UnaryOp::DEREFERENCE) {
-                add_error("invalid assignment target", line, column);
-                return nullptr;
-            }
-            auto result = std::make_unique<AssignmentExpr>(std::move(left), std::move(right), line, column);
-            result->is_compound = true;
-            result->compound_op = type == TokenType::AMP_ASSIGN          ? BinaryOp::BIT_AND
-                                  : type == TokenType::PIPE_ASSIGN       ? BinaryOp::BIT_OR
-                                  : type == TokenType::CARET_ASSIGN      ? BinaryOp::BIT_XOR
-                                  : type == TokenType::SHIFT_LEFT_ASSIGN ? BinaryOp::SHIFT_LEFT
-                                                                         : BinaryOp::SHIFT_RIGHT;
-            return result;
-        }
-
-        // Desugar compound assignment: build a read-copy of left for the binary expression
+        auto result = std::make_unique<AssignmentExpr>(std::move(left), std::move(right), line, column);
         if (type != TokenType::ASSIGN) {
-            BinaryOp op = BinaryOp::ADD;
-
+            result->is_compound = true;
             switch (type) {
-            case TokenType::PLUS_ASSIGN:
-                op = BinaryOp::ADD;
-                break;
-
-            case TokenType::MINUS_ASSIGN:
-                op = BinaryOp::SUB;
-                break;
-
-            case TokenType::STAR_ASSIGN:
-                op = BinaryOp::MUL;
-                break;
-
-            case TokenType::SLASH_ASSIGN:
-                op = BinaryOp::DIV;
-                break;
-
-            case TokenType::PERCENT_ASSIGN:
-                op = BinaryOp::MOD;
-                break;
-
+            case TokenType::PLUS_ASSIGN: result->compound_op = BinaryOp::ADD; break;
+            case TokenType::MINUS_ASSIGN: result->compound_op = BinaryOp::SUB; break;
+            case TokenType::STAR_ASSIGN: result->compound_op = BinaryOp::MUL; break;
+            case TokenType::SLASH_ASSIGN: result->compound_op = BinaryOp::DIV; break;
+            case TokenType::PERCENT_ASSIGN: result->compound_op = BinaryOp::MOD; break;
+            case TokenType::AMP_ASSIGN: result->compound_op = BinaryOp::BIT_AND; break;
+            case TokenType::PIPE_ASSIGN: result->compound_op = BinaryOp::BIT_OR; break;
+            case TokenType::CARET_ASSIGN: result->compound_op = BinaryOp::BIT_XOR; break;
+            case TokenType::SHIFT_LEFT_ASSIGN: result->compound_op = BinaryOp::SHIFT_LEFT; break;
+            case TokenType::SHIFT_RIGHT_ASSIGN: result->compound_op = BinaryOp::SHIFT_RIGHT; break;
             default:
                 add_error("unsupported assignment operator", line, column);
                 return nullptr;
             }
-
-            ExprPtr left_copy;
-
-            if (left->kind == ExprKind::IDENTIFIER) {
-                const auto* id = static_cast<const IdentifierExpr*>(left.get());
-
-                left_copy = std::make_unique<IdentifierExpr>(id->name, id->line, id->column);
-            }
-            else if (left->kind == ExprKind::INDEX) {
-                const auto* idx = static_cast<const IndexExpr*>(left.get());
-
-                if (!idx->base || !idx->index) {
-                    add_error("invalid index expression", line, column);
-                    return nullptr;
-                }
-
-                ExprPtr base_copy;
-                ExprPtr index_copy;
-
-                if (idx->base->kind == ExprKind::IDENTIFIER) {
-                    const auto* base_id = static_cast<const IdentifierExpr*>(idx->base.get());
-                    base_copy =
-                        std::make_unique<IdentifierExpr>(base_id->name, base_id->line, base_id->column);
-                }
-                else {
-                    add_error("unsupported compound assignment target", line, column);
-                    return nullptr;
-                }
-
-                if (idx->index->kind == ExprKind::INT_LITERAL) {
-                    const auto* lit = static_cast<const IntLiteralExpr*>(idx->index.get());
-                    index_copy = std::make_unique<IntLiteralExpr>(
-                        lit->value, lit->line, lit->column, lit->literal_type
-                    );
-                }
-                else if (idx->index->kind == ExprKind::IDENTIFIER) {
-                    const auto* id = static_cast<const IdentifierExpr*>(idx->index.get());
-                    index_copy = std::make_unique<IdentifierExpr>(id->name, id->line, id->column);
-                }
-                else {
-                    add_error("unsupported index expression", line, column);
-                    return nullptr;
-                }
-
-                left_copy = std::make_unique<IndexExpr>(
-                    std::move(base_copy), std::move(index_copy), idx->line, idx->column
-                );
-            }
-            else {
-                add_error("unsupported compound assignment target", line, column);
-                return nullptr;
-            }
-
-            right = std::make_unique<BinaryExpr>(op, std::move(left_copy), std::move(right), line, column);
         }
-
-        // Build target by moving from left
-        ExprPtr target;
-
-        if (left->kind == ExprKind::IDENTIFIER) {
-            auto* identifier = static_cast<IdentifierExpr*>(left.get());
-
-            target = std::make_unique<IdentifierExpr>(identifier->name, identifier->line, identifier->column);
-        }
-        else if (left->kind == ExprKind::UNARY) {
-            auto* unary = static_cast<UnaryExpr*>(left.get());
-
-            if (unary->op != UnaryOp::DEREFERENCE || !unary->operand) {
-                add_error("invalid assignment target", line, column);
-                return nullptr;
-            }
-
-            target =
-                std::make_unique<UnaryExpr>(unary->op, std::move(unary->operand), unary->line, unary->column);
-        }
-        else if (left->kind == ExprKind::INDEX) {
-            auto* index_expr = static_cast<IndexExpr*>(left.get());
-
-            target = std::make_unique<IndexExpr>(
-                std::move(index_expr->base),
-                std::move(index_expr->index),
-                index_expr->line,
-                index_expr->column
-            );
-        }
-        else if (left->kind == ExprKind::MEMBER_ACCESS) {
-            auto* member_expr = static_cast<MemberAccessExpr*>(left.get());
-
-            target = std::make_unique<MemberAccessExpr>(
-                std::move(member_expr->object), member_expr->member, member_expr->line, member_expr->column
-            );
-        }
-        else {
-            add_error("invalid assignment target", line, column);
-            return nullptr;
-        }
-
-        return std::make_unique<AssignmentExpr>(std::move(target), std::move(right), line, column);
+        return result;
     }
 
     ExprPtr Parser::parse_logical_or() {

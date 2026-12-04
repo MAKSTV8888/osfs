@@ -6,6 +6,10 @@ Baseline: `26b93de`; актуальную ревизию и изменения �
 Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 в GitHub Actions. См. `BUILD.md` и `VM64_EXPERIMENT.md`.
 
+> **В работе v0.9.8:** изменения правил типов и преобразований в рабочем
+> дереве ещё не подтверждены сборкой и тестами. `defer` по решению владельца
+> отложен как идея и в этот этап не входит.
+
 v0.9.7: реализованы variadic вызовы, `__builtin_va_start`, битовые поля,
 `#pragma pack` и расширение квалификаторов. Проверки и ограничения — в
 [VERSIONS.md](VERSIONS.md). Объекты используют CPOB v12; OSVM v5 и OSAP v3

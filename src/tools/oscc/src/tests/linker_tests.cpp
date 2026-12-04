@@ -145,6 +145,25 @@ int run_linker_tests() {
     cleanup_test_dir();
     write_test_file("dummy", "");
 
+    check("cross-module object pointer conversion and integer promotions", [&]() {
+        auto a = compile_module(R"(
+            int read_value(const void *v, unsigned short add) {
+                const int *p = v; return *p + add;
+            }
+        )");
+        auto b = compile_module(R"(
+            int read_value(const void *v, unsigned short add);
+            int main() { int x = 40; int *p = &x; return read_value(p, 2); }
+        )");
+        return a.success && b.success && link_and_run({ write_object(a), write_object(b) }) == 42;
+    }());
+
+    check("cross-module signedness mismatches are diagnosed", [&]() {
+        auto a = compile_module("int f(unsigned long x) { return x; }");
+        auto b = compile_module("int f(signed long x); int main() { return f(42); }");
+        return a.success && b.success && link_fails({ write_object(a), write_object(b) }, "ABI");
+    }());
+
     check("preprocessed guarded modules link and execute", [&]() {
         write_test_file("macro_shared.hp", R"(
 #ifndef MACRO_SHARED_H

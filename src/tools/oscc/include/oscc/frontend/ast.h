@@ -64,6 +64,9 @@ namespace oscc::frontend {
         bool is_volatile = false;
         bool is_pointee_volatile = false;
         std::vector<bool> deeper_volatile;
+        // Expression-only: literal nullptr or integer literal zero. Never part
+        // of declared type identity or object ABI.
+        bool is_null_pointer_constant = false;
     };
 
     inline void add_pointer(Type& type) {
@@ -259,7 +262,7 @@ namespace oscc::frontend {
         BIT_AND, BIT_OR, BIT_XOR, SHIFT_LEFT, SHIFT_RIGHT
     };
 
-    // Compound bitwise assignments retain the lvalue for single evaluation.
+    // Compound assignments retain the lvalue for single evaluation.
     struct AssignmentExpr : Expression {
         ExprPtr target;
         ExprPtr value;

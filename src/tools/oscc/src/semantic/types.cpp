@@ -92,7 +92,40 @@ namespace oscc::semantic {
         return true;
     }
 
+    bool SemanticAnalyzer::is_object_lvalue(const oscc::frontend::Expression& expression) const {
+        using namespace oscc::frontend;
+        switch (expression.kind) {
+        case ExprKind::IDENTIFIER: {
+            VariableSymbol symbol{};
+            return lookup_variable_symbol(static_cast<const IdentifierExpr&>(expression).name, symbol) &&
+                !symbol.is_enum_constant;
+        }
+        case ExprKind::INDEX:
+            return true;
+        case ExprKind::ASSIGNMENT: {
+            // C+ preserves the destination of aggregate assignment as an
+            // addressable result for existing member-access expressions.
+            const auto& assignment = static_cast<const AssignmentExpr&>(expression);
+            return is_aggregate_type(expression.resolved_type) && assignment.target &&
+                is_object_lvalue(*assignment.target);
+        }
+        case ExprKind::MEMBER_ACCESS: {
+            const auto& member = static_cast<const MemberAccessExpr&>(expression);
+            return member.object && is_object_lvalue(*member.object);
+        }
+        case ExprKind::UNARY:
+            return static_cast<const UnaryExpr&>(expression).op == UnaryOp::DEREFERENCE;
+        default:
+            return false;
+        }
+    }
+
     bool SemanticAnalyzer::is_assignable(oscc::frontend::Type target, oscc::frontend::Type value) const {
+        const bool target_is_pointer = target.pointer_depth > 0 ||
+            target.kind == oscc::frontend::TypeKind::FUNCTION_POINTER;
+        if (target_is_pointer && value.is_null_pointer_constant) {
+            return true;
+        }
         if (target.pointer_depth > 0 && value.pointer_depth > 0 &&
             value.is_pointee_const && !target.is_pointee_const) {
             return false;
@@ -110,16 +143,15 @@ namespace oscc::semantic {
             return true;
         }
 
-        if (target.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
-            if (value.kind == oscc::frontend::TypeKind::VOID &&
-                value.pointer_depth == 1) {
-                return true;
-            }
-
-            return false;
+        if (target.pointer_depth == 0 && target.kind == oscc::frontend::TypeKind::BOOL &&
+            (value.pointer_depth > 0 || value.kind == oscc::frontend::TypeKind::FUNCTION_POINTER)) {
+            return true;
         }
-
-        if (value.kind == oscc::frontend::TypeKind::FUNCTION_POINTER) {
+        const bool target_function = target.kind == oscc::frontend::TypeKind::FUNCTION_POINTER &&
+            target.pointer_depth == 0;
+        const bool value_function = value.kind == oscc::frontend::TypeKind::FUNCTION_POINTER &&
+            value.pointer_depth == 0;
+        if (target_function || value_function) {
             return false;
         }
 
@@ -158,21 +190,12 @@ namespace oscc::semantic {
             }
         }
 
-        // nullptr assignable to any pointer
-        if (target.pointer_depth > 0 &&
-            value.kind == oscc::frontend::TypeKind::VOID &&
-            value.pointer_depth == 1) {
-            return true;
-        }
-
         if (target.pointer_depth > 0 || value.pointer_depth > 0) {
-            // Object pointers require the same pointee type, except for the
-            // language's supported conversion to/from void*. Do not silently
-            // treat pointers to distinct aggregate tags as compatible.
-            if (target.pointer_depth == 1 && value.pointer_depth == 1 &&
-                (target.kind == oscc::frontend::TypeKind::VOID || value.kind == oscc::frontend::TypeKind::VOID))
-                return true;
-            return false;
+            // void* converts to and from a pointer to any object, including
+            // an object that itself is a pointer. Qualifiers must be retained.
+            const bool target_void = target.kind == oscc::frontend::TypeKind::VOID && target.pointer_depth == 1;
+            const bool value_void = value.kind == oscc::frontend::TypeKind::VOID && value.pointer_depth == 1;
+            return target.pointer_depth > 0 && value.pointer_depth > 0 && (target_void || value_void);
         }
 
         // Integer-like types are freely assignable to each other
@@ -229,6 +252,27 @@ namespace oscc::semantic {
     bool SemanticAnalyzer::is_void_type(oscc::frontend::Type type) const {
         return type.kind == oscc::frontend::TypeKind::VOID &&
             type.pointer_depth == 0;
+    }
+
+    bool SemanticAnalyzer::contains_const_subobject(oscc::frontend::Type type, size_t depth) const {
+        if (type.is_const) return true;
+        if (type.pointer_depth != 0 || !is_aggregate_type(type)) return false;
+        if (depth >= 128) return true;
+        std::vector<oscc::frontend::StructField> fields;
+        if (type.kind == oscc::frontend::TypeKind::STRUCT) {
+            StructSymbol symbol{};
+            if (!lookup_struct(type.struct_name, symbol)) return false;
+            fields = symbol.fields;
+        }
+        else {
+            UnionSymbol symbol{};
+            if (!lookup_union(type.struct_name, symbol)) return false;
+            fields = symbol.fields;
+        }
+        for (const auto& field : fields) {
+            if (contains_const_subobject(field.type, depth + 1)) return true;
+        }
+        return false;
     }
 
     bool SemanticAnalyzer::is_integer_like(oscc::frontend::Type type) const {

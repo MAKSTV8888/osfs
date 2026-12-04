@@ -124,6 +124,20 @@ int run_long_tests() {
     check("long long literal and arithmetic", compile_and_run("int main() { long long x = 4294967296; return x + 42 == 4294967338; }") == 1);
     check("long long negatives and division", compile_and_run("int main() { long long x = -4294967296; return x / 2 == -2147483648; }") == 1);
     check("long long modulo", compile_and_run("int main() { long long x = 4294967299; return x % 10; }") == 9);
+    check("integer specifiers and qualifiers may appear in either order", compile_and_run(R"(
+        int main() {
+            long unsigned int x = 40;
+            int const unsigned y = 2;
+            long signed long int z = x + y;
+            return z;
+        }
+    )") == 42);
+    check("invalid integer specifier combinations are rejected", compile_and_run(R"(
+        int main() { short long x = 1; return x; }
+    )").status == RunStatus::ParseError && compile_and_run(R"(
+        int main() { signed unsigned int x = 1; return x; }
+    )").status == RunStatus::ParseError);
+
     check("long long unsigned division and comparison", compile_and_run("int main() { unsigned long long x = -1; return x / 2 > 4294967296; }") == 1);
     check("long long unsigned 32 bit conversion", compile_and_run("int main() { unsigned int x = -1; long long y = x; return y == 4294967295; }") == 1);
     check("long long local assignment and update", compile_and_run("int main() { long long x = 4294967296; x++; ++x; return x == 4294967298; }") == 1);

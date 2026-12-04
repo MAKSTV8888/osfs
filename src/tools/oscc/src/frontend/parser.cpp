@@ -141,75 +141,60 @@ namespace oscc::frontend {
 
         bool has_unsigned = false;
         bool has_signed = false;
-
-        if (match(TokenType::UNSIGNED)) {
-            has_unsigned = true;
-        }
-        else if (match(TokenType::SIGNED)) {
-            has_signed = true;
-        }
-
-        if (has_unsigned && has_signed) {
-            add_error("type cannot be both signed and unsigned", _current_token.line, _current_token.column);
-        }
-
-        if (match(TokenType::INT)) {
-            type.kind = TypeKind::INT;
-        }
-        else if (match(TokenType::CHAR)) {
-            type.kind = TypeKind::CHAR;
-        }
-        else if (match(TokenType::SHORT)) {
-            type.kind = TypeKind::SHORT;
-            match(TokenType::INT);
-        }
-        else if (match(TokenType::LONG)) {
-            if (match(TokenType::LONG)) {
-                type.kind = TypeKind::LONG_LONG;
-                match(TokenType::INT);
-            }
-            else if (match(TokenType::DOUBLE)) {
-                if (has_unsigned || has_signed) {
-                    add_error(
-                        "double cannot be signed or unsigned", _current_token.line, _current_token.column
-                    );
+        const auto is_builtin_specifier = [](TokenType token) {
+            return token == TokenType::SIGNED || token == TokenType::UNSIGNED || token == TokenType::CHAR ||
+                token == TokenType::SHORT || token == TokenType::INT || token == TokenType::LONG ||
+                token == TokenType::FLOAT || token == TokenType::DOUBLE || token == TokenType::BOOL ||
+                token == TokenType::VOID;
+        };
+        if (is_builtin_specifier(_current_token.type)) {
+            unsigned sign_count = 0, unsigned_count = 0, char_count = 0, short_count = 0;
+            unsigned int_count = 0, long_count = 0, float_count = 0, double_count = 0;
+            unsigned bool_count = 0, void_count = 0;
+            while (is_builtin_specifier(_current_token.type) || check(TokenType::CONST) ||
+                   check(TokenType::VOLATILE)) {
+                switch (_current_token.type) {
+                case TokenType::SIGNED: ++sign_count; break;
+                case TokenType::UNSIGNED: ++unsigned_count; break;
+                case TokenType::CHAR: ++char_count; break;
+                case TokenType::SHORT: ++short_count; break;
+                case TokenType::INT: ++int_count; break;
+                case TokenType::LONG: ++long_count; break;
+                case TokenType::FLOAT: ++float_count; break;
+                case TokenType::DOUBLE: ++double_count; break;
+                case TokenType::BOOL: ++bool_count; break;
+                case TokenType::VOID: ++void_count; break;
+                case TokenType::CONST: has_const = true; break;
+                case TokenType::VOLATILE: has_volatile = true; break;
+                default: break;
                 }
-                type.kind = TypeKind::DOUBLE; // MSVC x64 long double has the same representation.
+                advance();
             }
-            else {
-                type.kind = TypeKind::LONG;
-                match(TokenType::INT);
+            has_unsigned = unsigned_count != 0;
+            has_signed = sign_count != 0;
+            const bool invalid_sign = sign_count + unsigned_count > 1;
+            const bool invalid_count = char_count > 1 || short_count > 1 || int_count > 1 || long_count > 2 ||
+                float_count > 1 || double_count > 1 || bool_count > 1 || void_count > 1;
+            const unsigned categories = (char_count != 0) + (short_count != 0) + (long_count != 0) +
+                (float_count != 0) + (double_count != 0) + (bool_count != 0) + (void_count != 0);
+            const bool long_double = long_count == 1 && double_count == 1 && categories == 2;
+            const bool invalid_group = categories > 1 && !long_double;
+            const bool nonsigned = float_count || double_count || bool_count || void_count;
+            const bool invalid_extra_int = int_count && (char_count || float_count || double_count ||
+                                                        bool_count || void_count);
+            if (invalid_sign || invalid_count || invalid_group || invalid_extra_int ||
+                (nonsigned && (has_signed || has_unsigned))) {
+                add_error("invalid combination of type specifiers", _current_token.line, _current_token.column);
             }
-        }
-        else if (match(TokenType::VOID)) {
-            if (has_unsigned || has_signed) {
-                add_error("void cannot be signed or unsigned", _current_token.line, _current_token.column);
-            }
-
-            type.kind = TypeKind::VOID;
-        }
-        else if (match(TokenType::BOOL)) {
-            if (has_unsigned || has_signed) {
-                add_error("bool cannot be signed or unsigned", _current_token.line, _current_token.column);
-            }
-
-            type.kind = TypeKind::BOOL;
-        }
-        else if (match(TokenType::FLOAT)) {
-            if (has_unsigned || has_signed) {
-                add_error("float cannot be signed or unsigned", _current_token.line, _current_token.column);
-            }
-
-            type.kind = TypeKind::FLOAT;
-        }
-        else if (match(TokenType::DOUBLE)) {
-            if (has_unsigned || has_signed) {
-                add_error("double cannot be signed or unsigned", _current_token.line, _current_token.column);
-            }
-            type.kind = TypeKind::DOUBLE;
-        }
-        else if (has_unsigned || has_signed) {
-            type.kind = TypeKind::INT;
+            if (void_count) type.kind = TypeKind::VOID;
+            else if (bool_count) type.kind = TypeKind::BOOL;
+            else if (float_count) type.kind = TypeKind::FLOAT;
+            else if (double_count) type.kind = TypeKind::DOUBLE; // LLP64 long double is also 64-bit.
+            else if (char_count) type.kind = TypeKind::CHAR;
+            else if (short_count) type.kind = TypeKind::SHORT;
+            else if (long_count == 1) type.kind = TypeKind::LONG;
+            else if (long_count == 2) type.kind = TypeKind::LONG_LONG;
+            else type.kind = TypeKind::INT;
         }
         else if (match(TokenType::STRUCT)) {
             if (!check(TokenType::IDENTIFIER)) {

@@ -184,16 +184,19 @@ Status: ACCEPTED AS REQUIREMENT; LP64 PROPOSAL SUPERSEDED BY D-0012
 
 ---
 
-## D-0010 — 2026-12-02 — `defer` входит в язык C+
+## D-0010 — 2026-12-02 — идея `defer` для C+
 
-Status: ACCEPTED AS REQUIREMENT; SEMANTICS PROPOSED
+Status: DEFERRED AS IDEA; SEMANTICS NOT APPROVED
+
+Владелец решил пока не реализовывать `defer`, в том числе в v0.9.8.
+Предложение ниже сохранено как материал для будущего обсуждения.
 
 **Контекст.** `defer` отсутствует в C, но полезен для явного освобождения
 ресурсов и не требует C++ RAII/exceptions.
 
 **Решение.**
 
-- Добавить `defer` как собственное расширение C+. Следующая семантика —
+- Рассмотреть `defer` как собственное расширение C+. Следующая семантика —
   рабочее предложение, точный синтаксис и ограничения ещё надо утвердить.
 - Привязка к ближайшему lexical scope, выполнение LIFO при выходе из scope.
 - Работает при normal fallthrough, `return`, `break`, `continue`, если они

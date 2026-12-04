@@ -757,7 +757,37 @@ namespace oscc::experiment {
                 case ExprKind::ASSIGNMENT: {
                     const auto& assignment = static_cast<const AssignmentExpr&>(expression);
                     if (assignment.is_compound) {
-                        return fail(error, "bitwise compound assignment unsupported in experimental VM64");
+                        if (!assignment.target || !assignment.value ||
+                            !numeric_scalar(assignment.target->resolved_type) ||
+                            !numeric_scalar(assignment.value->resolved_type) ||
+                            !numeric_scalar(assignment.operation_type)) {
+                            return fail(error, "unsupported compound assignment types in experimental VM64");
+                        }
+                        const bool floating = float_scalar(assignment.operation_type);
+                        Opcode op;
+                        switch (assignment.compound_op) {
+                        case BinaryOp::ADD: op = floating ? Opcode::ADD_F32 : Opcode::ADD_I32; break;
+                        case BinaryOp::SUB: op = floating ? Opcode::SUB_F32 : Opcode::SUB_I32; break;
+                        case BinaryOp::MUL: op = floating ? Opcode::MUL_F32 : Opcode::MUL_I32; break;
+                        case BinaryOp::DIV: op = floating ? Opcode::DIV_F32 : Opcode::DIV_I32; break;
+                        case BinaryOp::MOD:
+                            if (floating) return fail(error, "unsupported floating modulo");
+                            op = Opcode::MOD_I32;
+                            break;
+                        default: return fail(error, "unsupported compound operator in experimental VM64");
+                        }
+                        if (!lower_address(*assignment.target, error)) return false;
+                        emit(Opcode::DUP);
+                        emit(Opcode::DUP);
+                        emit(load_scalar(assignment.target->resolved_type));
+                        convert(assignment.target->resolved_type, assignment.operation_type);
+                        if (!lower_expression(*assignment.value, error)) return false;
+                        convert(assignment.value->resolved_type, assignment.operation_type);
+                        emit(op);
+                        convert(assignment.operation_type, assignment.target->resolved_type);
+                        emit(store_scalar(assignment.target->resolved_type));
+                        emit(load_scalar(assignment.target->resolved_type));
+                        return true;
                     }
                     if (!assignment.target || !assignment.value ||
                         !convertible_expression(assignment.target->resolved_type, *assignment.value)) {
