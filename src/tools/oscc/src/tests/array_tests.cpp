@@ -85,11 +85,77 @@ int run_array_tests() {
         struct P { int x; int y; }; int main() { struct P a[] = {{10, 20}, {12, 0}};
             return sizeof(a) == 16 ? a[0].x + a[0].y + a[1].x : 0; }
     )") == 42);
-    check("inferred aggregate array rejects unsupported elision", compile_and_run(R"(
-        struct P { int x; int y; }; int main() { struct P a[] = {10, 20, 12, 0}; return sizeof(a); }
+    check("inferred simple struct array supports brace elision", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {10, 20, 12, 0};
+            return sizeof(a) == 16 ? a[0].x + a[0].y + a[1].x : 0; }
+    )") == 42);
+    check("inferred simple struct array follows field designator", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {[0].x = 10, 20, 12, 0};
+            return sizeof(a) == 16 ? a[0].x + a[0].y + a[1].x : 0; }
+    )") == 42);
+    check("inferred struct continuation crosses every field boundary", [] {
+        for (int index = 0; index < 3; ++index) {
+            for (int member = 0; member < 3; ++member) {
+                const int first = index * 3 + member;
+                const int length = (first + 3 + 2) / 3;
+                std::string code = "struct P { int a; int b; int c; }; int main() { struct P v[] = {[" +
+                    std::to_string(index) + "]." + std::string(1, "abc"[member]) + " = 10, 12, 20}; return sizeof(v) == " +
+                    std::to_string(length * 12);
+                for (int j = 0; j < 3; ++j) {
+                    code += " && v[" + std::to_string((first + j) / 3) + "]." +
+                        std::string(1, "abc"[(first + j) % 3]) + " == " + std::to_string(j == 0 ? 10 : j == 1 ? 12 : 20);
+                }
+                code += " ? 42 : 0; }";
+                if (compile_and_run(code) != 42) return false;
+            }
+        }
+        return true;
+    }());
+    check("inferred simple struct array preserves high watermark", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {[2].y = 1, [0].x = 20, 22};
+            return sizeof(a) == 24 && a[2].y == 1 ? a[0].x + a[0].y : 0; }
+    )") == 42);
+    check("inferred simple struct array accepts aggregate expression", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P p = {20, 22}; struct P a[] = {p};
+            return sizeof(a) == 8 ? a[0].x + a[0].y : 0; }
+    )") == 42);
+    check("inferred union array follows alternate member designator", compile_and_run(R"(
+        union U { int x; int y; }; int main() { union U a[] = {[1].y = 20, 22};
+            return sizeof(a) == 12 ? a[1].y + a[2].x : 0; }
+    )") == 42);
+    check("inferred struct array with strings and scalar braces", compile_and_run(R"(
+        struct P { char *s; int n; }; int main() { struct P a[] = { "a", {20}, "b", 22 };
+            static_assert(sizeof(a) == 32);
+            return a[0].s[0] == 'a' && a[1].s[0] == 'b' ? a[0].n + a[1].n : 0; }
+    )") == 42);
+    check("inferred struct array skips unnamed bit fields", compile_and_run(R"(
+        struct P { unsigned int x:4; unsigned int :3; unsigned int y:4; };
+        int main() { struct P a[] = {[0].y = 8, 4, 5};
+            return sizeof(a) == 8 ? a[0].y + a[1].x + a[1].y + 25 : 0; }
+    )") == 42);
+    check("inferred struct array preserves initializer effects", compile_and_run(R"(
+        struct P { int x; int y; }; int n; int next() { n = n + 1; return n; }
+        int main() { struct P a[] = {{next(), next()}, {next(), next()}};
+            return sizeof(a) == 16 && n == 4 && a[0].x == 1 && a[1].y == 4 ? 42 : 0; }
+    )") == 42);
+    check("inferred struct array supports scalar function calls", compile_and_run(R"(
+        struct P { int x; int y; }; int f() { return 20; }
+        int main() { struct P a[] = {f(), 22}; return sizeof(a) == 8 ? a[0].x + a[0].y : 0; }
+    )") == 42);
+    check("inferred struct array supports function pointer calls", compile_and_run(R"(
+        struct P { int x; int y; }; int f() { return 20; }
+        int main() { int (*p)() = f; struct P a[] = {p(), 22};
+            return sizeof(a) == 8 ? a[0].x + a[0].y : 0; }
+    )") == 42);
+    check("inferred struct array supports aggregate function results", compile_and_run(R"(
+        struct P { int x; int y; }; struct P make() { struct P p = {20, 22}; return p; }
+        int main() { struct P a[] = {make()}; return sizeof(a) == 8 ? a[0].x + a[0].y : 0; }
+    )") == 42);
+    check("inferred struct array rejects unresolved expression type", compile_and_run(R"(
+        struct P { int x; int y; }; int main() { struct P a[] = {missing(), 2}; return sizeof(a); }
     )").status == RunStatus::ParseError);
-    check("inferred aggregate array rejects unresolved nested designator", compile_and_run(R"(
-        struct P { int x; int y; }; int main() { struct P a[] = {[0].x = 10, 20}; return sizeof(a); }
+    check("inferred complex struct array rejects unresolved elision", compile_and_run(R"(
+        struct P { int x[2]; int y; }; int main() { struct P a[] = {10, 20, 12}; return sizeof(a); }
     )").status == RunStatus::ParseError);
     check("nested designator continuation fills the current row", compile_and_run(R"(
         int main() { int a[2][2] = { [0][0] = 20, 22 }; return a[0][0] + a[0][1]; }

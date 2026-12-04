@@ -348,37 +348,18 @@ namespace oscc::frontend {
         }
 
         if (check(TokenType::SIZEOF)) {
-            const uint32_t line = _current_token.line;
-            const uint32_t column = _current_token.column;
+            const uint32_t line = _current_token.line, column = _current_token.column;
             advance();
-
-            if (!expect(TokenType::LPAREN)) {
-                return nullptr;
-            }
-
-            if (is_current_type_start()) {
+            if (check(TokenType::LPAREN) && _token_index < _tokens.size() && is_type_start_at(_token_index)) {
+                advance();
                 Type type = parse_type();
-                if (!parse_array_extents(type)) {
-                    return nullptr;
-                }
-
-                if (!expect(TokenType::RPAREN)) {
-                    return nullptr;
-                }
-
+                if (!parse_array_extents(type) || !expect(TokenType::RPAREN)) return nullptr;
                 return std::make_unique<SizeofExpr>(type, line, column);
             }
-
-            // Otherwise parse as expression: sizeof(x), sizeof(arr[0])
-            ExprPtr expr = parse_expression();
-            if (!expr) {
-                return nullptr;
-            }
-
-            if (!expect(TokenType::RPAREN)) {
-                return nullptr;
-            }
-
+            // sizeof unary-expression has the same precedence as other unary
+            // operators. Parenthesized expressions are parsed by parse_primary.
+            ExprPtr expr = parse_unary();
+            if (!expr) return nullptr;
             return std::make_unique<SizeofExpr>(std::move(expr), line, column);
         }
 

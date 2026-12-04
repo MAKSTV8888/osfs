@@ -110,6 +110,16 @@ int run_control_tests() {
         int f() { done: return 20; } int main() { done: return f() + 22; }
     )") == 42);
 
+    check("C11 keyword aliases use existing bool and constant rules", compile_and_run(R"(
+        _Static_assert(_Alignof(int) == 4, "int alignment");
+        _Static_assert(sizeof(_Bool) == 1, "boolean size");
+        struct P { _Static_assert(_Alignof(char) == 1, "char alignment"); _Bool value; };
+        int main(void) { _Bool x = 42; struct P p = { 3 }; _Static_assert(sizeof(x) == 1, "size");
+            return x == 1 && p.value == 1 ? 42 : 0; }
+    )") == 42);
+    check("C11 static assertion rejects false condition", compile_and_run(R"(
+        _Static_assert(_Alignof(int) == 3, "wrong alignment"); int main() { return 0; }
+    )").status == RunStatus::ParseError);
     check("alignof uses LLP64 scalar alignment", compile_and_run(R"(
         int main() { return alignof(char) + alignof(short) + alignof(long) +
             alignof(long long) + alignof(int*) + alignof(double) + 11; }
@@ -133,6 +143,19 @@ int run_control_tests() {
         int main() { int a[2 + B] = { [A + 1] = 42 }; static_assert(B == 5);
             return a[5] + sizeof(struct S) - 12; }
     )") == 42);
+    check("sizeof accepts unparenthesized unary expressions", compile_and_run(R"(
+        int main() { int a[3]; int x = 0; int *p = &x;
+            return sizeof a == 12 && sizeof *p == 4 && sizeof x++ == 4 && x == 0 &&
+                sizeof sizeof x == 8 && sizeof x + 2 == 6 ? 42 : 0; }
+    )") == 42);
+    check("sizeof unary expressions work in constant contexts", compile_and_run(R"(
+        int a[3]; static_assert(sizeof a == 12); static_assert(sizeof *(&a[0]) == 4);
+        static_assert(sizeof *(&a) == 12); static_assert(sizeof &a == 8);
+        int main() { return 42; }
+    )") == 42);
+    check("sizeof ICE rejects address of a non-lvalue", compile_and_run(R"(
+        static_assert(sizeof &(1 + 2) == 8); int main() { return 42; }
+    )").status == RunStatus::ParseError);
     check("sizeof expression in integer constant contexts", compile_and_run(R"(
         int global[3];
         static_assert(sizeof(global) == 12);

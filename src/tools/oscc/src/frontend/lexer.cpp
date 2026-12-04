@@ -122,6 +122,7 @@ namespace oscc::frontend {
             // Type keywords
             { "void",     TokenType::VOID },
             { "bool",     TokenType::BOOL },
+            { "_Bool",    TokenType::BOOL },
             { "char",     TokenType::CHAR },
             { "short",    TokenType::SHORT },
             { "int",      TokenType::INT },
@@ -164,7 +165,9 @@ namespace oscc::frontend {
             { "nullptr",  TokenType::NULLPTR },
             { "sizeof",   TokenType::SIZEOF },
             { "alignof",  TokenType::ALIGNOF },
+            { "_Alignof", TokenType::ALIGNOF },
             { "static_assert", TokenType::STATIC_ASSERT },
+            { "_Static_assert", TokenType::STATIC_ASSERT },
         };
 
         for (const auto& keyword : keywords) {

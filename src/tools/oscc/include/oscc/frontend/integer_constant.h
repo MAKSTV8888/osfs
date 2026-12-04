@@ -156,7 +156,22 @@ namespace oscc::frontend {
                 const auto& unary = static_cast<const UnaryExpr&>(node);
                 Type operand{};
                 if (!unary.operand || !self(self, *unary.operand, operand)) return false;
-                if (unary.op == UnaryOp::DEREFERENCE && operand.pointer_depth && operand.array_extents.empty()) {
+                if (unary.op == UnaryOp::ADDRESS_OF) {
+                    bool addressable = unary.operand->kind == ExprKind::INDEX ||
+                        unary.operand->kind == ExprKind::STRING_LITERAL;
+                    if (unary.operand->kind == ExprKind::IDENTIFIER) {
+                        Type object{};
+                        addressable = objects && objects(static_cast<const IdentifierExpr&>(*unary.operand).name, object);
+                    } else if (unary.operand->kind == ExprKind::UNARY) {
+                        addressable = static_cast<const UnaryExpr&>(*unary.operand).op == UnaryOp::DEREFERENCE;
+                    }
+                    if (!addressable) return false;
+                    if (!operand.array_extents.empty() && !operand.array_pointer_depth) ++operand.array_pointer_depth;
+                    add_pointer(operand);
+                    type = operand; return true;
+                }
+                if (unary.op == UnaryOp::DEREFERENCE && operand.pointer_depth &&
+                    (operand.array_extents.empty() || operand.array_pointer_depth)) {
                     remove_pointer(operand); type = operand; return true;
                 }
                 if (unary.op == UnaryOp::NOT && (constant_integer_type(operand) || operand.pointer_depth ||

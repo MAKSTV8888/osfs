@@ -12,15 +12,19 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > операторов, ограниченные forward declarations, block typedef и flexible
 > array members. Частично поддержаны `sizeof(expr)` в ICE, brace elision,
 > continuation после вложенных designators и вывод размеров многомерных
-> массивов, включая смешанные скобки и строки. При повторной инициализации
-> вложенного объекта списком пропущенные элементы обнуляются.
-> `sizeof` поддерживает не все выражения; для массивов структур с выводом
-> границы часть elision и вложенных designators отклоняется, а не вычисляет
-> неверный размер. Полные области типов/declarators, остальные случаи
+> массивов, включая смешанные скобки и строки. Для одномерных массивов простых
+> структур/union вывод границы учитывает elision, designators и известные
+> aggregate expressions. При повторной инициализации вложенного объекта
+> списком пропущенные элементы обнуляются. Поддерживаются имена C11 `_Bool`,
+> `_Alignof`, `_Static_assert` и `sizeof` без скобок вокруг выражения.
+> `sizeof` в ICE поддерживает не все выражения; для массивов сложных структур
+> часть elision и вложенных designators отклоняется, а не вычисляет неверный
+> размер. Полные области типов/declarators, остальные случаи
 > инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> чистый коммит `771082f` прошёл Linux/reference и Windows/MSVC/MASM в
-> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47343982614).
+> коммит `771082f` прошёл Linux/reference и Windows/MSVC/MASM в
+> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47343982614); последующее
+> расширение вывода границ и `sizeof` пока не проверено на Windows.
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
 

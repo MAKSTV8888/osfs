@@ -215,6 +215,126 @@ namespace oscc::frontend {
         // continue from the next scalar (possibly in the next outer element).
         const bool aggregate_element = !element_type.pointer_depth && !element_type.array_pointer_depth &&
             (element_type.kind == TypeKind::STRUCT || element_type.kind == TypeKind::UNION);
+        if (aggregate_element && element_type.array_extents.empty() && _active_program) {
+            const std::vector<StructField>* definition = nullptr;
+            if (element_type.kind == TypeKind::STRUCT) {
+                for (const auto& item : _active_program->structs)
+                    if (item && item->name == element_type.struct_name) { definition = &item->fields; break; }
+            } else {
+                for (const auto& item : _active_program->unions)
+                    if (item && item->name == element_type.struct_name) { definition = &item->fields; break; }
+            }
+            // Start with aggregates whose initializable members are scalars.
+            // The shape of nested aggregates and member arrays is handled by
+            // the conservative fallback below until it can be resolved fully.
+            std::vector<const StructField*> fields;
+            bool simple = definition != nullptr;
+            if (definition) for (const auto& field : *definition) {
+                if (field.name.empty()) continue;
+                if (field.is_flexible_array || field.array_size ||
+                    (!field.type.array_extents.empty() && !field.type.array_pointer_depth) ||
+                    (!field.type.pointer_depth &&
+                     (field.type.kind == TypeKind::STRUCT || field.type.kind == TypeKind::UNION))) {
+                    simple = false;
+                    break;
+                }
+                fields.push_back(&field);
+            }
+            if (simple && !fields.empty()) {
+                const uint64_t per_outer = element_type.kind == TypeKind::UNION ? 1 : fields.size();
+                auto names = [&](const std::string& name, int64_t& out) {
+                    if (name.find("::") == std::string::npos) {
+                        for (size_t i = _constant_shadow_scopes.size(); i > 0; --i)
+                            if (_constant_shadow_scopes[i - 1].count(name) || _local_type_scopes[i - 1].count(name))
+                                return false;
+                    }
+                    const auto found = _enum_constants.find(name);
+                    if (found == _enum_constants.end()) return false;
+                    out = found->second; return true;
+                };
+                auto objects = [&](const std::string& name, Type& out) {
+                    for (size_t i = _constant_shadow_scopes.size(); i > 0; --i) {
+                        if (_local_type_scopes[i - 1].count(name)) return false;
+                        const auto found = _constant_object_scopes[i - 1].find(name);
+                        if (found != _constant_object_scopes[i - 1].end()) { out = found->second; return true; }
+                        if (_constant_shadow_scopes[i - 1].count(name)) return false;
+                    }
+                    const auto found = _constant_global_objects.find(name);
+                    if (found == _constant_global_objects.end()) return false;
+                    out = found->second; return true;
+                };
+                auto layout = [&](Type type, bool alignment, uint64_t& out) {
+                    return constant_type_layout(*_active_program, type, alignment, out);
+                };
+                uint64_t cursor = 0, high = 0;
+                for (const auto& entry : list.entries) {
+                    if (!entry.member.empty() || !entry.value) return 0;
+                    const bool designated = entry.index >= 0;
+                    if (designated) {
+                        if (static_cast<uint64_t>(entry.index) > UINT64_MAX / per_outer) return 0;
+                        cursor = static_cast<uint64_t>(entry.index) * per_outer;
+                    }
+                    const Expression* value = entry.value.get();
+                    bool member_designated = false;
+                    if (value->kind == ExprKind::INITIALIZER_LIST &&
+                        static_cast<const InitializerListExpr&>(*value).is_designator_path) {
+                        const auto& path = static_cast<const InitializerListExpr&>(*value);
+                        if (!designated || path.entries.size() != 1 || !path.entries[0].value ||
+                            path.entries[0].index >= 0 || path.entries[0].member.empty()) return 0;
+                        size_t member = 0;
+                        while (member < fields.size() && fields[member]->name != path.entries[0].member) ++member;
+                        if (member == fields.size()) return 0;
+                        if (element_type.kind == TypeKind::STRUCT) {
+                            if (cursor > UINT64_MAX - member) return 0;
+                            cursor += member;
+                        }
+                        value = path.entries[0].value.get();
+                        if (value->kind == ExprKind::INITIALIZER_LIST &&
+                            static_cast<const InitializerListExpr&>(*value).is_designator_path) return 0;
+                        member_designated = true;
+                    }
+                    uint64_t advance = 1;
+                    if (!member_designated && value->kind == ExprKind::INITIALIZER_LIST) {
+                        if (designated || cursor % per_outer == 0) advance = per_outer;
+                    } else if (!member_designated && value->kind != ExprKind::STRING_LITERAL) {
+                        Type expression_type{};
+                        bool known = constant_unevaluated_type(*value, names, objects, layout, expression_type);
+                        if (!known && value->kind == ExprKind::CALL) {
+                            const auto& call = static_cast<const CallExpr&>(*value);
+                            if (!call.callee_expr && !call.callee.empty()) {
+                                Type object{};
+                                if (objects(call.callee, object)) {
+                                    if (object.kind == TypeKind::FUNCTION_POINTER && object.fn_return_type) {
+                                        expression_type = *object.fn_return_type;
+                                        known = true;
+                                    }
+                                } else {
+                                    for (const auto& function : _active_program->functions) {
+                                        if (function && function->name == call.callee) {
+                                            expression_type = function->return_type;
+                                            known = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (!known) return 0;
+                        if (!expression_type.pointer_depth && expression_type.array_extents.empty() &&
+                            (expression_type.kind == TypeKind::STRUCT || expression_type.kind == TypeKind::UNION)) {
+                            if (expression_type.kind != element_type.kind ||
+                                expression_type.struct_name != element_type.struct_name || cursor % per_outer) return 0;
+                            advance = per_outer;
+                        }
+                    }
+                    if (cursor > UINT64_MAX - advance) return 0;
+                    cursor += advance;
+                    high = std::max(high, (cursor - 1) / per_outer + 1);
+                    if (high > UINT32_MAX) return 0;
+                }
+                return static_cast<uint32_t>(high);
+            }
+        }
         if (aggregate_element) {
             // Without resolved member types the parser cannot tell how many
             // aggregate elements an elided sequence consumes. Reject it rather

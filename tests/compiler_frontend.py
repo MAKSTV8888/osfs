@@ -52,6 +52,52 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_c11_aliases_and_sizeof_unary_all_modes(self):
+        self.source.write_text(
+            '#define bit _Bool\n_Static_assert(_Alignof(int) == 4, "alignment");\n'
+            'int main(void) { bit x = 5; int a[3]; '
+            '_Static_assert(sizeof a == 12, "size"); return x ? 42 : 0; }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes(
+            '_Static_assert(_Alignof(int) == 3, "bad alignment"); int main() { return 0; }',
+            'static assertion failed')
+
+    def test_inferred_struct_array_bounds_cursor(self):
+        rng = random.Random(92037)
+        programs = ["struct P { int a; int b; int c; };\n"]
+        for case in range(120):
+            cursor = high = 0
+            entries = []
+            for _ in range(rng.randrange(2, 9)):
+                choice = rng.randrange(4)
+                value = rng.randrange(1, 50)
+                if choice == 0:
+                    index, field = rng.randrange(5), rng.randrange(3)
+                    entries.append(f"[{index}].{'abc'[field]} = {value}")
+                    cursor = index * 3 + field + 1
+                elif choice == 1:
+                    index = rng.randrange(5)
+                    entries.append(f"[{index}] = {{{value}}}")
+                    cursor = index * 3 + 3
+                elif choice == 2 and cursor % 3 == 0:
+                    entries.append(f"{{{value}}}")
+                    cursor += 3
+                else:
+                    entries.append(str(value))
+                    cursor += 1
+                high = max(high, (cursor + 2) // 3)
+            programs.append(f"int f{case}(void) {{ struct P a[] = {{ {', '.join(entries)} }}; "
+                            f"static_assert(sizeof(a) == {high * 12}); return 0; }}\n")
+        programs.append("int main(void) { return 0; }\n")
+        self.source.write_text("".join(programs), encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_integer_constant_arithmetic_llp64(self):
         rng = random.Random(6123)
         assertions = []
