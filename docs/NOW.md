@@ -29,9 +29,8 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > невычисляемого `sizeof`); сложные type-names/declarators, остальные случаи
 > инициализации и UTF-8 ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> для последнего изменения требуется проверка Windows. Предыдущий коммит
-> `53b4113` прошёл Linux/reference и Windows/MSVC/MASM в
-> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47354432954).
+> коммит `fad935d` прошёл Linux/reference и Windows/MSVC/MASM в
+> [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47363875856).
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.
 

@@ -459,5 +459,6 @@ Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1067/0; 270
 на функции и произвольные сложные declarators этим изменением не реализованы.
 
 Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1086/0 с локальными
-пользовательскими правками; примеры вызовов сверены с GCC C11. Проверка
-Linux и Windows/MSVC/MASM на чистом коммите ожидается.
+пользовательскими правками; примеры вызовов сверены с GCC C11.
+[CI на `fad935d`](https://github.com/MAKSTV8888/osfs/actions/runs/47363875856)
+успешен на Linux/reference и Windows/MSVC/MASM без пользовательских правок.
