@@ -496,4 +496,5 @@ Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1122/0 с пользова
 раздельная компиляция и ограничения flexible array members. Linux Debug
 CTest 10/10 и compiler suite 1130/0 с локальными пользовательскими правками;
 исполняемый пример layout и вызовов сверён с GCC C11. ASan/UBSan CTest 10/10;
-проверка чистого Windows CI выполняется отдельно.
+[CI на `f5fcbd7`](https://github.com/MAKSTV8888/osfs/actions/runs/47370570574)
+успешен на Linux/reference и Windows/MSVC/MASM без пользовательских правок.
