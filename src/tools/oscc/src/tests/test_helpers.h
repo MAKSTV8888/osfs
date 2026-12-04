@@ -193,7 +193,6 @@ namespace test {
             return { RunStatus::SemanticError, 0, 0 };
         }
 
-        if (trace) std::cout << "  [TRACE] codegen begin\n";
         oscc::codegen::BytecodeGenerator generator;
         auto module = generator.generate(*program);
 
@@ -324,6 +323,7 @@ namespace test {
             return { RunStatus::SemanticError, 0, 0 };
         }
 
+        if (trace) std::cout << "  [TRACE] codegen begin\n";
         oscc::codegen::BytecodeGenerator generator;
         auto module = generator.generate(*program);
 
