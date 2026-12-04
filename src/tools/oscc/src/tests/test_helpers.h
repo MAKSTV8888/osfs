@@ -193,6 +193,7 @@ namespace test {
             return { RunStatus::SemanticError, 0, 0 };
         }
 
+        if (trace) std::cout << "  [TRACE] codegen begin\n";
         oscc::codegen::BytecodeGenerator generator;
         auto module = generator.generate(*program);
 
@@ -284,8 +285,10 @@ namespace test {
         const std::string input_path = test_file_path(main_file);
 
         oscc::frontend::Preprocessor preprocessor(sysroot);
-
+        const bool trace = main_file == "comment.cp";
+        if (trace) std::cout << "  [TRACE] preprocess begin\n";
         const bool preprocess_success = preprocessor.process(input_path);
+        if (trace) std::cout << "  [TRACE] preprocess end\n";
 
         if (!preprocess_success || preprocessor.has_errors()) {
             std::cout << "    [ERROR] preprocess failed\n";
@@ -296,8 +299,10 @@ namespace test {
             return { RunStatus::PreprocessError, 0, 0 };
         }
 
+        if (trace) std::cout << "  [TRACE] parser begin\n";
         oscc::frontend::Parser parser(preprocessor.get_tokens());
         auto program = parser.parse_program();
+        if (trace) std::cout << "  [TRACE] parser end\n";
 
         if (parser.has_errors()) {
             std::cout << "    [ERROR] parse failed\n";
@@ -308,6 +313,7 @@ namespace test {
             return { RunStatus::ParseError, 0, 0 };
         }
 
+        if (trace) std::cout << "  [TRACE] semantic begin\n";
         oscc::semantic::SemanticAnalyzer semantic(false);
         if (!semantic.analyze(*program, input_path)) {
             std::cout << "    [ERROR] semantic failed\n";
@@ -324,7 +330,10 @@ namespace test {
         oscc::codegen::ImageWriter writer;
         auto image = writer.write_runtime_image(module, generator.get_string_table());
 
-        return run_image(image);
+        if (trace) std::cout << "  [TRACE] VM begin\n";
+        auto result = run_image(image);
+        if (trace) std::cout << "  [TRACE] VM end\n";
+        return result;
     }
 
     inline bool preprocess_fails(const std::string& main_file, const std::string& expected_substr) {
