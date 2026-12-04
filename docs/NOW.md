@@ -38,6 +38,8 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > указателя на неполный массив и `sizeof` неполного массива диагностируются.
 > Повторные объявления одного глобального объекта в одном модуле пока
 > отклоняются, как и объявления функций через typedef внутри блока.
+> [CI на `bfd4bd0`](https://github.com/MAKSTV8888/osfs/actions/runs/47442915764)
+> прошёл Linux/reference и Windows/MSVC/MASM.
 > Полная совместимость со всеми C declarators не доказана.
 > Обычные строки поддерживают `\u`/`\U` как UTF-8.
 > `sizeof` в ICE
