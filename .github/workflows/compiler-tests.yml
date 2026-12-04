@@ -109,9 +109,19 @@ jobs:
           cmake --build build --config Debug --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run portable tests under MSVC
+        shell: pwsh
         run: |
           Write-Output "::notice::Windows CI: running reference tests"
-          ctest --test-dir build -C Debug --output-on-failure
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testLog = Join-Path $env:RUNNER_TEMP "osfs-reference-tests.log"
+          & ctest --test-dir build -C Debug --output-on-failure 2>&1 | Tee-Object -FilePath $testLog
+          $testExit = $LASTEXITCODE
+          if ($testExit -ne 0) {
+            $details = @(Get-Content $testLog | Select-String -Pattern '\[FAIL\]|[Ff]ail|[Ee]rror|[Tt]imeout|Assertion|Traceback|Exception' |
+              Select-Object -Last 30 | ForEach-Object { $_.Line })
+            if ($details.Count -eq 0) { $details = @(Get-Content $testLog -Tail 20) }
+            $message = ($details -join "`n").Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Output "::error::CTest exit code $testExit. $message"
+            exit $testExit
+          }
       - name: Report target layout and VM64 sparse-memory coverage
         run: ctest --test-dir build -C Debug -R "^(target_64_foundation|vm64_(core|test_image|compiler_subset))$" --verbose

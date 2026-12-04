@@ -36,8 +36,9 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > некоторые случаи инициализации, Unicode-идентификаторы и другие виды
 > Unicode literals ещё требуют работы. Experimental VM64 отклоняет goto,
 > switch, alignof, compound literals и flexible arrays. Linux Debug и ASan/UBSan CTest 10/10;
-> функции с возвращаемыми указателями ожидают Windows CI; коммит `d1884eb`
-> прошёл Linux/reference и Windows/MSVC/MASM в
+> на `a72ca7d` Linux и Windows MASM-проверки прошли, но Windows reference
+> CTest завершился ошибкой; причина исследуется. Коммит `d1884eb` прошёл
+> Linux/reference и Windows/MSVC/MASM в
 > [CI](https://github.com/MAKSTV8888/osfs/actions/runs/47375802006).
 > Старое описание ниже относится к v0.9.8. VLA, потоки, дополнительные Unicode literals и `defer` отложены;
 > атомики согласуются отдельно вместе с моделью ОС.

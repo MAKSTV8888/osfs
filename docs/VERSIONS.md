@@ -535,5 +535,7 @@ Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1162/0 с пользова
 ограничением представления типов; полной грамматики не заявляем.
 
 Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1175/0 с локальными
-пользовательскими правками; отдельная программа сверена с GCC C11. Проверка
-чистого Windows CI ожидается.
+пользовательскими правками; отдельная программа сверена с GCC C11.
+[CI на `a72ca7d`](https://github.com/MAKSTV8888/osfs/actions/runs/47377861854):
+Linux и Windows MASM-проверки прошли, Windows reference CTest завершился
+ошибкой; причина исследуется.
