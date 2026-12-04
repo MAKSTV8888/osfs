@@ -33,6 +33,7 @@ jobs:
       - name: Build Visual Studio solution with MASM
         shell: pwsh
         run: |
+          Write-Output "::notice::Windows CI: building Visual Studio solution"
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
           if (-not $msbuild) { throw 'MSBuild not found' }
@@ -56,23 +57,44 @@ jobs:
         shell: pwsh
         working-directory: bin/Debug
         run: |
-          & ./oscc.exe --test --no-bench
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output "::notice::Windows CI: running compiler suite on MASM"
+          $suiteLog = Join-Path $env:RUNNER_TEMP "osfs-compiler-suite.log"
+          & ./oscc.exe --test --no-bench 2>&1 | Tee-Object -FilePath $suiteLog
+          $suiteExit = $LASTEXITCODE
+          if ($suiteExit -ne 0) {
+            Get-Content $suiteLog | Select-String -Pattern '\[FAIL\]|\[ERROR\]|Failed:' |
+              Select-Object -Last 30 | ForEach-Object {
+                $message = $_.Line.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+                Write-Output "::error::$message"
+              }
+            exit $suiteExit
+          }
       - name: Run frontend CLI regressions on MASM build
         shell: pwsh
         run: |
+          Write-Output "::notice::Windows CI: running frontend CLI regressions"
           python tests/compiler_frontend.py bin/Debug/oscc.exe src/sysroot
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run experimental VM64 CLI regressions on solution build
         shell: pwsh
         run: |
+          Write-Output "::notice::Windows CI: running VM64 CLI regressions"
           python tests/vm64_cli.py bin/Debug/oscc.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Configure portable reference build
-        run: cmake -S . -B build -A x64
+        run: |
+          Write-Output "::notice::Windows CI: configuring reference build"
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build reference VM and tests
-        run: cmake --build build --config Debug --parallel 2
+        run: |
+          Write-Output "::notice::Windows CI: building reference tests"
+          cmake --build build --config Debug --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run portable tests under MSVC
-        run: ctest --test-dir build -C Debug --output-on-failure
+        run: |
+          Write-Output "::notice::Windows CI: running reference tests"
+          ctest --test-dir build -C Debug --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Report target layout and VM64 sparse-memory coverage
         run: ctest --test-dir build -C Debug -R "^(target_64_foundation|vm64_(core|test_image|compiler_subset))$" --verbose
