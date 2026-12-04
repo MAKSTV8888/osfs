@@ -75,7 +75,7 @@ jobs:
           if (Test-Path $suiteErr) { Get-Content $suiteErr }
           if ($suiteExit -ne 0) {
             Write-Output "::error::Compiler suite exit code: $suiteExit"
-            Get-Content $suiteLog -Tail 25 | ForEach-Object {
+            Get-Content $suiteLog -Tail 8 | ForEach-Object {
               $message = $_.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
               Write-Output "::error::suite tail: $message"
             }
