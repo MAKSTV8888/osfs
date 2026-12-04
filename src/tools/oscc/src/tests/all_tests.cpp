@@ -24,6 +24,8 @@ extern int run_long_tests();
 extern int run_speed_tests();
 
 int run_all_tests(bool run_benchmarks) {
+    // Preserve the last test name in CI logs even if the process terminates.
+    std::cout << std::unitbuf;
     run_basic_tests();
     run_comparisons_tests();
     run_loop_tests();

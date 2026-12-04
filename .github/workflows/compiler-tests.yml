@@ -60,8 +60,19 @@ jobs:
         run: |
           Write-Output "::notice::Windows CI: running compiler suite on MASM"
           $suiteLog = Join-Path $env:RUNNER_TEMP "osfs-compiler-suite.log"
-          & ./oscc.exe --test --no-bench 2>&1 | Tee-Object -FilePath $suiteLog
-          $suiteExit = $LASTEXITCODE
+          $suiteErr = Join-Path $env:RUNNER_TEMP "osfs-compiler-suite.err"
+          $exe = (Resolve-Path ./oscc.exe).Path
+          $suite = Start-Process -FilePath $exe -ArgumentList @('--test', '--no-bench') -NoNewWindow -PassThru `
+            -RedirectStandardOutput $suiteLog -RedirectStandardError $suiteErr
+          if (-not $suite.WaitForExit(180000)) {
+            $suite.Kill()
+            $suite.WaitForExit()
+            $suiteExit = 124
+          } else {
+            $suiteExit = $suite.ExitCode
+          }
+          if (Test-Path $suiteLog) { Get-Content $suiteLog }
+          if (Test-Path $suiteErr) { Get-Content $suiteErr }
           if ($suiteExit -ne 0) {
             Write-Output "::error::Compiler suite exit code: $suiteExit"
             Get-Content $suiteLog -Tail 25 | ForEach-Object {
