@@ -139,6 +139,8 @@
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
+      <!-- Deep semantic/parser call chains need the same stack budget as the portable build. -->
+      <StackReserveSize>8388608</StackReserveSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(SolutionDir)bin\$(Configuration);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <AdditionalDependencies>runtime.lib;$(CoreLibraryDependencies);%(AdditionalDependencies)</AdditionalDependencies>
@@ -164,6 +166,8 @@ xcopy /E /Y /I "$(SolutionDir)src\sysroot" "$(OutDir)sysroot"</Command>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
+      <!-- Deep semantic/parser call chains need the same stack budget as the portable build. -->
+      <StackReserveSize>8388608</StackReserveSize>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>

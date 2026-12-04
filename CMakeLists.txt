@@ -7,6 +7,11 @@ file(GLOB_RECURSE OSCC_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/oscc/src/*.cpp")
 add_executable(oscc ${OSCC_SOURCES})
 target_compile_features(oscc PRIVATE cxx_std_20)
+# MSVC defaults to a 1 MiB stack, which is too small for nested declarators
+# and initializer/expression analysis in unoptimized builds.
+if(MSVC)
+    target_link_options(oscc PRIVATE /STACK:8388608)
+endif()
 add_library(runtime_reference STATIC src/runtime/src/vm.cpp src/runtime/src/execute_reference.cpp src/runtime/src/vm64_api.cpp src/runtime/src/vm64_masm_api.cpp)
 if(MSVC AND CMAKE_SIZEOF_VOID_P EQUAL 8)
     enable_language(ASM_MASM)
@@ -95,6 +100,9 @@ if(BUILD_TESTING)
         src/tools/oscc/src/vm/instruction.cpp
         ${OSCC_SEMANTIC_SOURCES})
     target_compile_features(vm64_compiler_tests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_link_options(vm64_compiler_tests PRIVATE /STACK:8388608)
+    endif()
     target_include_directories(vm64_compiler_tests PRIVATE experiments/vm64 experiments/llp64 src/tools/oscc/include)
     target_link_libraries(vm64_compiler_tests PRIVATE runtime64_reference runtime_reference)
     add_test(NAME vm64_compiler_subset COMMAND vm64_compiler_tests)
