@@ -290,7 +290,12 @@ Debug CTest 10/10 и ASan/UBSan CTest 10/10; suite компилятора 791/0 
 директивы, прямой запуск и раздельную компиляцию/линковку с запуском.
 Локально Linux Debug: CTest 10/10 и compiler/sysroot 798/0; ASan/UBSan
 CTest 10/10 в рабочем дереве с незакоммиченными пользовательскими изменениями.
-Windows/MSVC/MASM CI ещё не проверен на этой ревизии.
+[CI 47249812537](https://github.com/MAKSTV8888/osfs/actions/runs/47249812537)
+на `5ae56ef` прошёл Linux/reference и Windows/MSVC/MASM без локальных
+пользовательских правок. Ранее Windows Debug зависал при обработке `##`:
+перестроение последовательности токенов вместо изменения вектора hide sets
+на месте устранило наблюдаемое зависание. Include cycles обнаруживаются без
+ожидания предельной глубины, если состояние макросов не менялось.
 
 Это не полная реализация C/C++ preprocessor: отсутствуют `#line`, `_Pragma`,
 trigraphs/digraphs, universal-character-names, wide/raw literals и стандартные
