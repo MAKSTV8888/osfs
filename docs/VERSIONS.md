@@ -538,4 +538,6 @@ Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1175/0 с локальны
 пользовательскими правками; отдельная программа сверена с GCC C11.
 [CI на `a72ca7d`](https://github.com/MAKSTV8888/osfs/actions/runs/47377861854):
 Linux и Windows MASM-проверки прошли, Windows reference CTest завершился
-ошибкой; причина исследуется.
+ошибкой; причина не установлена. Повторная проверка с диагностикой на
+[`a1e357c`](https://github.com/MAKSTV8888/osfs/actions/runs/47379734222)
+успешна на Linux/reference и Windows/MSVC/MASM без пользовательских правок.
