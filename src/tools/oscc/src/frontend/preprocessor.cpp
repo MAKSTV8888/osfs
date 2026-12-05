@@ -253,16 +253,15 @@ namespace oscc::frontend {
         bool block = false, line_comment = false, escaped = false;
         char quote = 0;
         uint32_t line = 1, column = 1, block_line = 0, block_column = 0;
+        uint32_t scan_error_line = 0, scan_error_column = 0;
+        const char* scan_error = nullptr;
         for (size_t i = 0; i < spliced.size(); ++i) {
             const char c = spliced[i];
             if (c == '\0') {
-                add_error(
-                    "NUL byte in source",
-                    file_path,
-                    physical_line(line, column),
-                    physical_column(line, column)
-                );
-                return false;
+                scan_error = "NUL byte in source";
+                scan_error_line = line;
+                scan_error_column = column;
+                break;
             }
             const char next = i + 1 < spliced.size() ? spliced[i + 1] : '\0';
             if (block) {
@@ -323,14 +322,10 @@ namespace oscc::frontend {
                 ++column;
             }
         }
-        if (block) {
-            add_error(
-                "unterminated block comment",
-                file_path,
-                physical_line(block_line, block_column),
-                physical_column(block_line, block_column)
-            );
-            return false;
+        if (!scan_error && block) {
+            scan_error = "unterminated block comment";
+            scan_error_line = block_line;
+            scan_error_column = block_column;
         }
 
         std::string pending_text;
@@ -340,6 +335,14 @@ namespace oscc::frontend {
         uint32_t line_number = 1;
 
         while (line_start <= clean.size()) {
+            // Wait until directives on preceding lines have established the
+            // presumed location. The failing line itself is not processed.
+            if (scan_error && line_number == scan_error_line) {
+                add_source_error(scan_error, file_path,
+                                 physical_line(scan_error_line, scan_error_column),
+                                 physical_column(scan_error_line, scan_error_column));
+                return false;
+            }
             size_t line_end = clean.find('\n', line_start);
             if (line_end == std::string::npos) {
                 line_end = clean.size();

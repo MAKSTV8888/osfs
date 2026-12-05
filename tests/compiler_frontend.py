@@ -146,6 +146,40 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)[0]["file"], "virtual.cp")
         self.assertEqual(json.loads(result.stdout)[0]["line"], 42)
 
+    def test_line_directive_early_scanner_errors(self):
+        cases = [
+            (b'#line 73 "virtual.cp"\nint x; /* unfinished', "unterminated block comment", 73, 8),
+            (b'#line 41 "virtual.cp"\nint x; \x00', "NUL byte", 41, 8),
+            (b'#line 4 "virtual.cp"\nint x; ??/\n /* unfinished', "unterminated block comment", 5, 2),
+        ]
+        for source, message, line, column in cases:
+            with self.subTest(message=message, line=line):
+                self.source.write_bytes(source)
+                result = self.run_compiler("--check", self.source)
+                self.assertNotEqual(result.returncode, 0)
+                error = json.loads(result.stdout)[0]
+                self.assertIn(message, error["message"])
+                self.assertEqual((error["file"], error["line"], error["column"]),
+                                 ("virtual.cp", line, column))
+
+    def test_line_directive_scanner_errors_in_includes_and_inactive_groups(self):
+        (self.root / "broken.hp").write_text(
+            '#line 800 "virtual-header.hp"\n/* not finished', encoding="utf-8")
+        self.source.write_text('#line 20 "virtual-main.cp"\n#include "broken.hp"\n', encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        error = json.loads(result.stdout)[0]
+        self.assertEqual((error["file"], error["line"], error["column"]),
+                         ("virtual-header.hp", 800, 1))
+        self.source.write_text(
+            '#line 20 "outer.cp"\n#if 0\n#line 999 "ignored.cp"\n#endif\n/* not finished',
+            encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        errors = json.loads(result.stdout)
+        self.assertEqual((errors[0]["file"], errors[0]["line"], errors[0]["column"]),
+                         ("outer.cp", 23, 1))
+
     def test_c_trigraphs_in_all_modes(self):
         (self.root / "tri.hp").write_text("??=define VALUE 42\n", encoding="utf-8")
         self.source.write_text(
