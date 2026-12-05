@@ -32,8 +32,7 @@ add_library(runtime64_reference STATIC src/runtime/src/vm64.cpp src/runtime/src/
 target_compile_features(runtime64_reference PRIVATE cxx_std_20)
 target_include_directories(runtime64_reference PUBLIC src/runtime/include)
 target_link_libraries(runtime_reference PUBLIC runtime64_reference)
-target_sources(oscc PRIVATE experiments/vm64/lower.cpp experiments/llp64/aggregate_resolver.cpp)
-target_include_directories(oscc PRIVATE experiments/vm64 experiments/llp64)
+target_include_directories(oscc PRIVATE src/tools/oscc/src/vm64)
 target_link_libraries(oscc PRIVATE runtime64_reference)
 
 include(CTest)
@@ -82,8 +81,8 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tools/oscc/src/semantic/*.cpp")
     add_executable(vm64_compiler_tests
         tests/vm64_compiler.cpp
-        experiments/vm64/lower.cpp
-        experiments/llp64/aggregate_resolver.cpp
+        src/tools/oscc/src/vm64/lower.cpp
+        src/tools/oscc/src/vm64/aggregate_resolver.cpp
         src/tools/oscc/src/frontend/lexer.cpp
         src/tools/oscc/src/frontend/preprocessor.cpp
         src/tools/oscc/src/frontend/parser.cpp
@@ -103,7 +102,7 @@ if(BUILD_TESTING)
     if(MSVC)
         target_link_options(vm64_compiler_tests PRIVATE /STACK:8388608)
     endif()
-    target_include_directories(vm64_compiler_tests PRIVATE experiments/vm64 experiments/llp64 src/tools/oscc/include)
+    target_include_directories(vm64_compiler_tests PRIVATE src/tools/oscc/src/vm64 src/tools/oscc/include)
     target_link_libraries(vm64_compiler_tests PRIVATE runtime64_reference runtime_reference)
     add_test(NAME vm64_compiler_subset COMMAND vm64_compiler_tests)
     set_tests_properties(vm64_compiler_subset PROPERTIES TIMEOUT 30)

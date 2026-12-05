@@ -44,13 +44,24 @@ int calculate(int* p, int n) {
 int main() { int x = 8; return calculate(&x, 5) + saved; }
 """, 42)
 
-    def test_checked_in_example(self):
-        example = pathlib.Path(__file__).resolve().parents[1] / "examples" / "vm64_demo.cp"
-        self.assert_result(example.read_text(encoding="utf-8"), 42)
-
-    def test_checked_in_string_callback_example(self):
-        example = pathlib.Path(__file__).resolve().parents[1] / "examples" / "vm64_strings_and_callbacks.cp"
-        self.assert_result(example.read_text(encoding="utf-8"), 42)
+    def test_strings_and_callbacks(self):
+        self.assert_result("""
+typedef int (*CharScore)(char);
+char* message = "OSFS";
+int score(char letter) {
+    if (letter == 'O') return 10;
+    if (letter == 'S') return 11;
+    if (letter == 'F') return 10;
+    return 0;
+}
+int sum_chars(char* text, CharScore operation) {
+    int total = 0;
+    int index = 0;
+    while (text[index]) { total = total + operation(text[index]); index++; }
+    return total;
+}
+int main() { return sum_chars(message, score); }
+""", 42)
 
     def test_masm_stack_subset_and_unsupported_program(self):
         built = self.compile("int main() { return 40 + 2; }")

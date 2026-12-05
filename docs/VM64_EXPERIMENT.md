@@ -8,7 +8,7 @@ Last updated: 2026-12-02
 `src/runtime/include/runtime/vm64.h`, `src/runtime/src/vm64.cpp`,
 `vm64_image.h`/`.cpp` и tests `vm64.cpp`, `vm64_image.cpp`; CMake targets
 `runtime64_reference`, `vm64_tests`, `vm64_image_tests`.
-Экспериментальный мост `experiments/vm64/lower.*` доступен через явно
+Экспериментальный мост `src/tools/oscc/src/vm64/lower.*` доступен через явно
 обозначенные опциональные команды `oscc` и тест `vm64_compiler_tests`.
 Он не заменяет production codegen, linker, image format или старый Windows
 `execute.asm`. Добавлен начальный Windows x64 MASM subset для VM64 (см. ниже),
@@ -122,16 +122,9 @@ calls не реализованы. Неподдерживаемая програ
 на reference. Это не полная VM и не финальная ABI.
 
 Например, файл `example.cp` с содержимым `int main() { return sizeof(int*); }`
-после этих двух команд выводит `VM64 result: 8`. Более полный готовый пример
-`examples/vm64_demo.cp` использует функцию, цикл, глобал и указатель.
-`examples/vm64_strings_and_callbacks.cp` показывает глобальную строку, обход
-`char*` и передачу указателя на функцию. Оба должны вернуть `VM64 result: 42`.
-Например, из корня репозитория после сборки:
-
-```text
-oscc --experimental-vm64-compile examples/vm64_strings_and_callbacks.cp -o example.tv64
-oscc --experimental-vm64-run example.tv64
-```
+после этих двух команд выводит `VM64 result: 8`. Сценарии с функциями,
+циклами, глобальными строками, указателями и callbacks сохраняются в
+`tests/vm64_cli.py`; отдельные файлы примеров не требуются.
 
 Код возврата `oscc` равен 0
 при успешном выполнении, а результат `main` выводится текстом; ошибка сборки,

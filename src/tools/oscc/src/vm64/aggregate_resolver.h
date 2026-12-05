@@ -7,8 +7,8 @@
 
 namespace oscc::experiment {
 
-    // Test-only bridge from frontend aggregate definitions to the LLP64
-    // layout model. The AST must have passed semantic analysis. Only member
+    // Restricted bridge used by the opt-in VM64 backend and its tests to map
+    // frontend aggregate definitions to the LLP64 layout model. The AST must have passed semantic analysis. Only member
     // types representable in the current AST are supported; no bit-fields,
     // arrays, enum members, explicit alignment or non-default packing. Unknown
     // or recursive-by-value definitions fail; pointer members are not expanded.
