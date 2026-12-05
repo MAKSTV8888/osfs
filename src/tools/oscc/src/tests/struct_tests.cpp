@@ -1428,6 +1428,23 @@ int run_struct_tests() {
     )");
     check("named pragma pack stack and macro expansion", compile_file_and_run("packed_named.cp") == 42);
 
+    write_test_file("pragma_operator.cp", R"src(
+        #define STRING(x) #x
+        #define APPLY(x) _Pragma(STRING(x))
+        struct Normal { char c; int i; };
+        APPLY(pack(push, 1))
+        struct Packed { char c; int i; };
+        _Pragma("pack(pop)")
+        struct Restored { char c; int i; };
+        int main(void) {
+            return sizeof(struct Normal) + sizeof(struct Packed) + sizeof(struct Restored) + 21;
+        }
+    )src");
+    check("_Pragma from macro applies packing in token order", compile_file_and_run("pragma_operator.cp") == 42);
+    write_test_file("pragma_operator_bad.cp", "_Pragma(123)\n");
+    check("invalid _Pragma diagnosed", preprocess_fails("pragma_operator_bad.cp", "_Pragma requires"));
+    write_test_file("pragma_operator_bad_pack.cp", "#line 20 \"virtual.cp\"\n_Pragma(\"pack(pop)\")\n");
+    check("invalid _Pragma packing diagnosed", preprocess_fails("pragma_operator_bad_pack.cp", "without push"));
     write_test_file("packed_bad.cp", "#pragma pack(push, 3)\nint main() { return 0; }\n");
     check("invalid pragma packing is diagnosed", preprocess_fails("packed_bad.cp", "invalid #pragma pack"));
 

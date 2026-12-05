@@ -180,6 +180,32 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assertEqual((errors[0]["file"], errors[0]["line"], errors[0]["column"]),
                          ("outer.cp", 23, 1))
 
+    def test_pragma_operator_packing_and_diagnostics(self):
+        (self.root / "once.hp").write_text(
+            '#line 400 "fake.hp"\n_Pragma("once")\nstruct Included { int x; };\n', encoding="utf-8")
+        self.source.write_text(
+            '#include "once.hp"\n#include "once.hp"\n'
+            '#define STR(x) #x\n#define APPLY(x) _Pragma(STR(x))\n'
+            'struct Normal { char c; int i; };\n'
+            'APPLY(pack(push, 1)) struct Packed { char c; int i; };\n'
+            '_Pragma("pack(pop)") struct Restored { char c; int i; };\n'
+            'int main(void) { return sizeof(struct Normal) + sizeof(struct Packed) '
+            '+ sizeof(struct Restored) + 21; }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.assert_rejected_in_all_modes('_Pragma(123)\nint main(void){return 0;}\n',
+                                          '_Pragma requires')
+        self.source.write_text('#line 70 "virtual.cp"\n_Pragma("pack(pop)")\n', encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        error = json.loads(result.stdout)[0]
+        self.assertIn("without push", error["message"])
+        self.assertEqual((error["file"], error["line"], error["column"]), ("virtual.cp", 70, 1))
+
     def test_c_trigraphs_in_all_modes(self):
         (self.root / "tri.hp").write_text("??=define VALUE 42\n", encoding="utf-8")
         self.source.write_text(

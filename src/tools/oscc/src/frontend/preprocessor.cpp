@@ -958,12 +958,42 @@ namespace oscc::frontend {
         if (!expand_macros(tokens)) {
             return false;
         }
-        for (auto& token : tokens) {
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            Token& token = tokens[i];
+            if (token.type == TokenType::IDENTIFIER && token.value == "_Pragma") {
+                if (i + 3 >= tokens.size() || tokens[i + 1].type != TokenType::LPAREN ||
+                    tokens[i + 2].type != TokenType::STRING_LITERAL ||
+                    tokens[i + 2].value.size() < 2 || tokens[i + 2].value.front() != '"' ||
+                    tokens[i + 3].type != TokenType::RPAREN) {
+                    add_error("_Pragma requires one ordinary string literal in parentheses",
+                              token.file, token.line, token.column);
+                    return false;
+                }
+                const std::string& literal = tokens[i + 2].value;
+                std::string argument;
+                // Destringization removes only escapes for backslash and quote;
+                // other escape sequences remain part of the pragma text.
+                for (size_t j = 1; j + 1 < literal.size(); ++j) {
+                    if (literal[j] == '\\' && j + 2 < literal.size() &&
+                        (literal[j + 1] == '\\' || literal[j + 1] == '"')) ++j;
+                    argument += literal[j];
+                }
+                const size_t before = _errors.size();
+                // Keep the physical file for pragma once. The token already
+                // holds the presumed location, so use it for any diagnostics.
+                const bool ok = process_pragma(argument, file_path, 0);
+                for (size_t e = before; e < _errors.size(); ++e) {
+                    _errors[e].file = token.file;
+                    _errors[e].line = token.line;
+                    _errors[e].column = token.column;
+                }
+                if (!ok) return false;
+                i += 3;
+                continue;
+            }
             token.packing = _packing;
+            _tokens.push_back(std::move(token));
         }
-        _tokens.insert(
-            _tokens.end(), std::make_move_iterator(tokens.begin()), std::make_move_iterator(tokens.end())
-        );
         return true;
     }
 
