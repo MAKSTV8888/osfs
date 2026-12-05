@@ -187,53 +187,32 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_source(const std::string& source, const std::string& file_path) {
-        // Phase 1 trigraph replacement precedes phase 2 line splicing,
-        // including inside comments and literals. Track original columns as
-        // well as physical lines when multiple source characters become one.
+        // Splice physical lines before removing comments, preserving source
+        // positions for diagnostics and __LINE__.
         std::string spliced;
         LineSegments lines{ { { 1, 1, 1 } } };
         uint32_t physical = 1;
-        uint32_t physical_col = 1;
         uint32_t logical_column = 1;
-        for (size_t i = 0; i < source.size();) {
-            char c = source[i];
-            size_t width = 1;
-            if (c == '?' && i + 2 < source.size() && source[i + 1] == '?') {
-                switch (source[i + 2]) {
-                case '=': c = '#'; break;
-                case '/': c = '\\'; break;
-                case '\'': c = '^'; break;
-                case '(': c = '['; break;
-                case ')': c = ']'; break;
-                case '!': c = '|'; break;
-                case '<': c = '{'; break;
-                case '>': c = '}'; break;
-                case '-': c = '~'; break;
-                default: break;
+        for (size_t i = 0; i < source.size(); ++i) {
+            if (source[i] == '\\' && i + 1 < source.size() && source[i + 1] == '\n') {
+                ++i;
+                ++physical;
+                lines.back().push_back({ logical_column, physical, 1 });
+            }
+            else if (source[i] == '\\' && i + 2 < source.size() && source[i + 1] == '\r' && source[i + 2] == '\n') {
+                i += 2;
+                ++physical;
+                lines.back().push_back({ logical_column, physical, 1 });
+            }
+            else {
+                spliced.push_back(source[i]);
+                if (source[i] == '\n') {
+                    lines.push_back({ { 1, ++physical, 1 } });
+                    logical_column = 1;
                 }
-                if (c != '?') width = 3;
-            }
-            const size_t next = i + width;
-            if (c == '\\' && next < source.size() &&
-                (source[next] == '\n' || (source[next] == '\r' && next + 1 < source.size() &&
-                                           source[next + 1] == '\n'))) {
-                i = next + (source[next] == '\r' ? 2 : 1);
-                ++physical;
-                physical_col = 1;
-                lines.back().push_back({ logical_column, physical, physical_col });
-                continue;
-            }
-            spliced.push_back(c);
-            i = next;
-            if (c == '\n') {
-                ++physical;
-                physical_col = 1;
-                logical_column = 1;
-                lines.push_back({ { 1, physical, 1 } });
-            } else {
-                physical_col += static_cast<uint32_t>(width);
-                ++logical_column;
-                if (width != 1) lines.back().push_back({ logical_column, physical, physical_col });
+                else {
+                    ++logical_column;
+                }
             }
         }
         _line_maps.push_back(std::move(lines));
@@ -349,9 +328,7 @@ namespace oscc::frontend {
             }
 
             const std::string_view trimmed = trim(line_text);
-            const bool hash_directive = !trimmed.empty() && trimmed.front() == '#';
-            const bool digraph_directive = trimmed.starts_with("%:") && !trimmed.starts_with("%:%:");
-            const bool is_directive = hash_directive || digraph_directive;
+            const bool is_directive = !trimmed.empty() && trimmed.front() == '#';
 
             if (is_directive) {
                 if (!pending_text.empty()) {
@@ -363,7 +340,7 @@ namespace oscc::frontend {
                     pending_start_line = 0;
                 }
 
-                if (!process_directive(trimmed.substr(digraph_directive ? 2 : 1), file_path,
+                if (!process_directive(trimmed.substr(1), file_path,
                                        physical_line(line_number))) {
                     return false;
                 }

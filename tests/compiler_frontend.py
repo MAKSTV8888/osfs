@@ -123,10 +123,9 @@ class CompilerFrontendTests(unittest.TestCase):
             'incompatible initializer type')
 
     def test_rejected_unsupported_directive_and_no_pragma_operator(self):
-        for prefix in ("#", "%:"):
-            self.assert_rejected_in_all_modes(
-                prefix + 'line 10 "fake.cp"\nint main(void) { return 0; }\n',
-                "unknown preprocessor directive '#line'")
+        self.assert_rejected_in_all_modes(
+            '#line 10 "fake.cp"\nint main(void) { return 0; }\n',
+            "unknown preprocessor directive '#line'")
         self.assert_rejected_in_all_modes(
             'int main(void) { _Pragma("pack(1)"); return 0; }',
             "function '_Pragma' is not declared")
@@ -138,31 +137,22 @@ class CompilerFrontendTests(unittest.TestCase):
             result = self.run_compiler(*args)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_c_trigraphs_in_all_modes(self):
-        (self.root / "tri.hp").write_text("??=define VALUE 42\n", encoding="utf-8")
-        self.source.write_text(
-            '??=include "tri.hp"\n'
-            '??=define SUM VALUE ??/\n+ 0\n'
-            'int main(void) ??< int a??(2??) = ??<SUM, 0??>; '
-            "char *s=\"a??/nb\"; return a??(0??) + (s??(1??) != '\\n'); ??>\n",
-            encoding="utf-8")
-        for args in (("--check", self.source),
-                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
-                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
-            result = self.run_compiler(*args)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-
-    def test_c_digraphs_in_all_modes(self):
-        self.source.write_text(
-            '%:define JOIN(a,b) a %:%: b\n'
-            '%:define STR(x) %: x\n'
-            'int main(void) <% int a<:2:>=<%20,22%>; int xy=a<:0:>+a<:1:>; '
-            "char *s=STR(<:); return JOIN(x,y)+s<:0:>-'<'; %>", encoding="utf-8")
-        for args in (("--check", self.source),
-                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
-                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
-            result = self.run_compiler(*args)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+    def test_alternative_punctuators_are_not_language_syntax(self):
+        for source in (
+            '%:define VALUE 42\nint main(void) { return VALUE; }',
+            '??=define VALUE 42\nint main(void) { return VALUE; }',
+            'int main(void) <% return 42; %>',
+            'int main(void) { int a<:2:>; return 0; }',
+            '#define JOIN(a,b) a %:%: b\nint main(void) { return JOIN(4,2); }',
+        ):
+            with self.subTest(source=source):
+                self.source.write_text(source, encoding="utf-8")
+                for args in (("--check", self.source),
+                             ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                             (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+                    result = self.run_compiler(*args)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertFalse(self.output.exists())
 
     def test_c11_utf8_string_prefix(self):
         self.source.write_text(

@@ -43,9 +43,7 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > прошёл Linux/reference и Windows/MSVC/MASM. Оставшиеся направления языкового
 > блока перечислены в [LANGUAGE_WORK.md](LANGUAGE_WORK.md).
 > Полная совместимость со всеми C declarators не доказана.
-> Обычные и C11 `u8`-строки поддерживают `\u`/`\U` как UTF-8; добавлены
-> C digraph-пунктуаторы и соответствующие директивы/операторы макросов;
-> девять C11 trigraph-последовательностей заменяются до line splicing.
+> Обычные и C11 `u8`-строки поддерживают `\u`/`\U` как UTF-8.
 > `sizeof` в ICE поддерживает поля struct/union, их массивы и доступ через
 > указатель, но не все выражения; неоднозначные случаи вывода границ, включая
 > union с агрегатными альтернативами, отклоняются, а не вычисляют неверный
@@ -92,8 +90,8 @@ C++20 / MSVC v143, x64.
   `__FILE__`, `__LINE__`, `__has_include`, `#elifdef`/`#elifndef`, include
   guards и backslash-newline splicing. Это не полный C/C++ препроцессор;
   ограничения и лимиты — в [VERSIONS.md](VERSIONS.md). По решению владельца
-  `#line` и оператор `_Pragma` в языке отсутствуют; `#pragma once` и `#pragma pack`
-  остаются. Имя файла в части semantic- и отложенных parser-диагностик
+  `#line`, оператор `_Pragma`, digraphs и trigraphs в языке отсутствуют;
+  `#pragma once` и `#pragma pack` остаются. Имя файла в части semantic- и отложенных parser-диагностик
   для включённых заголовков требует доработки.
 - Есть прямая сборка `.app`, раздельная сборка `.cpo` и линковка нескольких
   `.cpo` через `--link`.

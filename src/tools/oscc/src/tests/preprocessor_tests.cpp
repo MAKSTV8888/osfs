@@ -286,25 +286,6 @@ int main() {
     check("macro argument count diagnosed", preprocess_fails("bad_macro96.cp", "wrong number of arguments"));
     write_test_file("bad_cond96.cp", "#if 1\n#else\n#else\n#endif\n");
     check("duplicate else diagnosed", preprocess_fails("bad_cond96.cp", "duplicate #else"));
-    write_test_file("digraphs.cp", R"(
-        %:define JOIN(a,b) a %:%: b
-        %:define STR(a) %:a
-        %:if 2 > 1
-        int main(void) <% int v<:2:> = <%20,22%>; int joined=0;
-            JOIN(join,ed) = v<:0:> + v<:1:>;
-            char *s=STR(<:); char *u=JOIN(u8,"x");
-            return joined == 42 && s<:0:>=='<' && s<:1:>==':' && s<:2:>==0 && u<:0:>=='x' ? 42 : 0;
-        %>
-        %:else
-        int main(void) { return 0; }
-        %:endif
-    )");
-    check("C digraph directives, stringify, paste and syntax", compile_file_and_run("digraphs.cp") == 42);
-    write_test_file("digraph_header.h", "#define DIGRAPH_VALUE 42\n");
-    write_test_file("digraph_include.cp", "%:include \"digraph_header.h\"\nint main(void) <% return DIGRAPH_VALUE; %>\n");
-    check("digraph include directive", compile_file_and_run("digraph_include.cp") == 42);
-    write_test_file("digraph_bad_paste.cp", "%:define BAD(x) %:%: x\n");
-    check("digraph invalid paste diagnosed", preprocess_fails("digraph_bad_paste.cp", "## cannot appear"));
     write_test_file("utf8_string_prefix.cp", R"(
         #define u8 99
         #define STR(x) #x
