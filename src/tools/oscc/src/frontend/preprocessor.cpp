@@ -190,34 +190,53 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_source(const std::string& source, const std::string& file_path) {
-        // Translation phase 2: splice physical lines before removing comments.
-        // Keep a logical-to-physical line map for diagnostics and __LINE__.
+        // Phase 1 trigraph replacement precedes phase 2 line splicing,
+        // including inside comments and literals. Track original columns as
+        // well as physical lines when multiple source characters become one.
         std::string spliced;
-        LineSegments lines{ { { 1, 1 } } };
+        LineSegments lines{ { { 1, 1, 1 } } };
         uint32_t physical = 1;
+        uint32_t physical_col = 1;
         uint32_t logical_column = 1;
-        for (size_t i = 0; i < source.size(); ++i) {
-            if (source[i] == '\\' && i + 1 < source.size() && source[i + 1] == '\n') {
-                ++i;
-                ++physical;
-                lines.back().emplace_back(logical_column, physical);
-            }
-            else if (
-                source[i] == '\\' && i + 2 < source.size() && source[i + 1] == '\r' && source[i + 2] == '\n'
-            ) {
-                i += 2;
-                ++physical;
-                lines.back().emplace_back(logical_column, physical);
-            }
-            else {
-                spliced.push_back(source[i]);
-                if (source[i] == '\n') {
-                    lines.push_back({ { 1, ++physical } });
-                    logical_column = 1;
+        for (size_t i = 0; i < source.size();) {
+            char c = source[i];
+            size_t width = 1;
+            if (c == '?' && i + 2 < source.size() && source[i + 1] == '?') {
+                switch (source[i + 2]) {
+                case '=': c = '#'; break;
+                case '/': c = '\\'; break;
+                case '\'': c = '^'; break;
+                case '(': c = '['; break;
+                case ')': c = ']'; break;
+                case '!': c = '|'; break;
+                case '<': c = '{'; break;
+                case '>': c = '}'; break;
+                case '-': c = '~'; break;
+                default: break;
                 }
-                else {
-                    ++logical_column;
-                }
+                if (c != '?') width = 3;
+            }
+            const size_t next = i + width;
+            if (c == '\\' && next < source.size() &&
+                (source[next] == '\n' || (source[next] == '\r' && next + 1 < source.size() &&
+                                           source[next + 1] == '\n'))) {
+                i = next + (source[next] == '\r' ? 2 : 1);
+                ++physical;
+                physical_col = 1;
+                lines.back().push_back({ logical_column, physical, physical_col });
+                continue;
+            }
+            spliced.push_back(c);
+            i = next;
+            if (c == '\n') {
+                ++physical;
+                physical_col = 1;
+                logical_column = 1;
+                lines.push_back({ { 1, physical, 1 } });
+            } else {
+                physical_col += static_cast<uint32_t>(width);
+                ++logical_column;
+                if (width != 1) lines.back().push_back({ logical_column, physical, physical_col });
             }
         }
         _line_maps.push_back(std::move(lines));
@@ -387,28 +406,20 @@ namespace oscc::frontend {
             return logical;
         }
         const auto& segments = _line_maps.back()[logical - 1];
-        uint32_t result = segments.front().second;
-        for (const auto& segment : segments) {
-            if (segment.first > column) {
-                break;
-            }
-            result = segment.second;
-        }
-        return result;
+        const auto after = std::upper_bound(segments.begin(), segments.end(), column,
+            [](uint32_t value, const LineSegment& segment) { return value < segment.logical_column; });
+        return (after == segments.begin() ? *after : *std::prev(after)).physical_line;
     }
 
     uint32_t Preprocessor::physical_column(uint32_t logical, uint32_t column) const {
         if (_line_maps.empty() || logical == 0 || logical > _line_maps.back().size()) {
             return column;
         }
-        uint32_t start = 1;
-        for (const auto& segment : _line_maps.back()[logical - 1]) {
-            if (segment.first > column) {
-                break;
-            }
-            start = segment.first;
-        }
-        return column - start + 1;
+        const auto& segments = _line_maps.back()[logical - 1];
+        const auto after = std::upper_bound(segments.begin(), segments.end(), column,
+            [](uint32_t value, const LineSegment& segment) { return value < segment.logical_column; });
+        const auto& segment = after == segments.begin() ? *after : *std::prev(after);
+        return column - segment.logical_column + segment.physical_column;
     }
 
     void Preprocessor::presumed_location(std::string& file, uint32_t& line) const {

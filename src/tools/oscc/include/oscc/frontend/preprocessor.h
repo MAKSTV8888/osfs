@@ -143,7 +143,12 @@ namespace oscc::frontend {
         uint64_t _macro_revision = 0;
         std::vector<Conditional> _conditionals;
         std::vector<size_t> _conditional_bases;
-        using LineSegments = std::vector<std::vector<std::pair<uint32_t, uint32_t>>>;
+        struct LineSegment {
+            uint32_t logical_column;
+            uint32_t physical_line;
+            uint32_t physical_column;
+        };
+        using LineSegments = std::vector<std::vector<LineSegment>>;
         std::vector<LineSegments> _line_maps;
         std::vector<SourceMap> _source_maps;
         unsigned _include_depth = 0;

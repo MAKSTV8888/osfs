@@ -146,6 +146,20 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout)[0]["file"], "virtual.cp")
         self.assertEqual(json.loads(result.stdout)[0]["line"], 42)
 
+    def test_c_trigraphs_in_all_modes(self):
+        (self.root / "tri.hp").write_text("??=define VALUE 42\n", encoding="utf-8")
+        self.source.write_text(
+            '??=include "tri.hp"\n'
+            '??=define SUM VALUE ??/\n+ 0\n'
+            'int main(void) ??< int a??(2??) = ??<SUM, 0??>; '
+            "char *s=\"a??/nb\"; return a??(0??) + (s??(1??) != '\\n'); ??>\n",
+            encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_c_digraphs_in_all_modes(self):
         self.source.write_text(
             '%:define JOIN(a,b) a %:%: b\n'

@@ -107,6 +107,34 @@ int main(int argc, char* argv[]) {
         return false;
     };
 
+    // Concatenate host strings so the C++ compiler cannot replace trigraphs.
+    if (!expect_tokens(
+            "?" "?=define VALUE 40?" "?/\n+2\n"
+            "?" "?=if VALUE == 42\n"
+            "?" "?< int a?" "?(2?" "?) = ?" "?< 1, 2 ?" "?>; "
+            "int x = 3 ?" "?' 2 ?" "?! 1; int y = ?" "?-0; ?" "?>\n"
+            "\"a?" "?/nb\"\n"
+            "?" "?=endif\n",
+            { "{", "int", "a", "[", "2", "]", "=", "{", "1", ",", "2", "}", ";",
+              "int", "x", "=", "3", "^", "2", "|", "1", ";", "int", "y", "=", "~", "0", ";", "}",
+              "\"a\\nb\"" })) return 1;
+    if (!expect_tokens(
+            "// comment ?" "?/\nignored\n"
+            "#define STR(x) #x\nSTR(?" "?<) \"???" "?=\"\n",
+            { "\"{\"", "\"??#\"" })) return 1;
+    if (!write_file(input, "int a?" "?(2?" "?); @\n") || preprocessor.process(input.string()) ||
+        preprocessor.get_errors().empty() || preprocessor.get_errors().front().line != 1 ||
+        preprocessor.get_errors().front().column != 15) {
+        std::cerr << "trigraphs must preserve physical columns in diagnostics\n";
+        return 1;
+    }
+    if (!write_file(input, "int a?" "?(2?" "?); ?" "?/\n @\n") || preprocessor.process(input.string()) ||
+        preprocessor.get_errors().empty() || preprocessor.get_errors().front().line != 2 ||
+        preprocessor.get_errors().front().column != 2) {
+        std::cerr << "trigraph splices must preserve physical line and column\n";
+        return 1;
+    }
+
     if (!expect_tokens(
             R"(
 #define STRING(x) #x

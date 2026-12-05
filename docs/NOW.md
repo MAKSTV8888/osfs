@@ -44,7 +44,8 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > блока перечислены в [LANGUAGE_WORK.md](LANGUAGE_WORK.md).
 > Полная совместимость со всеми C declarators не доказана.
 > Обычные и C11 `u8`-строки поддерживают `\u`/`\U` как UTF-8; добавлены
-> C digraph-пунктуаторы и соответствующие директивы/операторы макросов.
+> C digraph-пунктуаторы и соответствующие директивы/операторы макросов;
+> девять C11 trigraph-последовательностей заменяются до line splicing.
 > `sizeof` в ICE поддерживает поля struct/union, их массивы и доступ через
 > указатель, но не все выражения; неоднозначные случаи вывода границ, включая
 > union с агрегатными альтернативами, отклоняются, а не вычисляют неверный
@@ -88,7 +89,7 @@ C++20 / MSVC v143, x64.
   BytecodeGen → Image/App/Object writers.
 - Препроцессор поддерживает условные директивы и `defined`, макросы с
   аргументами и `__VA_ARGS__`, строкификацию, склейку, `__VA_OPT__`,
-  `__FILE__`, `__LINE__`, `__has_include`, `#elifdef`/`#elifndef`, include
+  `__FILE__`, `__LINE__`, `#line`, `__has_include`, `#elifdef`/`#elifndef`, include
   guards и backslash-newline splicing. Это не полный C/C++ препроцессор;
   ограничения и лимиты — в [VERSIONS.md](VERSIONS.md). `#line` меняет
   позиции токенов и макросы; filename части semantic- и отложенных parser-диагностик и ранние ошибки
