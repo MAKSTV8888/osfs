@@ -118,6 +118,7 @@ namespace oscc::frontend {
         _conditionals.clear();
         _conditional_bases.clear();
         _line_maps.clear();
+        _source_maps.clear();
         _include_depth = 0;
         _conditional_expansion = false;
         _packing = 8;
@@ -165,13 +166,15 @@ namespace oscc::frontend {
         ++_include_depth;
         _active_versions.emplace_back(normalized_path, _macro_revision);
         _conditional_bases.push_back(_conditionals.size());
+        _source_maps.push_back(SourceMap{ normalized_path, normalized_path, 1, 1 });
         bool success = process_source(source, normalized_path);
         const size_t base = _conditional_bases.back();
         if (_conditionals.size() != base) {
-            add_error("unterminated conditional directive", normalized_path, _conditionals[base].line, 1);
+            add_error("unterminated conditional directive", _conditionals[base].file, _conditionals[base].line, 1);
             _conditionals.resize(base);
             success = false;
         }
+        _source_maps.pop_back();
         _conditional_bases.pop_back();
         _active_versions.pop_back();
         --_include_depth;
@@ -344,7 +347,8 @@ namespace oscc::frontend {
                     pending_start_line = 0;
                 }
 
-                if (!process_directive(trimmed.substr(digraph_directive ? 2 : 1), file_path, physical_line(line_number))) {
+                if (!process_directive(trimmed.substr(digraph_directive ? 2 : 1), file_path,
+                                       physical_line(line_number), physical_line(line_number, UINT32_MAX))) {
                     return false;
                 }
             }
@@ -407,13 +411,31 @@ namespace oscc::frontend {
         return column - start + 1;
     }
 
+    void Preprocessor::presumed_location(std::string& file, uint32_t& line) const {
+        if (_source_maps.empty()) return;
+        const auto& map = _source_maps.back();
+        if (file != map.physical_file || line < map.physical_base || line == 0) return;
+        const uint64_t mapped = uint64_t{ map.presumed_base } + line - map.physical_base;
+        file = map.presumed_file;
+        line = mapped > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(mapped);
+    }
+
+    void Preprocessor::add_source_error(
+        const std::string& message, const std::string& file, uint32_t line, uint32_t column
+    ) {
+        std::string mapped_file = file;
+        presumed_location(mapped_file, line);
+        add_error(message, mapped_file, line, column);
+    }
+
     bool Preprocessor::is_defined(const std::string& name) const {
         return name == "__LINE__" || name == "__FILE__" || name == "__has_include" ||
                _macros.count(name) != 0;
     }
 
     bool Preprocessor::process_directive(
-        std::string_view line_text, const std::string& file_path, uint32_t line_number
+        std::string_view line_text, const std::string& file_path, uint32_t line_number,
+        uint32_t directive_end_line
     ) {
         const std::string_view text = trim(line_text);
         if (text.empty()) {
@@ -427,7 +449,7 @@ namespace oscc::frontend {
         const std::string_view argument = trim(text.substr(split));
         const size_t base = _conditional_bases.empty() ? 0 : _conditional_bases.back();
         auto bad = [&](const std::string& message) {
-            add_error(message, file_path, line_number, 1);
+            add_source_error(message, file_path, line_number, 1);
             return true;
         };
         auto name_argument = [&](std::string& name) {
@@ -464,8 +486,12 @@ namespace oscc::frontend {
                     }
                 }
             }
+            std::string condition_file = file_path;
+            uint32_t condition_line = line_number;
+            presumed_location(condition_file, condition_line);
             _conditionals.push_back(
-                Conditional{ parent, parent && selected, parent && selected, false, line_number }
+                Conditional{ parent, parent && selected, parent && selected, false,
+                             condition_line, std::move(condition_file) }
             );
             return true;
         }
@@ -522,6 +548,9 @@ namespace oscc::frontend {
         if (!active()) {
             return true;
         }
+        if (directive == "line") {
+            return process_line(argument, file_path, line_number, directive_end_line);
+        }
         if (directive == "include") {
             return process_include(argument, file_path, line_number);
         }
@@ -550,6 +579,41 @@ namespace oscc::frontend {
         return bad("unknown preprocessor directive '#" + directive + "'");
     }
 
+    bool Preprocessor::process_line(
+        std::string_view argument, const std::string& file_path, uint32_t line_number,
+        uint32_t directive_end_line
+    ) {
+        std::vector<Token> tokens;
+        if (!tokenize(argument, file_path, line_number, tokens) || !expand_macros(tokens)) return false;
+        auto invalid = [&]() {
+            add_source_error("invalid #line directive", file_path, line_number, 1);
+            return false;
+        };
+        if (tokens.empty() || tokens.size() > 2 || tokens[0].type != TokenType::INT_LITERAL ||
+            tokens[0].value.empty()) return invalid();
+        uint64_t number = 0;
+        for (char c : tokens[0].value) {
+            if (c < '0' || c > '9') return invalid();
+            const unsigned digit = static_cast<unsigned>(c - '0');
+            if (number > (UINT64_C(2147483647) - digit) / 10) return invalid();
+            number = number * 10 + digit;
+        }
+        if (!number || directive_end_line == UINT32_MAX || _source_maps.empty()) return invalid();
+        std::string filename = _source_maps.back().presumed_file;
+        if (tokens.size() == 2) {
+            if (tokens[1].type != TokenType::STRING_LITERAL || tokens[1].value.empty() ||
+                tokens[1].value.front() != '"') return invalid();
+            filename.clear();
+            if (!decode_literal(tokens[1].value, filename) || filename.find('\0') != std::string::npos)
+                return invalid();
+        }
+        auto& map = _source_maps.back();
+        map.physical_base = directive_end_line + 1;
+        map.presumed_base = static_cast<uint32_t>(number);
+        map.presumed_file = std::move(filename);
+        return true;
+    }
+
     bool Preprocessor::process_include(
         std::string_view argument, const std::string& file_path, uint32_t line_number
     ) {
@@ -567,7 +631,7 @@ namespace oscc::frontend {
         }
 
         if (text.size() < 3) {
-            add_error("invalid include path", file_path, line_number, 1);
+            add_source_error("invalid include path", file_path, line_number, 1);
             return false;
         }
 
@@ -582,13 +646,13 @@ namespace oscc::frontend {
             system_only = true;
         }
         else {
-            add_error("invalid include path", file_path, line_number, 1);
+            add_source_error("invalid include path", file_path, line_number, 1);
             return false;
         }
 
         std::string resolved_path;
         if (!resolve_include_path(include_path, file_path, system_only, resolved_path)) {
-            add_error("cannot resolve include '" + include_path + "'", file_path, line_number, 1);
+            add_source_error("cannot resolve include '" + include_path + "'", file_path, line_number, 1);
             return false;
         }
 
@@ -611,7 +675,7 @@ namespace oscc::frontend {
         }
         if (!parts.empty() && parts[0].value == "pack") {
             auto invalid = [&]() {
-                add_error("invalid #pragma pack", file_path, line_number, 1);
+                add_source_error("invalid #pragma pack", file_path, line_number, 1);
                 return false;
             };
             if (parts.size() < 3 || parts[1].type != TokenType::LPAREN ||
@@ -665,7 +729,7 @@ namespace oscc::frontend {
                 }
                 else {
                     if (_packing_stack.empty()) {
-                        add_error("#pragma pack(pop) without push", file_path, line_number, 1);
+                        add_source_error("#pragma pack(pop) without push", file_path, line_number, 1);
                         return false;
                     }
                     _packing = _packing_stack.back().second;
@@ -677,7 +741,7 @@ namespace oscc::frontend {
             return invalid();
         }
 
-        add_error("unsupported pragma", file_path, line_number, 1);
+        add_source_error("unsupported pragma", file_path, line_number, 1);
         return true;
     }
 
@@ -707,6 +771,7 @@ namespace oscc::frontend {
                 token.column = physical_column(token.line, token.column);
                 token.line = line_number;
             }
+            presumed_location(token.file, token.line);
             if (token.type == TokenType::ERROR_TOKEN) {
                 add_error("invalid token '" + token.value + "'", token.file, token.line, token.column);
                 ok = false;
@@ -722,7 +787,7 @@ namespace oscc::frontend {
     ) {
         const std::string_view text = trim(argument);
         if (text.empty() || !is_identifier_start(text.front())) {
-            add_error("expected macro name", file_path, line_number, 1);
+            add_source_error("expected macro name", file_path, line_number, 1);
             return true;
         }
         size_t pos = 1;
@@ -732,7 +797,7 @@ namespace oscc::frontend {
         const std::string name(text.substr(0, pos));
         if (name == "__FILE__" || name == "__LINE__" || name == "defined" || name == "__VA_ARGS__" ||
             name == "__VA_OPT__" || name == "__has_include") {
-            add_error("reserved macro name: " + name, file_path, line_number, 1);
+            add_source_error("reserved macro name: " + name, file_path, line_number, 1);
             return true;
         }
         Macro macro{};
@@ -756,7 +821,7 @@ namespace oscc::frontend {
                         pos += 3;
                         skip_space();
                         if (pos >= text.size() || text[pos++] != ')') {
-                            add_error(
+                            add_source_error(
                                 "expected ')' after ... in macro parameters", file_path, line_number, 1
                             );
                             return true;
@@ -764,7 +829,7 @@ namespace oscc::frontend {
                         break;
                     }
                     if (pos >= text.size() || !is_identifier_start(text[pos])) {
-                        add_error("invalid macro parameter", file_path, line_number, 1);
+                        add_source_error("invalid macro parameter", file_path, line_number, 1);
                         return true;
                     }
                     size_t start = pos++;
@@ -775,7 +840,7 @@ namespace oscc::frontend {
                     if (parameter == "__VA_ARGS__" || parameter == "__VA_OPT__" ||
                         std::find(macro.parameters.begin(), macro.parameters.end(), parameter) !=
                             macro.parameters.end()) {
-                        add_error(
+                        add_source_error(
                             "duplicate or reserved macro parameter: " + parameter, file_path, line_number, 1
                         );
                         return true;
@@ -787,25 +852,25 @@ namespace oscc::frontend {
                         break;
                     }
                     if (pos >= text.size() || text[pos++] != ',') {
-                        add_error("expected ',' or ')' in macro parameters", file_path, line_number, 1);
+                        add_source_error("expected ',' or ')' in macro parameters", file_path, line_number, 1);
                         return true;
                     }
                 }
             }
         }
         else if (pos < text.size() && !std::isspace(static_cast<unsigned char>(text[pos]))) {
-            add_error("expected whitespace after macro name", file_path, line_number, 1);
+            add_source_error("expected whitespace after macro name", file_path, line_number, 1);
             return true;
         }
         if (!tokenize(trim(text.substr(pos)), file_path, line_number, macro.replacement)) {
-            add_error("invalid macro replacement", file_path, line_number, 1);
+            add_source_error("invalid macro replacement", file_path, line_number, 1);
             return true;
         }
         const auto& replacement = macro.replacement;
         for (size_t i = 0; i < replacement.size(); ++i) {
             const auto& tok = replacement[i];
             if (tok.type == TokenType::PP_PASTE && (i == 0 || i + 1 == replacement.size())) {
-                add_error("## cannot appear at either end of a macro", file_path, line_number, 1);
+                add_source_error("## cannot appear at either end of a macro", file_path, line_number, 1);
                 return true;
             }
             if (tok.type == TokenType::PP_HASH) {
@@ -816,24 +881,24 @@ namespace oscc::frontend {
                      (macro.variadic && (replacement[i + 1].value == "__VA_ARGS__" ||
                                          replacement[i + 1].value == "__VA_OPT__")));
                 if (macro.function_like && !parameter) {
-                    add_error("# must be followed by a macro parameter", file_path, line_number, 1);
+                    add_source_error("# must be followed by a macro parameter", file_path, line_number, 1);
                     return true;
                 }
             }
             if (!macro.variadic && (tok.value == "__VA_ARGS__" || tok.value == "__VA_OPT__")) {
-                add_error(tok.value + " requires a variadic macro", file_path, line_number, 1);
+                add_source_error(tok.value + " requires a variadic macro", file_path, line_number, 1);
                 return true;
             }
             if (tok.value == "__VA_OPT__") {
                 if (i + 1 >= replacement.size() || replacement[i + 1].type != TokenType::LPAREN) {
-                    add_error("expected '(' after __VA_OPT__", file_path, line_number, 1);
+                    add_source_error("expected '(' after __VA_OPT__", file_path, line_number, 1);
                     return true;
                 }
                 size_t cursor = i + 2;
                 unsigned level = 1;
                 while (cursor < replacement.size() && level) {
                     if (replacement[cursor].value == "__VA_OPT__") {
-                        add_error("nested __VA_OPT__ is not allowed", file_path, line_number, 1);
+                        add_source_error("nested __VA_OPT__ is not allowed", file_path, line_number, 1);
                         return true;
                     }
                     if (replacement[cursor].type == TokenType::LPAREN) {
@@ -845,7 +910,7 @@ namespace oscc::frontend {
                     ++cursor;
                 }
                 if (level) {
-                    add_error("unterminated __VA_OPT__", file_path, line_number, 1);
+                    add_source_error("unterminated __VA_OPT__", file_path, line_number, 1);
                     return true;
                 }
             }
@@ -862,7 +927,7 @@ namespace oscc::frontend {
                        (i == 0 || old.replacement[i].leading_space == macro.replacement[i].leading_space);
             }
             if (!same) {
-                add_error("incompatible macro redefinition: " + name, file_path, line_number, 1);
+                add_source_error("incompatible macro redefinition: " + name, file_path, line_number, 1);
             }
             return true;
         }
@@ -975,10 +1040,19 @@ namespace oscc::frontend {
                     out.type = TokenType::STRING_LITERAL;
                     out.value = "\"";
                     for (char c : invocation.token.file) {
+                        const auto byte = static_cast<unsigned char>(c);
                         if (c == '\\' || c == '"') {
                             out.value += '\\';
+                            out.value += c;
+                        } else if (byte < 0x20 || byte == 0x7f) {
+                            // Three fixed octal digits cannot absorb a following digit.
+                            out.value += '\\';
+                            out.value += static_cast<char>('0' + ((byte >> 6) & 7));
+                            out.value += static_cast<char>('0' + ((byte >> 3) & 7));
+                            out.value += static_cast<char>('0' + (byte & 7));
+                        } else {
+                            out.value += c;
                         }
-                        out.value += c;
                     }
                     out.value += '"';
                 }
@@ -1693,12 +1767,12 @@ namespace oscc::frontend {
             if (end >= tokens.size() || tokens[end].value.empty() ||
                 !is_identifier_start(tokens[end].value.front()) ||
                 !std::all_of(tokens[end].value.begin(), tokens[end].value.end(), is_identifier_char)) {
-                add_error("expected identifier after defined", file, line, 1);
+                add_source_error("expected identifier after defined", file, line, 1);
                 return false;
             }
             bool value = is_defined(tokens[end++].value);
             if (paren && (end >= tokens.size() || tokens[end++].type != TokenType::RPAREN)) {
-                add_error("expected ')' after defined", file, line, 1);
+                add_source_error("expected ')' after defined", file, line, 1);
                 return false;
             }
             Token replacement = tokens[i];
@@ -1715,7 +1789,7 @@ namespace oscc::frontend {
                     continue;
                 }
                 if (i + 1 >= tokens.size() || tokens[i + 1].type != TokenType::LPAREN) {
-                    add_error("expected '(' after __has_include", file, line, 1);
+                    add_source_error("expected '(' after __has_include", file, line, 1);
                     return false;
                 }
                 size_t end = i + 2;
@@ -1730,7 +1804,7 @@ namespace oscc::frontend {
                     ++end;
                 }
                 if (level) {
-                    add_error("unterminated __has_include", file, line, 1);
+                    add_source_error("unterminated __has_include", file, line, 1);
                     return false;
                 }
                 std::vector<Token> arg(tokens.begin() + i + 2, tokens.begin() + end - 1);
@@ -1753,7 +1827,7 @@ namespace oscc::frontend {
                     }
                 }
                 else {
-                    add_error("invalid __has_include argument", file, line, 1);
+                    add_source_error("invalid __has_include argument", file, line, 1);
                     return false;
                 }
                 std::string resolved;
@@ -1773,7 +1847,7 @@ namespace oscc::frontend {
         std::string error;
         ConditionalExpression parser(tokens);
         if (!parser.evaluate(result, error)) {
-            add_error(error, file, line, 1);
+            add_source_error(error, file, line, 1);
             return false;
         }
         return true;

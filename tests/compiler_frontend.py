@@ -52,6 +52,28 @@ class CompilerFrontendTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertGreater(self.output.stat().st_size, 0)
 
+    def test_check_custom_sysroot_and_invalid_options(self):
+        sysroot = self.root / "custom sysroot"
+        sysroot.mkdir()
+        (sysroot / "config.hp").write_text("#define ANSWER 42\n", encoding="utf-8")
+        self.source.write_text('#include <config.hp>\nint main(void) { return ANSWER; }', encoding="utf-8")
+        for args in (("--check", self.source, "--sysroot", sysroot),
+                     ("--check", "--sysroot", sysroot, self.source)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout), [])
+        missing = self.run_compiler("--check", self.source)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertTrue(json.loads(missing.stdout))
+        for args in (("--check",), ("--check", self.source, "--sysroot"),
+                     ("--check", self.source, "--unknown"),
+                     ("--check", self.source, "--bad\x01"),
+                     ("--check", self.source, "--sysroot", sysroot, "--sysroot", sysroot),
+                     ("--check", self.source, self.source)):
+            result = self.run_compiler(*args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertTrue(json.loads(result.stdout))
+
     def test_functions_returning_pointer_declarators_all_modes(self):
         self.source.write_text(
             'typedef int (*Row)[3]; Row row(void); int values[3] = {10,20,12};\n'
@@ -99,6 +121,30 @@ class CompilerFrontendTests(unittest.TestCase):
         self.assert_rejected_in_all_modes(
             'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
             'incompatible initializer type')
+
+    def test_line_directive_locations_and_include_resolution(self):
+        (self.root / "nested.hp").write_text(
+            '#line 301 "inner.cp"\n#if __LINE__ != 301\n#error inner\n#endif\n', encoding="utf-8")
+        self.source.write_text(
+            '#define NUMBER 41\n#line NUMBER "missing/virtual.cp"\n'
+            '#include "nested.hp"\n#if __LINE__ != 42\n#error outer\n#endif\n'
+            'int main(void) { return __LINE__ == 45 ? 0 : 1; }\n', encoding="utf-8")
+        for args in (("--check", self.source),
+                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
+                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
+            result = self.run_compiler(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.output.unlink()
+        self.source.write_text('#line 77 "virtual.cp"\nint main( { return 0; }\n', encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)[0]["file"], "virtual.cp")
+        self.assertEqual(json.loads(result.stdout)[0]["line"], 77)
+        self.source.write_text('#line 42 "virtual.cp"\n#error expected\n', encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(json.loads(result.stdout)[0]["file"], "virtual.cp")
+        self.assertEqual(json.loads(result.stdout)[0]["line"], 42)
 
     def test_c_digraphs_in_all_modes(self):
         self.source.write_text(

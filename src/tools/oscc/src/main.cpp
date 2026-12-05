@@ -47,7 +47,15 @@ namespace {
                 break;
 
             default:
-                result += ch;
+                if (static_cast<unsigned char>(ch) < 0x20) {
+                    constexpr char hex[] = "0123456789abcdef";
+                    const auto byte = static_cast<unsigned char>(ch);
+                    result += "\\u00";
+                    result += hex[byte >> 4];
+                    result += hex[byte & 0xf];
+                } else {
+                    result += ch;
+                }
                 break;
             }
         }
@@ -89,10 +97,35 @@ int main(int argc, char* argv[]) {
         return run_all_tests(run_benchmarks);
     }
 
-    if (argc > 2 && std::string(argv[1]) == "--check") {
-        std::string input_path = argv[2];
+    if (argc > 1 && std::string(argv[1]) == "--check") {
+        std::string input_path;
+        std::string sysroot = "sysroot";
+        bool sysroot_given = false;
+        std::string argument_error;
+        for (int i = 2; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg == "--sysroot") {
+                if (sysroot_given || i + 1 == argc || std::string(argv[i + 1]).empty() ||
+                    std::string(argv[i + 1]).starts_with("-")) {
+                    argument_error = "--sysroot requires one directory";
+                    break;
+                }
+                sysroot = argv[++i];
+                sysroot_given = true;
+            } else if (arg.empty() || arg.starts_with("-") || !input_path.empty()) {
+                argument_error = "invalid --check argument: " + arg;
+                break;
+            } else {
+                input_path = arg;
+            }
+        }
+        if (input_path.empty() && argument_error.empty()) argument_error = "--check requires an input file";
+        if (!argument_error.empty()) {
+            print_errors_json({oscc::frontend::CompileError{argument_error, "", 0, 0}});
+            return 1;
+        }
 
-        oscc::frontend::Preprocessor preprocessor("sysroot");
+        oscc::frontend::Preprocessor preprocessor(sysroot);
 
         if (!preprocessor.process(input_path)) {
             print_errors_json(preprocessor.get_errors());
@@ -367,7 +400,7 @@ int main(int argc, char* argv[]) {
         std::cout << "usage: oscc <input.cp> [-o output.app] [-v] [--sysroot path]\n";
         std::cout << "       oscc -c <input.cp> [-o output.cpo] [-v] [--sysroot path]\n";
         std::cout << "       oscc --link <input1.cpo> <input2.cpo> ... [-o output.app]\n";
-        std::cout << "       oscc --check <input.cp>\n";
+        std::cout << "       oscc --check <input.cp> [--sysroot path]\n";
         std::cout << "       oscc --test [--no-bench]\n";
         std::cout << "       oscc --experimental-vm64-compile <input.cp> -o <image.tv64> [--sysroot path]\n";
         std::cout << "       oscc --experimental-vm64-run <image.tv64>\n";

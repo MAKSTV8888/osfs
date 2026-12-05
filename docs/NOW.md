@@ -90,7 +90,9 @@ C++20 / MSVC v143, x64.
   аргументами и `__VA_ARGS__`, строкификацию, склейку, `__VA_OPT__`,
   `__FILE__`, `__LINE__`, `__has_include`, `#elifdef`/`#elifndef`, include
   guards и backslash-newline splicing. Это не полный C/C++ препроцессор;
-  ограничения и лимиты — в [VERSIONS.md](VERSIONS.md).
+  ограничения и лимиты — в [VERSIONS.md](VERSIONS.md). `#line` меняет
+  позиции токенов и макросы; filename части semantic- и отложенных parser-диагностик и ранние ошибки
+  при сканировании комментариев пока сохраняют физическое имя/позицию.
 - Есть прямая сборка `.app`, раздельная сборка `.cpo` и линковка нескольких
   `.cpo` через `--link`.
 - Production путь v0.9.3 для поддерживаемых типов и выражений: `.app` / OSAP v3, runtime image OSVM v5,
@@ -163,8 +165,8 @@ C++20 / MSVC v143, x64.
   каталог `debug/`, включая source directory. В `67a34a0` файлы восстановлены,
   а для `src/system/kernel/src/debug/` добавлено исключение. Пользователь
   сообщил о сборке solution на Windows; clean build также проверен в CI.
-- `oscc --check` создаёт `Preprocessor` с жёстко заданным путём `sysroot`;
-  отдельный разбор `--sysroot` для этого режима в `main.cpp` отсутствует.
+- `oscc --check` принимает необязательный `--sysroot` и возвращает JSON также
+  для ошибок аргументов; без флага используется `sysroot` в текущем каталоге.
 - Исправлен возврат ошибок lexer/preprocessor через `process()` и зависание
   recovery на top-level `static`. File-scope `static` реализован в v0.9.5.
   Незакрытые block comments диагностируются; директивы внутри комментариев

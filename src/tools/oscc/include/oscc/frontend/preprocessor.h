@@ -51,6 +51,14 @@ namespace oscc::frontend {
             bool taken;
             bool seen_else;
             uint32_t line;
+            std::string file;
+        };
+
+        struct SourceMap {
+            std::string physical_file;
+            std::string presumed_file;
+            uint32_t physical_base = 1;
+            uint32_t presumed_base = 1;
         };
 
         bool active() const;
@@ -67,6 +75,8 @@ namespace oscc::frontend {
         bool is_defined(const std::string& name) const;
         uint32_t physical_line(uint32_t logical, uint32_t column = 1) const;
         uint32_t physical_column(uint32_t logical, uint32_t column) const;
+        void presumed_location(std::string& file, uint32_t& line) const;
+        void add_source_error(const std::string& message, const std::string& file, uint32_t line, uint32_t column);
 
         // Resets internal state before a new run
         void reset();
@@ -79,8 +89,13 @@ namespace oscc::frontend {
 
         // Processes a preprocessor directive line
         bool process_directive(
-            std::string_view line_text, const std::string& file_path, uint32_t line_number
+            std::string_view line_text, const std::string& file_path, uint32_t line_number,
+            uint32_t directive_end_line
         );
+
+        // Applies a #line directive to subsequent source lines.
+        bool process_line(std::string_view argument, const std::string& file_path,
+                          uint32_t line_number, uint32_t directive_end_line);
 
         // Processes an #include directive
         bool process_include(std::string_view argument, const std::string& file_path, uint32_t line_number);
@@ -130,6 +145,7 @@ namespace oscc::frontend {
         std::vector<size_t> _conditional_bases;
         using LineSegments = std::vector<std::vector<std::pair<uint32_t, uint32_t>>>;
         std::vector<LineSegments> _line_maps;
+        std::vector<SourceMap> _source_maps;
         unsigned _include_depth = 0;
         bool _conditional_expansion = false;
         uint8_t _packing = 8;
