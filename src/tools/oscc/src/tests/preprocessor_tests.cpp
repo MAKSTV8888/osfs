@@ -286,58 +286,6 @@ int main() {
     check("macro argument count diagnosed", preprocess_fails("bad_macro96.cp", "wrong number of arguments"));
     write_test_file("bad_cond96.cp", "#if 1\n#else\n#else\n#endif\n");
     check("duplicate else diagnosed", preprocess_fails("bad_cond96.cp", "duplicate #else"));
-    write_test_file("line_directive.cp", R"(
-        #define LINE_VALUE 120
-        #define FILE_VALUE "virtual.cp"
-        #line LINE_VALUE FILE_VALUE
-        int a=__LINE__;
-        #line 7
-        int b=__LINE__;
-        #line 200 \
-        "spliced.cp"
-        int c=__LINE__;
-        #if __LINE__ != 201
-        #error bad line
-        #endif
-        #if 0
-        #line 999 "ignored.cp"
-        #endif
-        int main(void) { return a==120 && b==7 && c==200 && __FILE__[0]=='s' ? 42 : 0; }
-    )");
-    check("#line macro expansion, splicing and inactive branch", compile_file_and_run("line_directive.cp") == 42);
-    write_test_file("line_filename_escapes.cp", R"(
-        #line 10 "a\nb\\c\"d"
-        int main(void) { char *p=__FILE__; return p[0]=='a' && p[1]=='\n' && p[2]=='b' &&
-            p[3]=='\\' && p[4]=='c' && p[5]=='"' && p[6]=='d' ? 42 : 0; }
-    )");
-    check("#line filename escapes survive __FILE__", compile_file_and_run("line_filename_escapes.cp") == 42);
-    write_test_file("line_nested.hp", R"(
-        #line 300 "nested.cp"
-        #if __LINE__ != 300
-        #error nested line mismatch
-        #endif
-        int nested=__LINE__;
-    )");
-    write_test_file("line_include.cp", R"(
-        #line 50 "missing/virtual.cp"
-        #include "line_nested.hp"
-        int a=__LINE__;
-        int main(void) { return a==51 && nested==303 && __FILE__[0]=='m' ? 42 : 0; }
-    )");
-    check("#line does not change include search and restores parent", compile_file_and_run("line_include.cp") == 42);
-    write_test_file("line_has_include.cp", R"(
-        #line 42 "missing/virtual.cp"
-        #if __has_include("line_nested.hp")
-        int main(void) { return 42; }
-        #else
-        #error has_include used virtual path
-        #endif
-    )");
-    check("#line does not change has_include search", compile_file_and_run("line_has_include.cp") == 42);
-    for (const auto& value : {"", "0", "-1", "0x10", "1u", "2147483648", "3 u8\"file\"", "3 \"file\" 2"}) {
-        write_test_file("line_bad.cp", std::string("#line ") + value + "\nint main(void) { return 0; }\n");
-        check((std::string("invalid #line rejected: ") + value).c_str(), preprocess_fails("line_bad.cp", "invalid #line directive"));
-    }
     write_test_file("digraphs.cp", R"(
         %:define JOIN(a,b) a %:%: b
         %:define STR(a) %:a

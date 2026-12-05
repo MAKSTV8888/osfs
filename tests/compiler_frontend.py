@@ -122,96 +122,21 @@ class CompilerFrontendTests(unittest.TestCase):
             'int main(void) { int v[2]; int (*a[2])[3] = {&v, 0}; return 0; }',
             'incompatible initializer type')
 
-    def test_line_directive_locations_and_include_resolution(self):
-        (self.root / "nested.hp").write_text(
-            '#line 301 "inner.cp"\n#if __LINE__ != 301\n#error inner\n#endif\n', encoding="utf-8")
-        self.source.write_text(
-            '#define NUMBER 41\n#line NUMBER "missing/virtual.cp"\n'
-            '#include "nested.hp"\n#if __LINE__ != 42\n#error outer\n#endif\n'
-            'int main(void) { return __LINE__ == 45 ? 0 : 1; }\n', encoding="utf-8")
+    def test_rejected_unsupported_directive_and_no_pragma_operator(self):
+        for prefix in ("#", "%:"):
+            self.assert_rejected_in_all_modes(
+                prefix + 'line 10 "fake.cp"\nint main(void) { return 0; }\n',
+                "unknown preprocessor directive '#line'")
+        self.assert_rejected_in_all_modes(
+            'int main(void) { _Pragma("pack(1)"); return 0; }',
+            "function '_Pragma' is not declared")
+        # It is an ordinary identifier, not a reserved operator.
+        self.source.write_text('int main(void) { int _Pragma = 42; return _Pragma; }', encoding="utf-8")
         for args in (("--check", self.source),
                      ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
                      (self.source, "-o", self.output, "--sysroot", SYSROOT)):
             result = self.run_compiler(*args)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.output.unlink()
-        self.source.write_text('#line 77 "virtual.cp"\nint main( { return 0; }\n', encoding="utf-8")
-        result = self.run_compiler("--check", self.source)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(json.loads(result.stdout)[0]["file"], "virtual.cp")
-        self.assertEqual(json.loads(result.stdout)[0]["line"], 77)
-        self.source.write_text('#line 42 "virtual.cp"\n#error expected\n', encoding="utf-8")
-        result = self.run_compiler("--check", self.source)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(json.loads(result.stdout)[0]["file"], "virtual.cp")
-        self.assertEqual(json.loads(result.stdout)[0]["line"], 42)
-
-    def test_line_directive_early_scanner_errors(self):
-        cases = [
-            (b'#line 73 "virtual.cp"\nint x; /* unfinished', "unterminated block comment", 73, 8),
-            (b'#line 41 "virtual.cp"\nint x; \x00', "NUL byte", 41, 8),
-            (b'#line 4 "virtual.cp"\nint x; ??/\n /* unfinished', "unterminated block comment", 5, 2),
-        ]
-        for source, message, line, column in cases:
-            with self.subTest(message=message, line=line):
-                self.source.write_bytes(source)
-                result = self.run_compiler("--check", self.source)
-                self.assertNotEqual(result.returncode, 0)
-                error = json.loads(result.stdout)[0]
-                self.assertIn(message, error["message"])
-                self.assertEqual((error["file"], error["line"], error["column"]),
-                                 ("virtual.cp", line, column))
-
-    def test_line_directive_scanner_errors_in_includes_and_inactive_groups(self):
-        (self.root / "broken.hp").write_text(
-            '#line 800 "virtual-header.hp"\n/* not finished', encoding="utf-8")
-        self.source.write_text('#line 20 "virtual-main.cp"\n#include "broken.hp"\n', encoding="utf-8")
-        result = self.run_compiler("--check", self.source)
-        self.assertNotEqual(result.returncode, 0)
-        error = json.loads(result.stdout)[0]
-        self.assertEqual((error["file"], error["line"], error["column"]),
-                         ("virtual-header.hp", 800, 1))
-        self.source.write_text(
-            '#line 20 "outer.cp"\n#if 0\n#line 999 "ignored.cp"\n#endif\n/* not finished',
-            encoding="utf-8")
-        result = self.run_compiler("--check", self.source)
-        self.assertNotEqual(result.returncode, 0)
-        errors = json.loads(result.stdout)
-        self.assertEqual((errors[0]["file"], errors[0]["line"], errors[0]["column"]),
-                         ("outer.cp", 23, 1))
-
-    def test_pragma_operator_packing_and_diagnostics(self):
-        (self.root / "once.hp").write_text(
-            '#line 400 "fake.hp"\n_Pragma("once")\nstruct Included { int x; };\n', encoding="utf-8")
-        self.source.write_text(
-            '#include "once.hp"\n#include "once.hp"\n'
-            '#define STR(x) #x\n#define APPLY(x) _Pragma(STR(x))\n'
-            'struct Normal { char c; int i; };\n'
-            'APPLY(pack(push, 1)) struct Packed { char c; int i; };\n'
-            '_Pragma("pack(pop)") struct Restored { char c; int i; };\n'
-            'int main(void) { return sizeof(struct Normal) + sizeof(struct Packed) '
-            '+ sizeof(struct Restored) + 21; }\n', encoding="utf-8")
-        for args in (("--check", self.source),
-                     ("-c", self.source, "-o", self.output, "--sysroot", SYSROOT),
-                     (self.source, "-o", self.output, "--sysroot", SYSROOT)):
-            result = self.run_compiler(*args)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.output.unlink()
-        # oscc also expands pack operands as an extension, matching #pragma.
-        self.source.write_text(
-            '#define N __LINE__\n#line 1 "virtual.cp"\n_Pragma("pack(N)")\n'
-            'struct P { char c; int i; }; _Static_assert(sizeof(struct P)==5, "packing");\n',
-            encoding="utf-8")
-        result = self.run_compiler("--check", self.source)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assert_rejected_in_all_modes('_Pragma(123)\nint main(void){return 0;}\n',
-                                          '_Pragma requires')
-        self.source.write_text('#line 70 "virtual.cp"\n_Pragma("pack(pop)")\n', encoding="utf-8")
-        result = self.run_compiler("--check", self.source)
-        self.assertNotEqual(result.returncode, 0)
-        error = json.loads(result.stdout)[0]
-        self.assertIn("without push", error["message"])
-        self.assertEqual((error["file"], error["line"], error["column"]), ("virtual.cp", 70, 1))
 
     def test_c_trigraphs_in_all_modes(self):
         (self.root / "tri.hp").write_text("??=define VALUE 42\n", encoding="utf-8")

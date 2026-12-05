@@ -89,12 +89,12 @@ C++20 / MSVC v143, x64.
   BytecodeGen → Image/App/Object writers.
 - Препроцессор поддерживает условные директивы и `defined`, макросы с
   аргументами и `__VA_ARGS__`, строкификацию, склейку, `__VA_OPT__`,
-  `__FILE__`, `__LINE__`, `#line`, `__has_include`, `#elifdef`/`#elifndef`, include
+  `__FILE__`, `__LINE__`, `__has_include`, `#elifdef`/`#elifndef`, include
   guards и backslash-newline splicing. Это не полный C/C++ препроцессор;
-  ограничения и лимиты — в [VERSIONS.md](VERSIONS.md). `#line` меняет
-  позиции токенов и макросы; ошибки раннего сканирования NUL и комментариев
-  также учитывают `#line`. Filename части semantic- и отложенных
-  parser-диагностик ещё требует доработки.
+  ограничения и лимиты — в [VERSIONS.md](VERSIONS.md). По решению владельца
+  `#line` и оператор `_Pragma` в языке отсутствуют; `#pragma once` и `#pragma pack`
+  остаются. Имя файла в части semantic- и отложенных parser-диагностик
+  для включённых заголовков требует доработки.
 - Есть прямая сборка `.app`, раздельная сборка `.cpo` и линковка нескольких
   `.cpo` через `--link`.
 - Production путь v0.9.3 для поддерживаемых типов и выражений: `.app` / OSAP v3, runtime image OSVM v5,
