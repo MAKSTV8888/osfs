@@ -6,7 +6,12 @@ Baseline: `26b93de`; актуальную ревизию и изменения �
 Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 в GitHub Actions. См. `BUILD.md` и `VM64_EXPERIMENT.md`.
 
-> **Языковой блок после v0.9.8 в работе, до v1 ещё не завершён.** Добавлены
+> **Языковой блок после v0.9.8 в работе, до v1 ещё не завершён.**
+> Конкретный перечень всех форм языка и их происхождение — в
+> [LANGUAGE_INVENTORY.md](LANGUAGE_INVENTORY.md); задачи с примерами —
+> в [ROADMAP.md](ROADMAP.md). Формы, добавленные без согласования, не считать
+> автоматически утверждёнными. Выявлено зависание на block-scope `extern`;
+> пример и приоритетная задача — в ROADMAP. Добавлены
 > comma, goto/labels, `alignof`, `static_assert`, typed LLP64 integer
 > constant expressions, switch/fallthrough и case/default внутри вложенных
 > операторов, ограниченные forward declarations, block typedef и flexible
