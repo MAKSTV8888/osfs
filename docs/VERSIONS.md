@@ -694,4 +694,5 @@ Debug и ASan/UBSan CTest 10/10, compiler suite 1363/0 с пользовател
 VM64. Trigraphs и остальные ограничения препроцессора этим не реализованы.
 Linux Debug и ASan/UBSan CTest 10/10, compiler suite 1367/0 с пользовательскими
 правками. GCC C11 и oscc согласились на 30 положительных и трёх отрицательных
-примерах.
+примерах. [CI на `efcd99b`](https://github.com/MAKSTV8888/osfs/actions/runs/47450964176)
+прошёл Linux/reference и Windows/MSVC/MASM.

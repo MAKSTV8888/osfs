@@ -39,8 +39,9 @@ Verification: Linux CMake/reference VM, Windows MSVC/MASM и CMake/CTest
 > Совместимые повторные file-scope объявления, tentative definitions и
 > определения с `extern` объединяются; видимый тип массива учитывает порядок
 > исходного кода. Объявления функций через typedef внутри блока пока отклоняются.
-> [CI на `83aa56b`](https://github.com/MAKSTV8888/osfs/actions/runs/47450251508)
-> прошёл Linux/reference и Windows/MSVC/MASM.
+> [CI на `efcd99b`](https://github.com/MAKSTV8888/osfs/actions/runs/47450964176)
+> прошёл Linux/reference и Windows/MSVC/MASM. Оставшиеся направления языкового
+> блока перечислены в [LANGUAGE_WORK.md](LANGUAGE_WORK.md).
 > Полная совместимость со всеми C declarators не доказана.
 > Обычные и C11 `u8`-строки поддерживают `\u`/`\U` как UTF-8; добавлены
 > C digraph-пунктуаторы и соответствующие директивы/операторы макросов.
