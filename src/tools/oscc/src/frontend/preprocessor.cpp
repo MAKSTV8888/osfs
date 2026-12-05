@@ -674,7 +674,8 @@ namespace oscc::frontend {
     }
 
     bool Preprocessor::process_pragma(
-        std::string_view argument, const std::string& file_path, uint32_t line_number
+        std::string_view argument, const std::string& file_path, uint32_t line_number,
+        const Token* invocation
     ) {
         const std::string_view text = trim(argument);
 
@@ -684,9 +685,15 @@ namespace oscc::frontend {
         }
 
         std::vector<Token> parts;
-        if (!tokenize(text, file_path, line_number, parts) || !expand_macros(parts)) {
-            return false;
+        if (!tokenize(text, file_path, line_number, parts)) return false;
+        if (invocation) {
+            for (auto& part : parts) {
+                part.file = invocation->file;
+                part.line = invocation->line;
+                part.column = invocation->column;
+            }
         }
+        if (!expand_macros(parts)) return false;
         if (!parts.empty() && parts[0].value == "pack") {
             auto invalid = [&]() {
                 add_source_error("invalid #pragma pack", file_path, line_number, 1);
@@ -981,7 +988,7 @@ namespace oscc::frontend {
                 const size_t before = _errors.size();
                 // Keep the physical file for pragma once. The token already
                 // holds the presumed location, so use it for any diagnostics.
-                const bool ok = process_pragma(argument, file_path, 0);
+                const bool ok = process_pragma(argument, file_path, 0, &token);
                 for (size_t e = before; e < _errors.size(); ++e) {
                     _errors[e].file = token.file;
                     _errors[e].line = token.line;

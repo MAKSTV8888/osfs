@@ -101,7 +101,8 @@ namespace oscc::frontend {
         bool process_include(std::string_view argument, const std::string& file_path, uint32_t line_number);
 
         // Processes a #pragma once directive
-        bool process_pragma(std::string_view argument, const std::string& file_path, uint32_t line_number);
+        bool process_pragma(std::string_view argument, const std::string& file_path, uint32_t line_number,
+                            const Token* invocation = nullptr);
 
         // Parses an object-like or function-like #define directive
         bool process_define(std::string_view argument, const std::string& file_path, uint32_t line_number);

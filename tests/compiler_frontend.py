@@ -197,6 +197,13 @@ class CompilerFrontendTests(unittest.TestCase):
             result = self.run_compiler(*args)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.output.unlink()
+        # oscc also expands pack operands as an extension, matching #pragma.
+        self.source.write_text(
+            '#define N __LINE__\n#line 1 "virtual.cp"\n_Pragma("pack(N)")\n'
+            'struct P { char c; int i; }; _Static_assert(sizeof(struct P)==5, "packing");\n',
+            encoding="utf-8")
+        result = self.run_compiler("--check", self.source)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assert_rejected_in_all_modes('_Pragma(123)\nint main(void){return 0;}\n',
                                           '_Pragma requires')
         self.source.write_text('#line 70 "virtual.cp"\n_Pragma("pack(pop)")\n', encoding="utf-8")
